@@ -174,7 +174,10 @@ export function GuildSelector({
   onChange: (v: string) => void;
   guilds: any[];
 }) {
-  const quickGuilds = portBattleSignupGuildTags(guilds)
+  const quickTags = portBattleSignupGuildTags(guilds);
+  // FAT is a standard matchup choice even when it cannot host signups.
+  if (!quickTags.some((tag) => tag.toUpperCase() === "FAT")) quickTags.splice(1, 0, "FAT");
+  const quickGuilds = quickTags
     .map((tag) => resolveCatalogueGuild(guilds, tag))
     .filter(Boolean);
   return (
