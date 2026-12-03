@@ -3,6 +3,7 @@ import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
 import {db,many,oneOrNone} from '@bom/db';
 import {redis} from '@bom/redis';
+import {banterToneInstructions} from '@bom/shared';
 import {discordContext} from './authz.js';
 import {generateAi,providerConfigured,aiFeatureAvailable,getAiRoute,aiAvailability} from './aiGateway.js';
 
@@ -50,7 +51,7 @@ export function registerBanterRoutes(app:FastifyInstance,{guildId,requireAdmin,u
     const {prompt,aggression,custom_instructions}=payload.data;
     const claim=await redis.set(`banter:preview:${guildId}:${userId(req)}`,'1','EX',15,'NX');
     if(claim!=='OK')return reply.code(429).send({error:'preview_cooldown_15_seconds'});
-    const output=await generateAi({feature:'banter',sensitivity:'public',instructions:`${BANTER_VOICE}${seasonalVoice()} Intensity: ${aggression}/10. Additional administrator style preferences: ${custom_instructions??''}`,input:prompt+await gazetteContext(prompt),maxOutputTokens:130,timeoutMs:12_000});
+    const output=await generateAi({feature:'banter',sensitivity:'public',instructions:BANTER_VOICE+seasonalVoice()+banterToneInstructions('direct',prompt,aggression,custom_instructions??''),input:prompt+await gazetteContext(prompt),maxOutputTokens:130,timeoutMs:12_000});
     if(!output)return reply.code(503).send({error:'ai_gateway_unavailable_or_daily_limit_reached'});
     return {text:output.text.slice(0,600),provider:output.provider,model:output.model};
   });

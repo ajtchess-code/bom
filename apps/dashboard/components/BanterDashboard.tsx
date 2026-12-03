@@ -200,7 +200,7 @@ export default function BanterDashboard({ initial }: Props) {
     }
   }
   const controls: [keyof Settings, string, number, number, number][] = [
-    ["aggression", "Roast intensity", 1, 10, 1],
+    ["aggression", "Maximum roast intensity", 1, 10, 1],
     ["spontaneity", "Chance per eligible message (%)", 0, 100, 1],
     ["channel_cooldown_minutes", "Channel cooldown (minutes; 0 disables)", 0, 240, 1],
     ["spontaneous_user_cooldown_seconds", "Same-member cooldown (seconds; 0 disables)", 0, 300, 5],
@@ -265,7 +265,7 @@ export default function BanterDashboard({ initial }: Props) {
           />
           <Toggle
             label="Roast Mode"
-            description="Members may roast themselves using /roast. Does not target uninvolved members."
+            description="Members can request a roast with /roast or pick a crewmate who allows roasts."
             checked={s.roast_enabled}
             onChange={(v) => change("roast_enabled", v)}
           />

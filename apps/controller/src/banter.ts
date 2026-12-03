@@ -1,6 +1,8 @@
 import {BANTER_VOICE,gazetteContext,seasonalVoice} from './banterKnowledge.js';
 import {MessageFlags,SlashCommandBuilder,PermissionFlagsBits,type Client,type Message,type ChatInputCommandInteraction} from 'discord.js';
 import {oneOrNone,db} from '@bom/db';
+import {banterTone,banterToneInstructions,seriousMoment,type BanterMode} from '@bom/shared';
+export {seriousMoment};
 import {redis,reserveCounters,refundCounters,releaseLease,type CounterLimit} from '@bom/redis';
 import {randomUUID} from 'node:crypto';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply,referencedConversationOwner} from './conversationRouter.js';
@@ -41,9 +43,6 @@ async function settings():Promise<BanterSettings>{
   const value=row?{...DEFAULTS,...row,spontaneous_channels:jsonIds(row.spontaneous_channels),excluded_channels:jsonIds(row.excluded_channels),excluded_role_ids:jsonIds(row.excluded_role_ids)}:DEFAULTS;
   cache={until:Date.now()+20_000,value};return value;
 }
-function prompt(s:BanterSettings,kind:Trigger):string{
-  return `${BANTER_VOICE}${seasonalVoice()} Intensity: ${s.aggression}/10. ${kind==='roast'?'The requester volunteers to be roasted; be incisive rather than abusive.':''} ${kind==='spontaneous'?'Interrupt only when relevant. Never jab at someone sharing real-life trouble, health, grief, money worries or a genuine dispute between members; return exactly SKIP for those. Pick on the situation more than the person; if there is no worthwhile observation return exactly SKIP.':''} Additional administrator style preferences: ${s.custom_instructions.slice(0,1200)}`;
-}
 function cleanOutput(raw:string){
   const x=String(raw).trim().replace(/<@!?\d+>|<@&\d+>|@everyone|@here/gi,'captain').slice(0,550);
   if(!x||/^SKIP\b/i.test(x))return null;
@@ -58,10 +57,6 @@ let optouts:{until:number;ids:Set<string>}|null=null;
 async function optedOut(userId:string){
   if(!optouts||optouts.until<Date.now()){const r=await db.query('SELECT user_id FROM bom_banter_optouts WHERE guild_id=$1',[guildId]).catch(()=>null);optouts={until:Date.now()+60_000,ids:new Set((r?.rows??[]).map((x:any)=>String(x.user_id)))};}
   return optouts.ids.has(String(userId));
-}
-/** Real-life or tense conversations are no place for a jab. */
-export function seriousMoment(text:string){
-  return /\b(?:hospital|surgery|cancer|funeral|passed away|died (?:last|this|yesterday|today)|my (?:mom|mum|dad|father|mother|wife|husband|son|daughter|brother|sister|grandma|grandpa|grandmother|grandfather|dog|cat) (?:is|was|died|passed)|depress\w*|anxiety|panic attack|suicid\w*|self[- ]harm|divorce|break ?up|laid off|lost my job|fired from|eviction|homeless|emergency|in the er\b|sick (?:kid|child)|miscarriage|harass\w*|report(?:ed|ing)? (?:him|her|them|this)|ban (?:him|her|them)|kick (?:him|her|them)|not ok(?:ay)?|leave of absence|\bloa\b|serious(?:ly)? (?:upset|hurt))\b/i.test(text);
 }
 function reactionFor(text:string){
   const t=text.toLowerCase(),november=new Date().getMonth()===10;
@@ -103,10 +98,10 @@ async function contextFor(message:Message,limit:number,s:BanterSettings){
   return lines.slice(-Math.max(3,limit+1)).join('\n')+`\nReply to this message from ${(message.member?.displayName??message.author.username).slice(0,45)}: ${message.content.slice(0,600)}`;
 }
 
-async function generate(settings:BanterSettings,kind:Trigger,input:string,sensitivity:'public'|'private'='private'){
+async function generate(settings:BanterSettings,mode:BanterMode,input:string,triggeringText:string,sensitivity:'public'|'private'='private'){
   if(Date.now()<apiCoolingDownUntil)return null;
   const knowledge=await gazetteContext(input);
-  const res=await openAIResponse({feature:'banter',sensitivity,model,instructions:prompt(settings,kind),input:input+knowledge,maxOutputTokens:320,timeoutMs:11_000});
+  const res=await openAIResponse({feature:'banter',sensitivity,model,instructions:BANTER_VOICE+seasonalVoice()+banterToneInstructions(mode,triggeringText,settings.aggression,settings.custom_instructions),input:input+knowledge,maxOutputTokens:320,timeoutMs:11_000});
   if(!res){apiCoolingDownUntil=Date.now()+15_000;return null;}
   return cleanOutput(res.text);
 }
@@ -129,7 +124,9 @@ async function replyToMessage(message:Message,kind:Trigger,s:BanterSettings){
     if(!reserved){if(kind!=='spontaneous')await message.reply({content:'Banter has reached its daily reply limit.',allowedMentions:{parse:[],repliedUser:false}}).catch(()=>{});return;}
     const history=await contextFor(message,s.context_messages,s);
     const isPublic=Boolean(message.inGuild()&&(message.channel as any).permissionsFor?.(message.guild?.roles.everyone)?.has?.(PermissionFlagsBits.ViewChannel));
-    const output=await generate(s,kind,history,isPublic?'public':'private');
+    const botId=message.client.user?.id;
+    const triggeringText=botId?message.content.replaceAll(`<@${botId}>`,'').replaceAll(`<@!${botId}>`,''):message.content;
+    const output=await generate(s,kind==='spontaneous'?'spontaneous':'direct',history,triggeringText,isPublic?'public':'private');
     if(!output){diag('ai_unavailable_or_skipped',{kind,channelId});if(kind!=='spontaneous')await message.reply({content:`Banter cannot generate a reply right now. ${aiFailureMessage('banter')}`,allowedMentions:{parse:[],repliedUser:false}}).catch(()=>{});return;}
     const sent=await message.reply({content:output,allowedMentions:{parse:[],repliedUser:false}});delivered=true;
     await rememberConversationReply(sent.id,'banter').catch(()=>{});await counted(kind,channelId,userId);
@@ -170,7 +167,7 @@ export function installBanter(client:Client){
       if(!s.spontaneous_enabled){diag('spontaneous_disabled',{channelId:message.channelId});return;}
       if(!s.spontaneous_channels.includes(message.channelId)){diag('spontaneous_channel_not_selected',{channelId:message.channelId});return;}
       if(s.spontaneity<=0||!candidate(message.content)){diag('not_a_candidate',{channelId:message.channelId});return;}
-      if(seriousMoment(message.content)){diag('serious_moment',{channelId:message.channelId});return;}
+      if(banterTone('spontaneous',message.content)==='supportive'){diag('serious_moment',{channelId:message.channelId});return;}
       if(await optedOut(message.author.id)){diag('member_opted_out',{channelId:message.channelId});return;}
       if(Math.random()*100>=s.spontaneity){diag('chance_not_selected',{channelId:message.channelId});return;}
       // Let the moment land: wait a few seconds so a burst of lines gets one
@@ -180,7 +177,7 @@ export function installBanter(client:Client){
       const all=recent?[...recent.values()]:[];
       const newer=all.filter(m=>!m.author.bot&&m.createdTimestamp>message.createdTimestamp).sort((a,b)=>a.createdTimestamp-b.createdTimestamp);
       if(newer.filter(m=>m.author.id!==message.author.id).length>=4){diag('moment_passed',{channelId:message.channelId});return;}
-      if(newer.some(m=>seriousMoment(m.content))){diag('serious_moment',{channelId:message.channelId});return;}
+      if(newer.some(m=>banterTone('spontaneous',m.content)==='supportive')){diag('serious_moment',{channelId:message.channelId});return;}
       const target=[...newer].reverse().find(m=>m.author.id===message.author.id&&m.content.trim())??message;
       // Ensure there's an ongoing multi-person discussion rather than replying
       // to the first message in an otherwise silent channel.
@@ -190,7 +187,7 @@ export function installBanter(client:Client){
         // A quick reaction: present without taking over the conversation.
         const cooldown=`banter:channel:${guildId}:${message.channelId}:spontaneous`;
         if(s.channel_cooldown_minutes>0&&await redis.set(cooldown,randomUUID(),'EX',Math.max(60,Math.round(s.channel_cooldown_minutes*30)),'NX')!=='OK'){diag('channel_cooldown',{channelId:message.channelId});return;}
-        await target.react(reactionFor(target.content)).catch(()=>{});diag('reacted',{channelId:message.channelId});return;
+        await target.react(banterTone('spontaneous',target.content)==='warm'?'🫡':reactionFor(target.content)).catch(()=>{});diag('reacted',{channelId:message.channelId});return;
       }
       await replyToMessage(target,'spontaneous',s);
     }catch(err){console.warn('[banter] listener failed',err);}
@@ -212,6 +209,7 @@ export async function handleRoast(interaction:ChatInputCommandInteraction){
     if(!reserved){await interaction.editReply('The roast budget is exhausted for today.');return true;}
     const target=interaction.options.getUser('target');
     const other=Boolean(target&&target.id!==interaction.user.id);
+    const selectedTopic=interaction.options.getString('topic')?.trim();
     let input:string;
     if(other&&target){
       if(target.bot){await interaction.editReply('Misfit doesn\'t roast other bots. Professional courtesy.');return true;}
@@ -222,13 +220,13 @@ export async function handleRoast(interaction:ChatInputCommandInteraction){
       if(await redis.set(lock,token,'EX',600,'NX')!=='OK'){await interaction.editReply('They were roasted in the last few minutes. Let the burns heal.');return true;}
       targetKey=lock;
       const names=await Promise.all([interaction.user.id,target.id].map(async id=>{const m=await guild?.members.fetch(id).catch(()=>null);return (m?.displayName??(id===target.id?target:interaction.user).username).slice(0,45);}));
-      const topic=interaction.options.getString('topic')?.trim()||'their general conduct as a captain';
+      const topic=selectedTopic||'their general conduct as a captain';
       input=`${names[0]} asked you to roast their crewmate ${names[1]}. Topic: ${topic}. Address ${names[1]} by name. Keep it playful: a crewmate, not an enemy; no real-life, appearance or personal attacks.`;
     }else{
-      const topic=interaction.options.getString('topic')?.trim()||'My terrible decisions as a captain.';
+      const topic=selectedTopic||'My terrible decisions as a captain.';
       input=`The person voluntarily requested a roast about themselves. Their chosen topic: ${topic}`;
     }
-    const text=await generate(s,'roast',input);
+    const text=await generate(s,other?'crew-roast':'self-roast',input,selectedTopic??'');
     if(!text){await interaction.editReply(`The insult department is temporarily offline. ${aiFailureMessage('banter')}`);return true;}
     const sent=await interaction.editReply({content:text,allowedMentions:{parse:[]}});delivered=true;
     await rememberConversationReply(sent.id,'banter').catch(()=>{});await counted('roast',interaction.channelId,interaction.user.id);
