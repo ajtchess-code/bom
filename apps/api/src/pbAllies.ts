@@ -1,4 +1,5 @@
 import {oneOrNone} from '@bom/db';
+import {portBattleSignupGuildTags} from '@bom/shared';
 const key=(x:any)=>String(x??'').trim().toUpperCase();
 export const pbTagKey=key;
 export function parsePBGuilds(value:any):any[]{if(typeof value==='string')try{value=JSON.parse(value);}catch{return [];}return Array.isArray(value)?value.filter(g=>key(g?.tag)!=='YIP'):[];}
@@ -9,4 +10,4 @@ export function allyCanRead(grant:any,b:any){return Boolean(grant?.tags?.some((t
 export function allyCanManage(grant:any,uid:string,b:any){return String(b.created_by)===uid&&Boolean(grant?.managerTags?.some((t:string)=>key(t)===key(b.signup_guild??'BOM')));}
 export function cleanGuildConfig(g:any){const ids=(x:any)=>Array.isArray(x)?[...new Set(x.map(String).filter((s:string)=>/^\d{15,22}$/.test(s)))].slice(0,1000):[];const logo=String(g.logoUrl??'').trim();if(logo&&!/^https:\/\//.test(logo)&&!/^\/wosb\//.test(logo))throw Object.assign(new Error('Guild logos must use HTTPS or a /wosb/ asset path.'),{statusCode:400});const emoji=String(g.emoji??'').trim();if(emoji.length>100||(/[<>]/.test(emoji)&&!/^<a?:\w{2,32}:\d{15,22}>$/.test(emoji)))throw Object.assign(new Error('Use a Unicode emoji or a Discord custom emoji.'),{statusCode:400});return {id:String(g.id??'').slice(0,80),reference:String(g.reference??'').slice(0,100),aliases:Array.isArray(g.aliases)?g.aliases.map(String).slice(0,20):[],verifiedAt:g.verifiedAt,catalogueRevision:g.catalogueRevision,needsReview:g.needsReview===true,reviewNote:String(g.reviewNote??'').slice(0,1000),tag:String(g.tag??'').trim().slice(0,20),name:String(g.name??g.tag??'').trim().slice(0,100),faction:String(g.faction??'').trim().slice(0,40),allied:g.allied===true,logoUrl:logo.slice(0,1000),emoji,memberIds:ids(g.memberIds),managerIds:ids(g.managerIds)};}
 
-export function signupGuildAllowed(guilds:any[],tag:any){const k=key(tag);if(k==='YIP')return false;if(k==='BOM')return true;const record=guilds.find(g=>key(g.tag)===k);return record?record.allied===true:['FAT','DPS'].includes(k);}
+export function signupGuildAllowed(guilds:any[],tag:any){return portBattleSignupGuildTags(guilds).some(allowed=>key(allowed)===key(tag));}

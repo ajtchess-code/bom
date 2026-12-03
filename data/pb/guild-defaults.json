@@ -3,19 +3,19 @@
     "id": "wosb-dcbd1be963ac",
     "tag": "BOM",
     "name": "Band of Misfits",
-    "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Kai & Severia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-496e1ef01405",
     "tag": "UBG",
     "name": "UNBROKEN GAMING",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "UNBROKEN"
     ]
@@ -24,10 +24,10 @@
     "id": "wosb-28ab36eeba8d",
     "tag": "ATK",
     "name": "Armed to the Keel",
-    "faction": "Espa\u00f1ol",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "Antilia's True Keepers"
     ]
@@ -35,32 +35,33 @@
   {
     "id": "wosb-634b1ba30c6c",
     "tag": "DED",
-    "name": "Dead Man\u2019s Chest",
-    "faction": "Antilia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "name": "Dead Man’s Chest",
+    "faction": "Kai & Severia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "Dead Man's Chest"
-    ]
+    ],
+    "allied": true
   },
   {
     "id": "wosb-cc85a60b3457",
     "tag": "DVS",
     "name": "DVS Gaming",
-    "faction": "Espa\u00f1ol",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-1f95afa16734",
     "tag": "BR",
     "name": "Armada",
-    "faction": "Espa\u00f1ol",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-5a16cfeada00",
@@ -76,15 +77,15 @@
     "tag": "T.E",
     "name": "The Exiles",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-8d6e5c558206",
     "tag": "TIF",
     "name": "The Iron Fleet",
-    "faction": "Espa\u00f1ol",
+    "faction": "Español",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
     "catalogueRevision": "2026-10-22-screenshots"
@@ -92,11 +93,11 @@
   {
     "id": "wosb-1500d9a02837",
     "tag": "HDM",
-    "name": "H\u00fasares de la Muerte",
+    "name": "Húsares de la Muerte",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "Husares de la Muerte"
     ],
@@ -108,24 +109,24 @@
     "tag": "WYC",
     "name": "Weyland-Yutani Corp",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-084ae9bff284",
     "tag": "WO.",
     "name": "Wooden Overlords",
-    "faction": "Kai & Severia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Antilia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-58fb47ca7571",
     "tag": "BWC",
     "name": "Blackwolf Chapter",
-    "faction": "Espa\u00f1ol",
+    "faction": "Español",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
     "catalogueRevision": "2026-10-22-screenshots"
@@ -134,70 +135,71 @@
     "id": "wosb-fd00d70916b9",
     "tag": "FAT",
     "name": "Plus Sized Pirates",
-    "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "faction": "Kai & Severia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "Plus Sized Pirates"
     ],
     "needsReview": true,
     "reviewNote": "Chinese name transcribed from screenshot; exact simplified/traditional glyphs need confirmation.",
-    "proposedName": "\u80d6\u7d33\u58eb\u516c\u6703"
+    "proposedName": "胖紳士公會",
+    "allied": true
   },
   {
     "id": "wosb-e4fc148bd98d",
     "tag": "FTA",
     "name": "Free Trade Association",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-cde0bff9b487",
     "tag": "QRY",
     "name": "Surprise",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145134.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-4869247f5c2a",
     "tag": "ATF",
     "name": "Ale, Tender & Flintlock",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-e131d2e5b521",
     "tag": "VLK",
     "name": "The Valkyrie Fleet",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-2ceb665108b1",
     "tag": "SVA",
     "name": "La Armada Soberana",
-    "faction": "Espa\u00f1ol",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-4637d85c2cdc",
     "tag": "R R",
     "name": "Rum & Ruin",
     "faction": "Antilia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "Rum & Rum"
     ]
@@ -207,27 +209,27 @@
     "tag": "MiT",
     "name": "Men In Tights",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-e1421c065847",
     "tag": "PvP",
     "name": "Poltava Patrol",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-6767f2f5e32f",
     "tag": "FLN",
-    "name": "\u00abThe\u00bbFallen\u00bb",
-    "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "name": "«The»Fallen»",
+    "faction": "Antilia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "needsReview": true,
     "reviewNote": "Decorative quotation marks around the name need confirmation."
   },
@@ -236,60 +238,63 @@
     "tag": "MSM",
     "name": "Enviados de la Muerte",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-82c173e70056",
     "tag": "PAL",
     "name": "PALADINS",
-    "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Kai & Severia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
+    "allied": true
   },
   {
     "id": "wosb-fb62acbbc598",
     "tag": "AK+",
     "name": "Animal Kingdom",
-    "faction": "Antilia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-082fa23333d5",
     "tag": "PRB",
     "name": "PRB Armed Forces",
     "faction": "Antilia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-7403017ae802",
     "tag": "DPS",
     "name": "Damage Per Second",
-    "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "faction": "Antilia",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "previousNames": [
       "DPS"
-    ]
+    ],
+    "allied": true
   },
   {
     "id": "wosb-772f809d7e56",
     "tag": "CCE",
-    "name": "Captain\u2019s Council",
+    "name": "Captain’s Council",
     "faction": "Antilia",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145203.png",
     "catalogueRevision": "2026-10-22-screenshots",
     "previousNames": [
       "Captain's Council"
-    ]
+    ],
+    "allied": true
   },
   {
     "id": "wosb-4442bcb2a947",
@@ -302,12 +307,12 @@
   },
   {
     "id": "wosb-86ef3d709183",
-    "tag": "\u2693\u2620\u2693",
-    "name": "Anchors \u2019n\u2019 Skull",
+    "tag": "⚓☠⚓",
+    "name": "Anchors ’n’ Skull",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
-    "catalogueRevision": "2026-10-22-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
     "needsReview": true,
     "reviewNote": "Decorative tag/name glyph sequence needs confirmation; readable Anchors n Skull and Trade Union verified."
   },
@@ -315,7 +320,7 @@
     "id": "wosb-fcb32d8e1875",
     "tag": "TNA",
     "name": "TotalNonchalantAlliance",
-    "faction": "Espa\u00f1ol",
+    "faction": "Español",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
     "catalogueRevision": "2026-10-22-screenshots"
@@ -325,9 +330,10 @@
     "tag": "TNC",
     "name": "The Nomad Captains",
     "faction": "Kai & Severia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots",
+    "allied": true
   },
   {
     "id": "wosb-a397a187fa30",
@@ -365,11 +371,11 @@
     "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
     "catalogueRevision": "2026-10-22-screenshots",
     "aliases": [
-      "\u00a7WG"
+      "§WG"
     ],
-    "reconciliationNote": "Matched prior \u00a7WG / \u00a7RREQ WO\u00a7B GANG by distinctive tag/name; retain old tag as alias.",
+    "reconciliationNote": "Matched prior §WG / §RREQ WO§B GANG by distinctive tag/name; retain old tag as alias.",
     "previousNames": [
-      "\u00a7RREQ WO\u00a7B GANG"
+      "§RREQ WO§B GANG"
     ]
   },
   {
@@ -380,30 +386,30 @@
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
     "catalogueRevision": "2026-10-22-screenshots",
-    "reference": "BR \u00b7 TRADE BR"
+    "reference": "BR · TRADE BR"
   },
   {
     "id": "wosb-3158a5bb21c6",
     "tag": "USF",
     "name": "United Sovereign Fleet",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-d88717ebbac1",
     "tag": "DSC",
     "name": "Deadspace Collective",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-29f606695c52",
     "tag": "DVT",
-    "name": "Devil\u2019s Triangle",
+    "name": "Devil’s Triangle",
     "faction": "Trade Union",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
@@ -430,11 +436,11 @@
   {
     "id": "wosb-4395d822e45f",
     "tag": "HDP",
-    "name": "Hijos de la P\u00f3lvora.",
+    "name": "Hijos de la Pólvora.",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145223.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 1 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-a5ae71ce9e6c",
@@ -450,9 +456,9 @@
     "tag": "D&T",
     "name": "Death & Taxes",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145242.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-aac93e57bcd4",
@@ -464,16 +470,16 @@
     "catalogueRevision": "2026-10-22-screenshots",
     "needsReview": true,
     "reviewNote": "Small Chinese characters need confirmation; proposed transcription retained with review flag.",
-    "proposedName": "\u6885\u8335\u83f2\u5a1c\u9a91\u58eb\u56e2"
+    "proposedName": "梅茵菲娜骑士团"
   },
   {
     "id": "wosb-16a118ee1416",
     "tag": "C P",
     "name": "Cowboys & Plowboys",
     "faction": "Trade Union",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145242.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-9141265b1be4",
@@ -485,7 +491,7 @@
     "catalogueRevision": "2026-10-22-screenshots",
     "needsReview": true,
     "reviewNote": "Chinese name needs exact-character confirmation. Distinct from HMe in the same screenshot.",
-    "proposedName": "\u795e\u5723\u840c\u55b5\u5e1d\u56fd"
+    "proposedName": "神圣萌喵帝国"
   },
   {
     "id": "wosb-39ae391531e7",
@@ -525,8 +531,8 @@
   },
   {
     "id": "wosb-a246d4039e2a",
-    "tag": "\u0414\u0414\u0422",
-    "name": "\u0422\u044b \u043d\u0435 \u043e\u0434\u0438\u043d",
+    "tag": "ДДТ",
+    "name": "Ты не один",
     "faction": "Pirates",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145242.png",
@@ -546,9 +552,9 @@
     "tag": "IRS",
     "name": "Dad Tax",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145242.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-03e82fc4d76d",
@@ -571,7 +577,7 @@
     "catalogueRevision": "2026-10-22-screenshots",
     "needsReview": true,
     "reviewNote": "Chinese name needs exact-character confirmation. Distinct from HME in the same screenshot.",
-    "proposedName": "\u795e\u5723\u840c\u55b5\u5e1d\u56fd"
+    "proposedName": "神圣萌喵帝国"
   },
   {
     "id": "wosb-f9e834ebff3e",
@@ -584,7 +590,7 @@
   },
   {
     "id": "wosb-30266e0b9d93",
-    "tag": "N\u00d7P",
+    "tag": "N×P",
     "name": "Noche Plateada",
     "faction": "Trade Union",
     "verifiedAt": "2026-10-22",
@@ -607,15 +613,15 @@
     "tag": "KKG",
     "name": "Krakengard",
     "faction": "Pirates",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145302.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-4c40026c6757",
-    "tag": "\u265b\u2620\u265b",
-    "name": "Hangman\u2019s Noose",
-    "faction": "Espa\u00f1ol",
+    "tag": "♛☠♛",
+    "name": "Hangman’s Noose",
+    "faction": "Español",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145302.png",
     "catalogueRevision": "2026-10-22-screenshots",
@@ -647,7 +653,7 @@
     "id": "wosb-e02fb16c2dcc",
     "tag": "HoK",
     "name": "House of Khans",
-    "faction": "Espa\u00f1ol",
+    "faction": "Español",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145302.png",
     "catalogueRevision": "2026-10-22-screenshots"
@@ -682,7 +688,7 @@
   {
     "id": "wosb-7f485757c056",
     "tag": "DdS",
-    "name": "[DdS]Drakkar\u2019s del Sur",
+    "name": "[DdS]Drakkar’s del Sur",
     "faction": "Trade Union",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145302.png",
@@ -701,7 +707,7 @@
   },
   {
     "id": "wosb-27a21a89d42d",
-    "tag": "B\u00d7T",
+    "tag": "B×T",
     "name": "Black Tide",
     "faction": "Trade Union",
     "verifiedAt": "2026-10-22",
@@ -758,7 +764,7 @@
   {
     "id": "wosb-85a0d0eacf97",
     "tag": "UNW",
-    "name": "\u5927\u822a\u6d77\u6642\u4ee3",
+    "name": "大航海時代",
     "faction": "Trade Union",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145322.png",
@@ -784,12 +790,12 @@
   },
   {
     "id": "wosb-c0b67dbea714",
-    "tag": "\u6d77\u795e\u6bbf",
-    "name": "\u534e\u590f\u6df1\u84dd\u5b66\u9662",
+    "tag": "海神殿",
+    "name": "华夏深蓝学院",
     "faction": "Antilia",
-    "verifiedAt": "2026-10-22",
-    "sourceScreenshot": "Screenshot 2026-10-22 145322.png",
-    "catalogueRevision": "2026-10-22-screenshots"
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "id": "wosb-6b264577a8a3",
@@ -803,7 +809,7 @@
   {
     "id": "wosb-7a6f5402e2c0",
     "tag": "C_C",
-    "name": "Calypso\u2019s Call",
+    "name": "Calypso’s Call",
     "faction": "Antilia",
     "verifiedAt": "2026-10-22",
     "sourceScreenshot": "Screenshot 2026-10-22 145322.png",
@@ -814,7 +820,7 @@
   },
   {
     "id": "wosb-13a8ffdeac13",
-    "tag": "C2\u2620",
+    "tag": "C2☠",
     "name": "Crown & Cross",
     "faction": "Antilia",
     "verifiedAt": "2026-10-22",
@@ -882,10 +888,13 @@
   },
   {
     "tag": "FPV",
-    "name": "\u0420\u0443\u0431\u0438\u043a\u043e\u043d",
-    "faction": "Espaniol",
+    "name": "Рубикон",
+    "faction": "Hispaniola",
     "id": "wosb-43e632f6f90c",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "WO2",
@@ -897,16 +906,22 @@
   {
     "tag": "TMA",
     "name": "The Mystic Alliance",
-    "faction": "Kai & Severia",
+    "faction": "Trade Union",
     "id": "wosb-d49436f47542",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "W.G",
     "name": "Wired Sailing",
     "faction": "Kai & Severia",
     "id": "wosb-b31aa8a621ba",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "QCR",
@@ -934,7 +949,10 @@
     "name": "WE ARE PIRATES",
     "faction": "Pirates",
     "id": "wosb-57571af76029",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "BTB",
@@ -944,7 +962,7 @@
     "verificationStatus": "not-observed-in-screenshots"
   },
   {
-    "tag": ".\u2694.",
+    "tag": ".⚔.",
     "name": "The Crossed Blades",
     "faction": "Pirates",
     "id": "wosb-5789327ae220",
@@ -952,31 +970,40 @@
   },
   {
     "tag": "SKT",
-    "name": "SKT\u8c46\u8150\u5c4b",
+    "name": "SKT豆腐屋",
     "faction": "Pirates",
     "id": "wosb-dd097367e4b4",
     "verificationStatus": "not-observed-in-screenshots"
   },
   {
-    "tag": "\u2620PC",
+    "tag": "☠PC",
     "name": "Pirate City",
     "faction": "Pirates",
     "id": "wosb-0316be8d233e",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "FDM",
     "name": "Faithfull Dutchmen",
     "faction": "Pirates",
     "id": "wosb-af95ddf8461e",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "BBc",
     "name": "Bigger Blk Cannonballs",
     "faction": "Pirates",
     "id": "wosb-45f32de360ed",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "BUC",
@@ -990,7 +1017,10 @@
     "name": "ANZAC",
     "faction": "Pirates",
     "id": "wosb-2ffbd91b26c3",
-    "verificationStatus": "not-observed-in-screenshots"
+    "verificationStatus": "not-observed-in-screenshots",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   },
   {
     "tag": "PRV",
@@ -998,5 +1028,167 @@
     "faction": "Pirates",
     "id": "wosb-9dff527836d9",
     "verificationStatus": "not-observed-in-screenshots"
+  },
+  {
+    "id": "wosb-20261203-pkd",
+    "tag": "PKD",
+    "name": "The Packhounds",
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-one",
+    "tag": "ONE",
+    "name": "Gaiety",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-ohn",
+    "tag": "OHN",
+    "name": "Order of Hangmans Noose",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-shadow-outcasts",
+    "tag": "!@%",
+    "name": "GOD'S SHADOW OUTCASTS!+",
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-pck",
+    "tag": "pck",
+    "name": "pearly peacocks",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-qcs",
+    "tag": "QCS",
+    "name": "QUEBEC SOLDIERS",
+    "faction": "Hispaniola",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-sad",
+    "tag": "SAD",
+    "name": "Fleet of Carrots",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-vet",
+    "tag": "VET",
+    "name": "Veteran Armada",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-tea",
+    "tag": "TEA",
+    "name": "Tea Party",
+    "faction": "Pirates",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-obs",
+    "tag": "OBS",
+    "name": "Obsidian",
+    "faction": "Pirates",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 3 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-aes",
+    "tag": "AES",
+    "name": "Abyssal Ecosystem",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-tun",
+    "tag": "TUN",
+    "name": "Tun Tavern United",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-anti-social",
+    "tag": "^$^",
+    "name": "Anti Social",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-lia",
+    "tag": "LIA",
+    "name": "Liability Inc",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-nwh",
+    "tag": "NWH",
+    "name": "Northwest Holdings",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-puf",
+    "tag": "PUF",
+    "name": "Redeemed Legion",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-pew",
+    "tag": "PEW",
+    "name": "People Of Eternal War",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
+  },
+  {
+    "id": "wosb-20261203-brd",
+    "tag": "BRD",
+    "name": "El Beards",
+    "faction": "Trade Union",
+    "verifiedAt": "2026-12-03",
+    "sourceScreenshot": "Guild Ranking screenshot 4 (2026-12-03)",
+    "catalogueRevision": "2026-12-03-screenshots"
   }
 ]

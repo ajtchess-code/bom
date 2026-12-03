@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 const safe=(s:any)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 const tagKey=(s:any)=>String(s??'').trim().toUpperCase();
-export const artworkFaction=(s:any)=>{const name=String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');return /antilia|brit/i.test(name)?'antilia':/espan|span/i.test(name)?'espaniol':/kai|severia/i.test(name)?'kai-severia':'pirates';};
+export const artworkFaction=(s:any)=>{const name=String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');return /antilia|brit/i.test(name)?'antilia':/espan|span|hispaniola/i.test(name)?'espaniol':/kai|severia/i.test(name)?'kai-severia':'pirates';};
 const isBOM=(s:any)=>['BOM','ßǾM'].includes(tagKey(s));
 const palettes:Record<string,string[]>={bom:['#fff5bd','#efbc4f','#9b5c16'],antilia:['#ffd3d8','#e63c57','#8c102a'],espaniol:['#ffe4a5','#f28637','#a92117'],'kai-severia':['#d4f5ff','#4cb6f0','#2051ab'],pirates:['#ffffff','#bcc7d4','#677383']};
 const pending=new Map<string,Promise<string|null>>();

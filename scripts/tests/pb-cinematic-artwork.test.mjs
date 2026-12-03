@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import sharp from 'sharp';
 import {ensureBattleArtwork,artworkFaction} from '../../apps/controller/dist/pbArtwork.js';
-test('faction aliases choose the saved faction artwork',()=>{for(const [input,expected] of [['Antilia','antilia'],['Español','espaniol'],['Espaniol','espaniol'],['Kai & Severia','kai-severia'],['Pirates','pirates']])assert.equal(artworkFaction(input),expected);});
+test('faction aliases choose the saved faction artwork',()=>{for(const [input,expected] of [['Antilia','antilia'],['Español','espaniol'],['Espaniol','espaniol'],['Hispaniola','espaniol'],['Kai & Severia','kai-severia'],['Pirates','pirates']])assert.equal(artworkFaction(input),expected);});
 test('cinematic renderer resolves guild faction overrides, reversal, cache and Unicode',async()=>{
  const guilds=[{tag:'BOM',faction:'Pirates'},{tag:'TEST',faction:'Antilia'}];
  const battle={port_name:'Aruba',attacker:'BOM',defender:'TEST'};

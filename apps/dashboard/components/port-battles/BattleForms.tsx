@@ -9,6 +9,7 @@ import PortBattleInvitations from "../PortBattleInvitations";
 import TerritoryMap from "../TerritoryMap";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { guildReference, portBattleSignupGuildTags, resolveCatalogueGuild } from "@bom/shared";
 import { emitInspector, emitRecent, emitToast, usePersistedState } from "@/lib/dashboardQoL";
 import { rateLabel, shiftedLocalDate, gameSelectionToIso, gameSelectionFromIso } from "./helpers";
 
@@ -71,9 +72,7 @@ export function CreateBattle({
             value={signupGuild}
             onChange={(e) => setSignupGuild(e.target.value)}
           >
-            {(
-              ownerTags ?? ["BOM", ...guilds.filter((g) => g.allied && g.tag !== "BOM").map((g) => g.tag)]
-            ).map((tag) => (
+            {(ownerTags ?? portBattleSignupGuildTags(guilds)).map((tag) => (
               <option key={tag} value={tag}>
                 {tag}
               </option>
@@ -175,20 +174,27 @@ export function GuildSelector({
   onChange: (v: string) => void;
   guilds: any[];
 }) {
+  const quickGuilds = portBattleSignupGuildTags(guilds)
+    .map((tag) => resolveCatalogueGuild(guilds, tag))
+    .filter(Boolean);
   return (
     <label>
       {label}
       <div className="pbGuildQuick">
-        {["BOM", "FAT", "DPS"].map((tag) => (
-          <button
-            type="button"
-            className={value === tag ? "active" : ""}
-            key={tag}
-            onClick={() => onChange(tag)}
-          >
-            {tag}
-          </button>
-        ))}
+        {quickGuilds.map((guild) => {
+          const reference = guildReference(guild);
+          return (
+            <button
+              type="button"
+              className={value === reference ? "active" : ""}
+              aria-pressed={value === reference}
+              key={reference}
+              onClick={() => onChange(reference)}
+            >
+              {guild.tag}
+            </button>
+          );
+        })}
       </div>
       <select value={value} onChange={(e) => onChange(e.target.value)} required>
         <option value="">Choose Guild…</option>
@@ -268,11 +274,7 @@ export function ManageBattleModal({
             Signup guild
             <select aria-label="Signup guild" name="signupGuild" defaultValue={battle.signup_guild ?? "BOM"}>
               {[
-                ...new Set([
-                  "BOM",
-                  battle.signup_guild ?? "BOM",
-                  ...guilds.filter((g) => g.allied).map((g) => g.tag),
-                ]),
+                ...new Set([...portBattleSignupGuildTags(guilds), battle.signup_guild ?? "BOM"]),
               ].map((tag) => (
                 <option key={tag} value={tag}>
                   {tag}

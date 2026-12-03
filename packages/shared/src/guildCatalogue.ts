@@ -12,3 +12,15 @@ export function mergeGuildCatalogue(defaults:any[],saved:any[]):any[]{
  if(previous)Object.assign(previous,g);else records.push({...g});
  }return records.filter(g=>String(g.tag).trim().toUpperCase()!=='YIP');
 }
+
+/** BOM can always host signups. Other guilds use the catalogue's alliance setting. */
+export function portBattleSignupGuildTags(guilds: { tag?: string; allied?: boolean }[]): string[] {
+  const tags = new Map([['BOM', 'BOM']]);
+  for (const guild of guilds) {
+    const tag = guild.tag?.trim();
+    if (!tag || guild.allied !== true) continue;
+    const key = tag.toUpperCase();
+    if (key !== 'YIP' && !tags.has(key)) tags.set(key, tag);
+  }
+  return [...tags.values()];
+}

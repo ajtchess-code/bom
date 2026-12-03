@@ -211,8 +211,8 @@ export default function PortBattleAdmin({ initial, catalogue }: Props) {
             <span className="cardKicker">SCHEDULER</span>
             <h3>Guild Catalogue</h3>
             <p>
-              These choices populate the Attacker and Defender dropdowns. BOM, FAT and DPS also remain
-              one-click choices in the scheduler.
+              These choices populate the Attacker and Defender dropdowns. BOM and guilds enabled for
+              allied signups also appear as scheduler quick picks.
             </p>
           </div>
           <button
