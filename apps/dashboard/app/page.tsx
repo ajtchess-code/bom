@@ -1,68 +1,49 @@
+import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { seasonFor } from "@bom/shared";
+import GuildSite from "@/components/site/GuildSite";
+import LoginPage from "@/components/site/LoginPage";
+import { configuredPublicHosts, requestHost } from "@/lib/publicHost";
+import { publicSettings } from "@/lib/publicApi";
 import { getSession } from "@/lib/session";
-import { requestHost } from "@/lib/publicHost";
-import Link from "next/link";
-import styles from "./login.module.css";
-export default async function Home() {
-  const session = await getSession();
-  const h = await headers();
-  const currentHost = requestHost(h);
-  const dashUrl = (process.env.PUBLIC_DASHBOARD_URL ?? "").trim().replace(/\/$/, "");
-  let crossOriginDash = "";
-  if (dashUrl) {
-    try {
-      const u = new URL(dashUrl);
-      if (currentHost && u.hostname.toLowerCase() !== currentHost) crossOriginDash = u.origin;
-    } catch {}
-  }
-  const loginHref = `${crossOriginDash}/api/auth/discord/start`;
-  const dashboardHref = `${crossOriginDash}/dashboard`;
+
+const onMainDomain = async () => configuredPublicHosts().rootHosts.includes(requestHost(await headers()));
+
+export async function generateMetadata(): Promise<Metadata> {
+  if (!(await onMainDomain())) return { title: { absolute: "Sign in to Band of Misfits" } };
+  const { rootHosts } = configuredPublicHosts();
+  const title = "Band of Misfits: one crew, three games";
+  const description = "A gaming guild for World of Sea Battle port battles, Clash of Clans wars and Rob Run jobs. See what we play and apply to join.";
+  const base = `https://${rootHosts[0]}`;
+  return {
+    metadataBase: new URL(base),
+    title: { absolute: title },
+    description,
+    alternates: { canonical: "/" },
+    openGraph: { title, description, url: "/", siteName: "Band of Misfits", type: "website", images: [{ url: "/branding/site/social-card.jpg", width: 1200, height: 630, alt: "Band of Misfits" }] },
+    twitter: { card: "summary_large_image" },
+    // AdSense checks the main domain for this.
+    ...(publicSettings().adClient ? { other: { "google-adsense-account": publicSettings().adClient } } : {}),
+  };
+}
+
+/** The main domain shows the guild site; the dashboard's own host shows member sign-in. */
+export default async function Home({ searchParams }: { searchParams: Promise<{ auth?: string }> }) {
+  const christmas = seasonFor(new Date(), process.env.BOM_SEASON) === "christmas";
+  const dash = (process.env.PUBLIC_DASHBOARD_URL ?? "").trim().replace(/\/$/, "");
+  const { rootHosts } = configuredPublicHosts();
+  if (await onMainDomain())
+    return (
+      <GuildSite
+        christmas={christmas}
+        discordUrl={publicSettings().discordUrl}
+        memberUrl={dash || "/dashboard"}
+        wikiUrl="/wiki"
+        prepUrl="/prep"
+      />
+    );
+  const [session, params] = await Promise.all([getSession(), searchParams]);
   return (
-    <main className={styles.deck}>
-      <div className={styles.backdrop} />
-      <div className={styles.snowLayer} aria-hidden="true" />
-      <header className={styles.header}>
-        <a href="/" aria-label="Band of Misfits">
-          <img src="/branding/christmas/bom-logo-christmas.png" alt="" />
-          <span className={styles.brandText}>
-            <strong>Band of Misfits</strong>
-            <small>Christmas Edition</small>
-          </span>
-        </a>
-      </header>
-      <section className={styles.content}>
-        <div className={styles.card}>
-          <span className={styles.eyebrow}>BAND OF MISFITS · CHRISTMAS</span>
-          <h1>Merry Christmas, Misfits.</h1>
-          <p>Your Crew. Your Dashboard. Your Secret Santa.</p>
-          {session ? (
-            crossOriginDash ? (
-              <a className={styles.signIn} href={dashboardHref}>
-                Open Dashboard <span aria-hidden="true">→</span>
-              </a>
-            ) : (
-              <Link className={styles.signIn} href="/dashboard">
-                Open Dashboard <span aria-hidden="true">→</span>
-              </Link>
-            )
-          ) : (
-            <a className={styles.signIn} href={loginHref}>
-              <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  d="M20 2a19 19 0 0 0-5-2l-.6 1.3a18 18 0 0 0-4.8 0L9 0a19 19 0 0 0-5 2C1 7 0 12 1 17a20 20 0 0 0 6 3l1-2-2-1 1-.5a16 16 0 0 0 10 0l1 .5-2 1 1 2a20 20 0 0 0 6-3c1-5 0-10-3-15ZM8 13c-1 0-2-1-2-2s1-2 2-2 2 1 2 2-1 2-2 2Zm8 0c-1 0-2-1-2-2s1-2 2-2 2 1 2 2-1 2-2 2Z"
-                />
-              </svg>
-              Continue With Discord <span aria-hidden="true">→</span>
-            </a>
-          )}
-          <small>Secure Discord Sign-In · Secret Santa Now Live</small>
-          <a className={styles.wikiLink} href={(process.env.PUBLIC_WIKI_REDIRECT ?? "").trim() || "/wiki"}>
-            Open the WoSB Wiki <span aria-hidden="true">→</span>
-          </a>
-        </div>
-      </section>
-      <footer className={styles.footer}>© Band of Misfits · Happy Holidays from Jolly Misfit</footer>
-    </main>
+    <LoginPage christmas={christmas} signedIn={Boolean(session)} problem={String(params.auth ?? "")} siteUrl={rootHosts[0] ? `https://${rootHosts[0]}` : "/"} wikiUrl="/wiki" />
   );
 }

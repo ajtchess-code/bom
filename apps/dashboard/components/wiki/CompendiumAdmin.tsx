@@ -19,10 +19,24 @@ export default function CompendiumAdmin() {
   const [s, setS] = useState<any>(null);
   const [token, setToken] = useState("");
   const [msg, setMsg] = useState("");
+  const [syncing, setSyncing] = useState(false);
   const load = () => call().then(setS).catch((e) => setMsg(e.message));
   useEffect(() => {
     load();
   }, []);
+  const sync = s?.sync;
+  // Follow a sync until it finishes. A first install downloads a few hundred megabytes.
+  useEffect(() => {
+    if (!syncing && sync?.state !== "running") return;
+    const started = Date.now();
+    const id = setInterval(() => {
+      void call().then((next) => {
+        setS(next);
+        if (next.sync?.state !== "running" && Date.now() - started > 4000) setSyncing(false);
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(id);
+  }, [syncing, sync?.state]);
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     try {
@@ -57,22 +71,39 @@ export default function CompendiumAdmin() {
   const active = s?.active;
   return (
     <section>
-      <h3>WoSB Wiki</h3>
+      <h3>Copy of the WoSB Wiki</h3>
       <p>
-        The public wiki at bandofmisfits.org is built by WoSB Workbench. In the Workbench, run <b>Build wiki website</b>, then{" "}
-        <b>Publish wiki to Band of Misfits</b> with the upload token below.
+        The guild wiki is a copy of the <b>{sync?.repo ?? "ajtchess-code/wosbwiki"}</b> repository. It checks for a new version when the bot starts and every few
+        hours after that.
       </p>
       {active ? (
         <p>
-          Live: <b>{active.release}</b> · {active.files?.toLocaleString()} files · {mb(active.bytes || 0)} · since{" "}
-          {new Date(active.activatedAt).toLocaleString()}{" "}
-          <a href="/compendium/" target="_blank" rel="noreferrer">
+          Showing <b>{active.meta?.sha ? `commit ${active.meta.sha.slice(0, 7)}` : active.release}</b>
+          {active.meta?.commitDate ? ` from ${new Date(active.meta.commitDate).toLocaleDateString()}` : ""} · {active.files?.toLocaleString()} files ·{" "}
+          {mb(active.bytes || 0)}{" "}
+          <a href="/compendium/index.html" target="_blank" rel="noreferrer">
             Open
           </a>
         </p>
       ) : (
-        <p>The WoSB Wiki isn't installed yet, so visitors still see the old encyclopedia.</p>
+        <p>No copy is installed yet. Until then, wiki links go to wosbwiki.org.</p>
       )}
+      <p role={sync?.state === "error" ? "alert" : "status"}>
+        {sync ? `${sync.message} Checked ${new Date(sync.checkedAt).toLocaleString()}.` : "Not checked yet."}
+      </p>
+      <button
+        type="button"
+        className="goldButton"
+        disabled={sync?.state === "running" || syncing}
+        onClick={() => {
+          setSyncing(true);
+          call({ action: "sync" }).then(() => setTimeout(load, 1500)).catch((e) => { setSyncing(false); setMsg(e.message); });
+        }}
+      >
+        {sync?.state === "running" || syncing ? "Syncing…" : "Sync now"}
+      </button>
+      <details className="wmUpload">
+        <summary>Publish from WoSB Workbench instead</summary>
       <h4>Workbench upload token</h4>
       <p>
         {s?.token ? `Created by ${s.token.createdBy} on ${new Date(s.token.createdAt).toLocaleString()}.` : "No token yet."}
@@ -107,6 +138,7 @@ export default function CompendiumAdmin() {
           ))}
         </>
       )}
+      </details>
       {msg && <p role="status">{msg}</p>}
     </section>
   );

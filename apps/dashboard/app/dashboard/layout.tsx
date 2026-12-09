@@ -3,8 +3,10 @@ import { getSession } from "@/lib/session";
 import { internalFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
+import { seasonFor } from "@bom/shared";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
+  const season = seasonFor(new Date(), process.env.BOM_SEASON);
   const session = await getSession();
   if (!session) redirect("/");
   const accessResponse = await internalFetch("/v1/access");
@@ -14,29 +16,30 @@ export default async function DashboardLayout({ children }: { children: React.Re
     return (
       <div className="pbAlliedShell">
         <header>
-          <b>Band of Misfits · Holiday Portal</b>
+          <b>Band of Misfits</b>
           <a href="/dashboard/recruitment">Applications</a>
-          <a href="/dashboard/secret-santa">Secret Santa</a>
+          {season === "christmas" && <a href="/dashboard/secret-santa">Secret Santa</a>}
           <a href="/api/auth/logout">Sign out</a>
         </header>
         <main>{children}</main>
       </div>
     );
-  if (access.allianceOnly) return <AllianceDashboardShell>{children}</AllianceDashboardShell>;
+  if (access.allianceOnly) return <AllianceDashboardShell season={season}>{children}</AllianceDashboardShell>;
   if (access.pbOnly)
     return (
       <div className="pbAlliedShell">
         <header>
           <b>Allied Port Battles</b>
           <a href="/dashboard/port-battles">Port Battles</a>
-          <a href="/dashboard/secret-santa">Secret Santa</a>
+          <a href="/dashboard/port-battles/alliance">Alliance Battles</a>
+          {season === "christmas" && <a href="/dashboard/secret-santa">Secret Santa</a>}
           <a href="/api/auth/logout">Sign out</a>
         </header>
         <main>{children}</main>
       </div>
     );
   return (
-    <DashboardShell session={session} admin={Boolean(access.dashboardAdmin)}>
+    <DashboardShell session={session} admin={Boolean(access.dashboardAdmin)} season={season}>
       {children}
     </DashboardShell>
   );

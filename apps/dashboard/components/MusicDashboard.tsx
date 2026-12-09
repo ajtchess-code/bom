@@ -1,6 +1,7 @@
 "use client";
 // Music: one clean screen. Now playing with controls, add a song, the queue,
 // and what played recently. Live updates come from the music event stream.
+import { MUSIC_PRESETS } from "@bom/shared";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import CommandIcon from "./CommandIcon";
 import { EmptyState } from "./ui/State";
@@ -137,7 +138,7 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
           r.status === 409
             ? "Join a Discord voice channel first."
             : r.status === 403
-              ? "You don't have permission to do that."
+              ? (body?.message ?? "You don't have permission to do that.")
               : r.status === 429
                 ? "Slow down a little."
                 : (body?.message ?? `That didn't work (${r.status}).`),
@@ -145,6 +146,7 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
         );
         return false;
       }
+      if (type === "PRESET") say(`${MUSIC_PRESETS.find((p) => p.id === extra.preset)?.label} is starting in ${body?.voiceChannelName ?? "your voice channel"}.`);
       if (type === "QUEUE") say(`Added to ${body?.voiceChannelName ?? "your voice channel"}.`);
       setTimeout(() => void refresh(), 400);
       return true;
@@ -423,6 +425,38 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
         </div>
 
         <aside className="mpSide">
+          {MUSIC_PRESETS.map((p) => (
+            <section className="mpCard mpPreset" key={p.id} aria-label={p.label}>
+              <header>
+                <h2>
+                  {p.label} <span aria-hidden="true">{p.emoji}</span>
+                </h2>
+              </header>
+              <p>{p.description} Starting it replaces the current song and queue.</p>
+              <button
+                type="button"
+                className="goldButton"
+                disabled={!voice?.connected || busy === "PRESET"}
+                onClick={() => void action("PRESET", { preset: p.id })}
+              >
+                {busy === "PRESET" ? "Starting…" : `Play ${p.label}`}
+              </button>
+              {!voice?.connected && <small>Join a Discord voice channel first.</small>}
+              <details>
+                <summary>See all {p.tracks.length} songs</summary>
+                <ol>
+                  {p.tracks.map((t) => {
+                    const [artist, ...title] = t.split(" - ");
+                    return (
+                      <li key={t}>
+                        {title.join(" - ")} <small>{artist}</small>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </details>
+            </section>
+          ))}
           <section className="mpCard" aria-label="Recently played">
             <header>
               <h2>Recently played</h2>

@@ -36,8 +36,9 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import sharp from "sharp";
 import { many, oneOrNone, db, pool } from "@bom/db";
-import { redis, keys, enqueue, dequeue, dequeueByRequestId, removeQueueAt, queueItems, getRoomState, publishWorkerCommand, setRoomState, streamTailId } from "@bom/redis";
-import { FILTER_PRESETS, SkipMode, tr, type MusicPermission, type QueueItem, type WorkerEvent } from "@bom/shared";
+import { redis, keys, enqueue, dequeue, dequeueByRequestId, removeQueueAt, replaceQueue, queueItems, getRoomState, publishWorkerCommand, setRoomState, streamTailId } from "@bom/redis";
+import {startPreset} from './musicPresets.js';
+import { FILTER_PRESETS, SkipMode, musicPreset, tr, type MusicPermission, type QueueItem, type WorkerEvent } from "@bom/shared";
 import type { RoomRow } from "./types.js";
 import { allocateWorker, releaseWorker, renewRoomLease, quarantineWorker } from "./allocator.js";
 import { publicRoomPanel, privatePanel, queuePanel, simpleEphemeral, modalAdd, liveLyricsPanel, filterPanel } from "./ui.js";
@@ -105,7 +106,8 @@ const commands=[
       .addChannelOption(o=>o.setName("roster_channel").setDescription("Channel for confirmed roster cards").setRequired(true).addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement))
       .addChannelOption(o=>o.setName("schedule_channel").setDescription("Channel for the central Port Battle schedule").setRequired(true).addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement))
       .addRoleOption(o=>o.setName("manager_role").setDescription("Role allowed to manage Port Battles").setRequired(true))
-      .addRoleOption(o=>o.setName("signup_role").setDescription("Optional role allowed to sign up").setRequired(false)))
+      .addRoleOption(o=>o.setName("signup_role").setDescription("Optional role allowed to sign up").setRequired(false))
+      .addRoleOption(o=>o.setName("alliance_scheduler_role").setDescription("Optional role that lets allied leaders schedule their own battles").setRequired(false)))
     .addSubcommand(sc=>sc.setName("refresh").setDescription("Rebuild all active Port Battle Discord panels now")),
   new SlashCommandBuilder().setName("play").setDescription("Play a song in your voice channel")
     .addStringOption(o=>o.setName("song").setDescription("Song name, artist, or a link").setRequired(true)),
@@ -138,8 +140,8 @@ let wikiConversationSettingsCache:{expires:number;enabled:boolean;channels:strin
 function wikiAnswerTitle(intent:string){const x=String(intent??'');if(x==='economics.profit')return 'Trade calculation';if(x.startsWith('history.'))return 'What changed';if(x==='compare')return 'Comparison';if(x==='reverse_lookup')return 'Wiki lookup';if(x==='constraint_search')return 'Filtered results';if(x.startsWith('builder.'))return 'Build guidance';if(x.startsWith('transport.'))return 'Transport information';if(x.startsWith('ship.'))return 'Ship information';if(x.startsWith('weapon.'))return 'Weapon information';return 'BOM Wiki';}
 function wikiCompactTable(data:any){const rows=data?.scenarioTable;if(Array.isArray(rows)&&rows.length){const f=(v:any)=>Number(v).toLocaleString(undefined,{maximumFractionDigits:2});return `**Nearby sale prices**\n${rows.slice(0,4).map((r:any)=>`• ${f(r.salePrice)} → **${f(r.profitPerUnit)}** profit/unit${Number(data?.quantity??1)!==1?` · ${f(r.totalProfit)} total`:''}`).join('\n')}`;}const cmp=data?.comparison;if(Array.isArray(cmp?.entities)&&Array.isArray(cmp?.fields)&&cmp.entities.length>1){const lines=cmp.fields.slice(0,8).map((f:any)=>{const vals=cmp.entities.map((e:any)=>`${e.name}: ${String(e.values?.[f.path]??'—')}`).join(' · ');return `• **${f.label??f.path}** — ${vals}`;});return lines.length?`**Comparison**\n${lines.join('\n')}`:'';}const changes=data?.changes;if(Array.isArray(changes)&&changes.length)return `**Recorded changes**\n${changes.slice(0,8).map((c:any)=>`• **${c.label??c.field}**: ${String(c.old??'—')} → ${String(c.new??'—')}`).join('\n')}`;return '';}
 /** The wiki page that best matches a question: a guide or tool for common topics, otherwise a wiki search. */
-const WIKI_TOPICS:[RegExp,string][]=[[/\b(port battles?|pbs?)\b/i,'?tool=guides&guide=new-player-port-battles'],[/\btension\b/i,'?tool=guides&guide=flags-pvp-and-tension'],[/\b(special crew|specialists?)\b/i,'?tool=crew'],[/\bboard(ing)?\b/i,'?tool=guides&guide=boarding'],[/\b(trade routes?|where to (buy|sell))\b/i,'?tool=trade'],[/\bcraft(ing)?\b/i,'?tool=crafting'],[/\b(mines?|farms?)\b/i,'?tool=nodes'],[/\b(wind|sailing)\b/i,'?tool=wind'],[/\b(jericho|long cannons?|which (gun|cannon))\b/i,'?tool=volleys'],[/\bnew player|getting started|beginner\b/i,'?tool=guides&guide=new-player-welcome']];
-export function wikiDeepLink(question:string,answer=''){const q=String(question??'').trim();for(const [re,path] of WIKI_TOPICS)if(re.test(q))return `/dashboard/wiki${path}`;const words=q.replace(/[^\p{L}\p{N}' -]/gu,' ').replace(/\b(what|whats|how|is|are|the|a|an|does|do|of|in|for|to|me|tell|about|which|best|much|many|can|i|my)\b/gi,' ').replace(/\s+/g,' ').trim().slice(0,60);return words?`/dashboard/wiki?tool=search&q=${encodeURIComponent(words)}`:'/dashboard/wiki';}
+const WIKI_TOPICS:[RegExp,string][]=[[/\b(port battles?|pbs?)\b/i,'?page=guide/port-battle-rules.html'],[/\btension\b/i,'?page=wiki/pvp-and-reputation.html'],[/\b(special crew|specialists?)\b/i,'?page=guide/special-crew.html'],[/\bboard(ing)?\b/i,'?page=wiki/boarding.html'],[/\b(trade routes?|where to (buy|sell))\b/i,'?page=wiki/trading-and-crafting.html'],[/\bcraft(ing)?\b/i,'?page=tools/crafting-calculator.html'],[/\b(mines?|farms?)\b/i,'?page=category/resources.html'],[/\b(wind|sailing)\b/i,'?page=wiki/sailing-and-wind.html'],[/\b(jericho|long cannons?|which (gun|cannon))\b/i,'?page=guide/cannons-compared.html'],[/\bnew player|getting started|beginner\b/i,'?page=wiki/ships-guns-and-consumables.html']];
+export function wikiDeepLink(question:string,answer=''){const q=String(question??'').trim();for(const [re,path] of WIKI_TOPICS)if(re.test(q))return `/dashboard/wiki${path}`;const words=q.replace(/[^\p{L}\p{N}' -]/gu,' ').replace(/\b(what|whats|how|is|are|the|a|an|does|do|of|in|for|to|me|tell|about|which|best|much|many|can|i|my)\b/gi,' ').replace(/\s+/g,' ').trim().slice(0,60);return words?`/dashboard/wiki?q=${encodeURIComponent(words)}`:'/dashboard/wiki';}
 function wikiComponents(x:any,question?:string){const body:any[]=[];let budget=3850;const pushText=(text:string)=>{if(budget<=0)return;const clipped=text.length>budget?`${text.slice(0,Math.max(0,budget-1))}…`:text;if(!clipped)return;body.push({type:10,content:clipped});budget-=clipped.length;};pushText(`### ${wikiAnswerTitle(x?.intent)}`);if(question)pushText(`-# ${String(question).slice(0,300)}`);pushText(String(x?.answer??'I could not produce an answer.').slice(0,Math.min(3400,budget)));const sourceNames=[...new Set((Array.isArray(x?.sources)?x.sources:[]).map((source:any)=>String(source?.name??'').trim()).filter(Boolean))];if(sourceNames.length&&x?.confidence==='confirmed'&&budget>30)pushText(`-# Sources: ${sourceNames.slice(0,3).join(' · ')}`);const table=wikiCompactTable(x?.data);if(table&&budget>60){body.push({type:14,divider:true,spacing:1});pushText(table);}if(Array.isArray(x?.suggestions)&&x.suggestions.length&&budget>60){body.push({type:14,divider:true,spacing:1});pushText(`**Useful follow-ups**\n${x.suggestions.slice(0,4).map((v:string)=>`• ${v}`).join('\n')}`);}const actions:any[]=[];if(x?.answerId){actions.push({type:2,style:2,label:'Suggest correction',custom_id:`wiki:correct:${x.answerId}`});actions.push({type:2,style:2,label:'Share',custom_id:`wiki:share:${x.answerId}`});}const dash=(process.env.PUBLIC_DASHBOARD_URL??'').replace(/\/$/,'');if(dash)actions.push({type:2,style:5,label:'Open in Wiki',url:`${dash}${wikiDeepLink(question??'',x?.answer??'')}`});if(actions.length)body.push({type:1,components:actions.slice(0,5)});return [{type:17,accent_color:x?.confidence==='unknown'?0x6B7280:0xD6A83A,components:body}] as any;}
 function wikiCorrectionModal(answerId:string){const input=new TextInputBuilder().setCustomId('suggestion').setLabel('What should the Wiki say instead?').setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(2000).setPlaceholder('Example: The current value is 145, not 150.');const row=new ActionRowBuilder<TextInputBuilder>().addComponents(input);return new ModalBuilder().setCustomId(`wiki:correctmodal:${answerId}`).setTitle('Suggest a Wiki correction').addComponents(row);}
 function findWikiAnswerId(message:any){try{const raw=(message.components??[]).map((x:any)=>typeof x?.toJSON==='function'?x.toJSON():x);let found:string|null=null;const walk=(v:any)=>{if(found||v==null)return;if(Array.isArray(v)){for(const x of v)walk(x);return;}if(typeof v!=='object')return;const id=String(v.custom_id??v.customId??'');const m=id.match(/^wiki:(?:correct|share):([0-9a-f-]{20,40})$/i);if(m){found=m[1];return;}for(const x of Object.values(v))walk(x);};walk(raw);return found;}catch{return null;}}
@@ -318,10 +320,11 @@ async function handlePbAdmin(interaction:any){
   const sub=interaction.options.getSubcommand();
   await deferInteractionReply(interaction,{flags:MessageFlags.Ephemeral});
   if(sub==='setup'){
-    const signup=interaction.options.getChannel('signup_channel',true),roster=interaction.options.getChannel('roster_channel',true),schedule=interaction.options.getChannel('schedule_channel',true),manager=interaction.options.getRole('manager_role',true),signupRole=interaction.options.getRole('signup_role',false);
-    await db.query(`INSERT INTO pb_discord_settings(guild_id,signup_channel_id,roster_channel_id,schedule_channel_id,manager_role_id,signup_role_id,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(guild_id) DO UPDATE SET signup_channel_id=EXCLUDED.signup_channel_id,roster_channel_id=EXCLUDED.roster_channel_id,schedule_channel_id=EXCLUDED.schedule_channel_id,manager_role_id=EXCLUDED.manager_role_id,signup_role_id=EXCLUDED.signup_role_id,enabled=TRUE,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,[guildId,signup.id,roster.id,schedule.id,manager.id,signupRole?.id??null,interaction.user.id]);
+    const signup=interaction.options.getChannel('signup_channel',true),roster=interaction.options.getChannel('roster_channel',true),schedule=interaction.options.getChannel('schedule_channel',true),manager=interaction.options.getRole('manager_role',true),signupRole=interaction.options.getRole('signup_role',false),schedulerRole=interaction.options.getRole('alliance_scheduler_role',false);
+    if(schedulerRole?.id===guildId)return void await editInteractionReply(interaction,'Choose a specific role for alliance scheduling, not @everyone.');
+    await db.query(`INSERT INTO pb_discord_settings(guild_id,signup_channel_id,roster_channel_id,schedule_channel_id,manager_role_id,signup_role_id,updated_by,alliance_scheduler_role_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(guild_id) DO UPDATE SET signup_channel_id=EXCLUDED.signup_channel_id,roster_channel_id=EXCLUDED.roster_channel_id,schedule_channel_id=EXCLUDED.schedule_channel_id,manager_role_id=EXCLUDED.manager_role_id,signup_role_id=EXCLUDED.signup_role_id,alliance_scheduler_role_id=COALESCE(EXCLUDED.alliance_scheduler_role_id,pb_discord_settings.alliance_scheduler_role_id),enabled=TRUE,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,[guildId,signup.id,roster.id,schedule.id,manager.id,signupRole?.id??null,interaction.user.id,schedulerRole?.id??null]);
     await syncPortBattleDiscord(true);
-    return void await editInteractionReply(interaction,`Port Battles configured. Signup: <#${signup.id}> · Roster: <#${roster.id}> · Schedule: <#${schedule.id}> · Managers: <@&${manager.id}>${signupRole?` · Signup role: <@&${signupRole.id}>`:''}.`);
+    return void await editInteractionReply(interaction,`Port Battles configured. Signup: <#${signup.id}> · Roster: <#${roster.id}> · Schedule: <#${schedule.id}> · Managers: <@&${manager.id}>${signupRole?` · Signup role: <@&${signupRole.id}>`:''}${schedulerRole?` · Alliance schedulers: <@&${schedulerRole.id}>`:''}.`);
   }
   await syncPortBattleDiscord(true);
   return void await editInteractionReply(interaction,'Port Battle schedule, signup cards and rosters refreshed.');
@@ -584,6 +587,19 @@ async function submit(room:RoomRow, query:string, requesterId:string, traceId?:s
   }
   await audit(guildId!,requesterId,"music.queue",{roomId:room.id,requestId:item.requestId,query:safeQuery(item.query)});
   await refreshPanel(room);
+}
+/** One-press playlists. Returns the sentence to show the person who pressed it. */
+async function playPreset(room:RoomRow,presetId:string,userId:string,surface:QueueItem["surface"]){
+  const preset=musicPreset(presetId);if(!preset)return "That playlist no longer exists.";
+  const [state,queued]=await Promise.all([getRoomState(room.id),queueItems(room.id)]),idle=(!state.workerId||["IDLE","ERROR"].includes(String(state.status)))&&!queued.length;
+  if(!await userMusicPermission(userId,"USE_MUSIC"))return "You do not have permission to use music in this server.";
+  const ownsAll=(!state.requesterId||state.requesterId===userId)&&queued.every(q=>q.requesterId===userId);
+  if(!idle&&!ownsAll&&!await canControlRoom(room,userId))return "Only a DJ can replace the queue while others are listening.";
+  if(String(room.preferred_worker_id??"")==="8"&&await oneOrNone(`SELECT 1 FROM bom_radio_settings WHERE guild_id=$1 AND enabled AND voice_channel_id=$2`,[guildId,room.voice_channel_id]))return "BOM Radio owns this channel. Join another voice channel to start the playlist.";
+  if(!await redis.set(`music:room:${room.id}:preset`,"1","EX",6,"NX"))return "That playlist is already starting.";
+  const count=await startPreset({state:getRoomState,replaceQueue,playNext:id=>playNext(id),skip:(workerId,roomId,expectedRequestId)=>publishWorkerCommand(workerId,{type:"SKIP",roomId,guildId:guildId!,expectedRequestId}),forgetSkipTarget:async id=>{await redis.del(`music:room:${id}:skip-to`);}},preset,room,guildId!,userId,surface);
+  await checkpointRoom(guildId!,room.id);await audit(guildId!,userId,"music.preset",{roomId:room.id,preset:preset.id,replaced:queued.length});await refreshPanel(room);
+  return `**${preset.label}** is on: ${count} songs in ${room.name}${queued.length?`, replacing ${queued.length} queued`:""}.`;
 }
 async function startItem(room:RoomRow,item:QueueItem){
   await musicTrace(room.id,'PLAY_REQUESTED',{requestId:item.requestId,origin:item.source});
@@ -1104,6 +1120,7 @@ client.on("interactionCreate",async interaction=>{
       if(!room)return void await ephem(interaction,simpleEphemeral("BOM Music","Join a Discord voice channel first. The Control Desk will route you to the music bot serving that room."));
       if(!await hasMusicPermission(interaction,"USE_MUSIC"))return void await ephem(interaction,simpleEphemeral("Permission denied","You do not have permission to use music controls in this server."));
       if(action==="add"){try{await interaction.showModal(modalAdd(room.id,"en-US"));}catch(err:any){if(unknownInteraction(err)){diagWarn("interaction","control-desk music request expired",{roomId:room.id,userId:interaction.user?.id??null});return;}throw err;}return;}
+      if(action==="whitegirl")return void await ephem(interaction,simpleEphemeral("White Girl Music",await playPreset(room,"white-girl-music",interaction.user.id,"DISCORD")));
       if(action==="controls")return void await openPrivate(interaction,room);
       if(action==="queue")return void await ephem(interaction,queuePanel(room,await queueItems(room.id)));
     }
@@ -1131,6 +1148,11 @@ client.on("interactionCreate",async interaction=>{
     if(action==="lyricsclose"){ const id=await redis.get(keys.ephemeralLyricsUserRoom(interaction.user.id,roomId));if(id)await expireEphemeralNow(id);await redis.del(keys.ephemeralLyricsUserRoom(interaction.user.id,roomId));return; }
     if(action==="filters")return void await ephem(interaction,filterPanel(room,locale));
     if(action==="recommend"){ const q=await recommend(guildId!,state.track?{title:state.track.title,author:state.track.author}:undefined); return void await ephem(interaction,simpleEphemeral(tr(locale,"recommendations"),q??"I don't have enough listening history yet.")); }
+    if(action==="whitegirl"){
+      const here=String((interaction.member as any)?.voice?.channelId??"")===String(room.voice_channel_id);
+      if(!here&&!await hasMusicPermission(interaction,"MANAGE_MUSIC")&&!await hasMusicPermission(interaction,"DJ"))return void await ephem(interaction,simpleEphemeral("Join voice first","Join this room's voice channel, then press it again."));
+      return void await ephem(interaction,simpleEphemeral("White Girl Music",await playPreset(room,"white-girl-music",interaction.user.id,"DISCORD")));
+    }
     if(action==="pause"&&state.workerId){
       if(!await canControlRoom(room,interaction.user.id))return void await ephem(interaction,simpleEphemeral("Not allowed","Only a DJ can pause while others are listening."));
       await publishWorkerCommand(state.workerId,{type:state.status==="PAUSED"?"RESUME":"PAUSE",roomId,guildId:guildId!}); return;
@@ -1183,6 +1205,7 @@ async function controllerCommandLoop(){
         const room=await roomById(String(c.roomId)); if(!room){diagWarn("music-action","room/session not found",{traceId,roomId:c.roomId??null,type:c.type});continue;}
         if(c.type==="REFRESH_ROOM"){await refreshPanel(room);continue;}
         if(c.type==="QUEUE"&&typeof c.query==="string")await submit(room,c.query,String(c.requesterId??"dashboard"),traceId,{origin:"USER",surface:"DASHBOARD"});
+        else if(c.type==="PRESET"){const result=await playPreset(room,String(c.preset),String(c.requesterId??""),"DASHBOARD");diag("music-action","playlist preset",{traceId,roomId:room.id,preset:c.preset,result});}
         else if(c.type==="QUEUE_CLEAR"){await redis.del(keys.roomQueue(room.id));await checkpointRoom(guildId!,room.id);await audit(guildId!,String(c.requesterId??"system"),"queue.clear",{roomId:room.id});await refreshPanel(room);}
         else if(c.type==="QUEUE_REMOVE"&&Number.isInteger(c.index)){const removed=await removeQueueAt(room.id,c.index);if(removed){await checkpointRoom(guildId!,room.id);await audit(guildId!,String(c.requesterId??"system"),"queue.remove",{roomId:room.id,index:c.index,requestId:removed.requestId});await refreshPanel(room);}}
         else {

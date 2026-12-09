@@ -1,11 +1,6 @@
 # The WoSB Wiki on bandofmisfits.org
 
-> **The WoSB Wiki now has its own site, https://wosbwiki.org (Cloudflare Pages).** On this dashboard's public hosts, wiki
-> pages answer with a permanent redirect to the same path on wosbwiki.org, and the main domain's home page is the guild
-> landing page again, once `PUBLIC_WIKI_REDIRECT=https://wosbwiki.org` is set. Set it only after the new site is live;
-> until then (empty, the default) this dashboard keeps serving the uploaded wiki as before.
-> Publishing a release to the dashboard is still useful: the Discord commands read it from disk. Without one they read
-> the live site's `assets/hit-data.js` and `search.json`.
+> **The wiki is now a copy of the `ajtchess-code/wosbwiki` repository.** `scripts/wiki-sync.mjs` installs the newest commit when the bot starts and every few hours (see `WOSB_WIKI_*` in `.env.example`), and **Admin → Wiki & Knowledge → Sync now** runs it on demand. Members read it at `/dashboard/wiki`; the public reads it under bandofmisfits.org, whose home page is the guild site. Publishing from the Workbench, described below, still works; the next new commit replaces it.
 
 The public wiki is now the **WoSB Wiki**, built from the game client by WoSB Workbench. It replaces the old encyclopedia at the site root, and keeps the BOM header, member login, AdSense slots and the PayPal donation footer.
 
@@ -19,7 +14,7 @@ The public wiki is now the **WoSB Wiki**, built from the game client by WoSB Wor
 
 ## Publishing a new build
 
-1. In the dashboard, open **Wiki → Officer Tools → Compendium** and click **Create upload token**. Copy the token; it is shown once.
+1. In the dashboard, open **Admin → Wiki & Knowledge → Publish from WoSB Workbench instead** and click **Create upload token**. Copy the token; it is shown once.
 2. In WoSB Workbench, run **Build wiki website**, then **Publish wiki to Band of Misfits** and paste the token when asked. It is remembered afterwards.
 3. The Workbench uploads the site in checked ZIP parts (each under 40 MB, with SHA-256 and CRC checks). The new release goes live only after every part has arrived intact.
 
@@ -27,7 +22,7 @@ The token can also be set as `COMPENDIUM_UPLOAD_TOKEN` in `.env`. The same panel
 
 Releases are stored in `data/compendium/releases/`, and the live one is recorded in `data/compendium-active.json`. Both are git-ignored.
 
-Until the first release is installed, visitors still see the old encyclopedia. After that, `/wiki` redirects to the Compendium.
+Until a copy is installed, wiki links go to wosbwiki.org.
 
 ## Discord commands
 

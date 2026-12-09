@@ -1,6 +1,5 @@
 "use client";
-// Wiki management for officers: mistake reports, a guide editor with live
-// preview and history, New Player Guide progress, and the game-data updater.
+// Wiki administration: the WoSB Wiki copy, guild guides, mistake reports and the bot's game data.
 import { useEffect, useState } from "react";
 import CompendiumAdmin from "./CompendiumAdmin";
 import Prose from "./Prose";
@@ -26,7 +25,7 @@ const KIND: Record<string, string> = {
   SOURCE: "Has a source",
 };
 
-function Reports({ openGuide }: { openGuide: (s: string) => void }) {
+function Reports() {
   const [rows, setRows] = useState<any[] | null>(null),
     [error, setError] = useState(""),
     [show, setShow] = useState("OPEN");
@@ -79,11 +78,6 @@ function Reports({ openGuide }: { openGuide: (s: string) => void }) {
             </header>
             <p>{r.body}</p>
             <div className="wmActions">
-              {!/:/.test(r.article_slug) && (
-                <button type="button" onClick={() => openGuide(r.article_slug)}>
-                  Open Page
-                </button>
-              )}
               {r.status === "OPEN" ? (
                 <>
                   <button type="button" onClick={() => set(r.id, "ACCEPTED")}>
@@ -303,121 +297,96 @@ function Editor({ categories }: { categories: { id: string; label: string }[] })
   );
 }
 
-function Progress({ chapters }: { chapters: { slug: string; title: string }[] }) {
-  const [rows, setRows] = useState<any[] | null>(null),
+/** Structured game data behind Misfit's answers in Discord. Separate from the wiki pages people read. */
+function GameData() {
+  const [tag, setTag] = useState(""),
+    [status, setStatus] = useState<any>(null),
+    [busy, setBusy] = useState(false),
     [error, setError] = useState("");
-  useEffect(() => {
-    api("admin/progress")
-      .then((b) => setRows(b.members))
-      .catch((e) => setError(e.message));
-  }, []);
-  if (error) return <p className="gwError">{error}</p>;
-  if (!rows) return <p role="status">Loading…</p>;
-  if (!rows.length) return <p className="gwMuted">Nobody has marked a chapter as read yet.</p>;
-  const pb = chapters.find((c) => /port-battles/.test(c.slug))?.slug;
+  const post = async (path: string, body: any) => {
+    const r = await fetch(`/api/internal/game-wiki/${path}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const b = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(b.message || b.error || "The release could not be installed.");
+    return b;
+  };
   return (
-    <section>
-      <p>Who has worked through the New Player Guide. ✓ means they ticked “I've read this chapter”.</p>
-      <div className="gwOverflow">
-        <table className="wmProgress">
-          <thead>
-            <tr>
-              <th>Member</th>
-              {chapters.map((c, i) => (
-                <th key={c.slug} title={c.title}>
-                  {i + 1}
-                </th>
-              ))}
-              <th>Read</th>
-              <th>Last Read</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows
-              .sort((a, b) => b.done.length - a.done.length)
-              .map((m) => (
-                <tr key={m.userId} className={pb && m.done.includes(pb) ? "pbReady" : ""}>
-                  <td>{m.name}</td>
-                  {chapters.map((c) => (
-                    <td key={c.slug}>{m.done.includes(c.slug) ? "✓" : ""}</td>
-                  ))}
-                  <td>
-                    {chapters.filter((c) => m.done.includes(c.slug)).length}/{chapters.length}
-                  </td>
-                  <td>{when(m.last)}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="gwMuted">Highlighted rows have read the port battles chapter.</p>
-    </section>
+    <form
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        setError("");
+        try {
+          let s = await post("install/start", { tag: tag.trim() });
+          setStatus(s);
+          while (!s.complete) {
+            s = await post("install/next", { release: s.release });
+            setStatus(s);
+          }
+        } catch (err: any) {
+          setError(err.message);
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <h3>Game data for Misfit's answers</h3>
+      <p>
+        Misfit answers /wiki questions in Discord from a data release published on GitHub. Enter its tag to install it, and keep this page open until it
+        finishes.
+      </p>
+      <label>
+        Release tag
+        <input required value={tag} onChange={(e) => setTag(e.target.value)} placeholder="wiki-2026-11-10" />
+      </label>
+      <button className="goldButton" disabled={busy || !tag.trim()}>
+        {busy ? "Installing…" : "Install data"}
+      </button>
+      {status && (
+        <p role="status">
+          {status.complete ? "Installed and in use." : `${status.completedParts} of ${status.totalParts} parts installed`}
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </form>
   );
 }
 
-export default function WikiManage({
-  go,
-  openGuide,
-}: {
-  go: (tab: string) => void;
-  openGuide: (s: string) => void;
-}) {
-  const [tab, setTab] = useState("reports");
-  const [meta, setMeta] = useState<{ categories: any[]; chapters: any[] }>({ categories: [], chapters: [] });
+export default function WikiManage() {
+  const [tab, setTab] = useState("copy");
+  const [categories, setCategories] = useState<any[]>([]);
   useEffect(() => {
     api("")
-      .then((b) =>
-        setMeta({
-          categories: (b.categories ?? []).filter((c: any) => c.id !== "community"),
-          chapters: (b.articles ?? [])
-            .filter((a: any) => a.category === "start" && a.type !== "glossary")
-            .sort((a: any, b: any) => (a.order ?? 0) - (b.order ?? 0)),
-        }),
-      )
+      .then((b) => setCategories((b.categories ?? []).filter((c: any) => c.id !== "community")))
       .catch(() => {});
   }, []);
   return (
-    <section className="wpPlanner wmManage">
-      <p className="gwEyebrow">MANAGE THE WIKI</p>
-      <h2>Officer Tools</h2>
+    <section className="wmManage">
+      <header className="pageHeading">
+        <div>
+          <h1>Wiki & Knowledge</h1>
+          <p>Keep the wiki copy current, and manage the guild guides Misfit uses to answer questions in Discord.</p>
+        </div>
+      </header>
       <div className="scTabs" role="tablist" aria-label="Manage">
         {[
-          ["reports", "Mistake Reports"],
-          ["editor", "Write Guides"],
-          ["progress", "New Player Progress"],
-          ["data", "Game Data"],
-          ["compendium", "Compendium"],
+          ["copy", "Wiki copy"],
+          ["editor", "Guild guides"],
+          ["reports", "Mistake reports"],
+          ["data", "Game data"],
         ].map(([k, l]) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            className={tab === k ? "active" : ""}
-            onClick={() => setTab(k)}
-          >
+          <button key={k} type="button" role="tab" aria-selected={tab === k} className={tab === k ? "active" : ""} onClick={() => setTab(k)}>
             {l}
           </button>
         ))}
       </div>
-      {tab === "reports" && <Reports openGuide={openGuide} />}
-      {tab === "editor" && <Editor categories={meta.categories} />}
-      {tab === "progress" && <Progress chapters={meta.chapters} />}
-      {tab === "compendium" && <CompendiumAdmin />}
-      {tab === "data" && (
-        <section>
-          <p>
-            Install a new game-data release when the game updates. After it's installed, members can see what
-            changed.
-          </p>
-          <button type="button" className="whCta" onClick={() => go("install")}>
-            Update Game Data
-          </button>{" "}
-          <button type="button" onClick={() => go("changes")}>
-            See What Changed
-          </button>
-        </section>
-      )}
+      {tab === "copy" && <CompendiumAdmin />}
+      {tab === "editor" && <Editor categories={categories} />}
+      {tab === "reports" && <Reports />}
+      {tab === "data" && <GameData />}
     </section>
   );
 }

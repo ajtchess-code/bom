@@ -17,87 +17,77 @@ export type NavTab = {
   match?: string[];
 };
 
+export type NavGroup = "" | "Battle" | "World" | "Guild" | "Off duty" | "Run the server";
+
 export type NavSection = {
   key: string;
   label: string;
   icon: IconName;
+  /** Sidebar heading this entry sits under. */
+  group: NavGroup;
   tabs: NavTab[];
   requires?: Requirement;
-  /** Seasonal sections are shown only while an event is running. */
-  seasonal?: boolean;
+  /** Shown only while this season's look is on. */
+  season?: "christmas";
 };
 
+// Grouped by what someone is doing. An entry has tabs only when its pages are steps of the same job.
 export const NAV_SECTIONS: NavSection[] = [
-  { key: "home", label: "Home", icon: "home", tabs: [{ href: "/dashboard", label: "Home", exact: true }] },
+  { key: "home", label: "Home", icon: "home", group: "", tabs: [{ href: "/dashboard", label: "Home", exact: true }] },
   {
     key: "secretSanta",
     label: "Secret Santa",
     icon: "gift",
+    group: "",
+    season: "christmas",
     tabs: [{ href: "/dashboard/secret-santa", label: "Secret Santa" }],
   },
   {
     key: "battles",
     label: "Port Battles",
     icon: "battle",
+    group: "Battle",
     tabs: [
-      {
-        href: "/dashboard/port-battles",
-        label: "Battles",
-        feature: "portBattles",
-        match: ["/dashboard/port-dossier"],
-      },
-      {
-        href: "/dashboard/battle-prep",
-        label: "Prep",
-        feature: "portBattles",
-        match: ["/dashboard/prep-review"],
-      },
+      { href: "/dashboard/port-battles", label: "Signups & Roster", feature: "portBattles", match: ["/dashboard/port-dossier"] },
+      { href: "/dashboard/port-battles/alliance", label: "Alliance Battles", feature: "portBattles" },
       { href: "/dashboard/port-battles/coordination", label: "Multi-Battle Board", requires: "pbManager" },
-      { href: "/dashboard/battle-review", label: "Review", feature: "portBattles" },
-      { href: "/dashboard/after-action-reports", label: "Reports", feature: "portBattles" },
-      {
-        href: "/dashboard/admin/port-battles",
-        label: "Setup",
-        feature: "portBattles",
-        requires: "pbManager",
-      },
     ],
   },
   {
-    key: "fleet",
-    label: "Fleet & Wiki",
-    icon: "ship",
+    key: "planning",
+    label: "Prep & Review",
+    icon: "activity",
+    group: "Battle",
     tabs: [
-      { href: "/dashboard/ships", label: "Ships" },
-      { href: "/dashboard/ship-builder", label: "Build Library" },
-      { href: "/dashboard/map", label: "Map" },
-      { href: "/dashboard/wiki", label: "Wiki", feature: "wiki" },
+      { href: "/dashboard/battle-prep", label: "Battle Prep", feature: "portBattles", match: ["/dashboard/prep-review"] },
+      { href: "/dashboard/battle-review", label: "Video Review", feature: "portBattles" },
+      { href: "/dashboard/after-action-reports", label: "Battle Reports", feature: "portBattles" },
     ],
   },
+  { key: "wiki", label: "WoSB Wiki", icon: "book", group: "World", tabs: [{ href: "/dashboard/wiki", label: "WoSB Wiki", feature: "wiki", match: ["/dashboard/ships"] }] },
+  { key: "builds", label: "Build Library", icon: "ship", group: "World", tabs: [{ href: "/dashboard/ship-builder", label: "Build Library" }] },
+  { key: "map", label: "World Map", icon: "map", group: "World", tabs: [{ href: "/dashboard/map", label: "World Map" }] },
   {
-    key: "community",
-    label: "Community",
+    key: "members",
+    label: "Members",
     icon: "users",
+    group: "Guild",
     tabs: [
-      { href: "/dashboard/members", label: "Members", exact: true, feature: "membership" },
+      { href: "/dashboard/members", label: "Roster & Profile", exact: true, feature: "membership" },
       { href: "/dashboard/members/leave", label: "Leave of Absence", feature: "membership" },
       { href: "/dashboard/recruitment", label: "Recruitment", feature: "recruitment" },
-      { href: "/dashboard/diplomacy", label: "Guilds & Alliances" },
-      { href: "/dashboard/guild-ledger", label: "Guild Ledger" },
-      { href: "/dashboard/casino", label: "The ßǾM Casino" },
-      { href: "/dashboard/feedback", label: "Feedback" },
     ],
   },
-  {
-    key: "music",
-    label: "Music",
-    icon: "music",
-    tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }],
-  },
+  { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
+  { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
+  { key: "music", label: "Music", icon: "music", group: "Off duty", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
+  { key: "casino", label: "Casino", icon: "star", group: "Off duty", tabs: [{ href: "/dashboard/casino", label: "Casino" }] },
+  { key: "feedback", label: "Feedback", icon: "feedback", group: "Run the server", tabs: [{ href: "/dashboard/feedback", label: "Feedback" }] },
   {
     key: "admin",
     label: "Admin",
     icon: "admin",
+    group: "Run the server",
     requires: "admin",
     // Admin has its own section list (AdminNavigation), so no tab bar here.
     tabs: [{ href: "/dashboard/admin", label: "Admin", match: ["/dashboard/sentinel"] }],
@@ -108,8 +98,7 @@ export type Viewer = {
   admin: boolean;
   pbManager: boolean;
   featureFlags: Record<string, boolean | undefined>;
-  /** Seasonal event label, or null when no event should be shown. */
-  event: string | null;
+  season: "christmas" | null;
 };
 
 const allowed = (requires: Requirement | undefined, v: Viewer) =>
@@ -124,10 +113,9 @@ export function tabMatches(tab: NavTab, pathname: string) {
 
 /** Sections and tabs this viewer can actually use. */
 export function visibleSections(v: Viewer): NavSection[] {
-  return NAV_SECTIONS.filter((s) => allowed(s.requires, v) && (!s.seasonal || v.event))
+  return NAV_SECTIONS.filter((s) => allowed(s.requires, v) && (!s.season || s.season === v.season))
     .map((s) => ({
       ...s,
-      label: s.seasonal && v.event ? v.event : s.label,
       tabs: s.tabs.filter(
         (t) => allowed(t.requires, v) && (!t.feature || v.featureFlags[t.feature] !== false),
       ),
@@ -158,20 +146,4 @@ export function routeFeature(pathname: string): Feature | null {
     for (const t of s.tabs) if (t.feature && tabMatches(t, pathname)) return t.feature;
   if (pathname.startsWith("/dashboard/admin/membership")) return "membership";
   return null;
-}
-
-/**
- * Whether to show the seasonal Events entry. Leaders always see it so they can
- * set up the next event; members see it while an event runs and for two weeks
- * after it ends (prize draws, results).
- */
-export function eventLabel(
-  status: { active?: boolean; name?: string | null; endsAt?: string | null; canManage?: boolean } | null,
-  now = Date.now(),
-) {
-  if (!status) return null;
-  const grace = 14 * 24 * 60 * 60 * 1000;
-  const running = Boolean(status.active) && (!status.endsAt || now < Date.parse(status.endsAt) + grace);
-  if (running) return status.name?.trim() || "Events";
-  return status.canManage ? "Events" : null;
 }

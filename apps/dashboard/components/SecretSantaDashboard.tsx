@@ -474,7 +474,7 @@ export default function SecretSantaDashboard({
       <section className="ssHero">
         <img
           className="ssHeroAvatar"
-          src="/branding/christmas/jolly-misfit-avatar.png"
+          src="/branding/christmas/jolly-misfit-avatar.webp"
           alt="Jolly Misfit"
           width={82}
           height={82}

@@ -2,8 +2,8 @@ import {registerConfigDiagnostics} from './configDiagnostics.js';
 import {registerMusicSessionTools} from './musicSessionTools.js';
 import {registerGlobalSearch} from './globalSearch.js';
 import {registerCommandHome} from './commandHome.js';
-import {allianceApiAllowed,dashboardRoleScope} from '@bom/shared';
-import {getAlliedGrant,pbAllyPathAllowed} from './pbAllies.js';
+import {allianceApiAllowed,allianceSchedulerApiAllowed,dashboardRoleScope} from '@bom/shared';
+import {getAlliedGrant,getPBAccessConfig,allianceScheduling,pbAllyPathAllowed} from './pbAllies.js';
 import {registerCommunityRoutes} from './community.js';
 import {installAssistantRequestLocks} from './assistantContext.js';
 import {registerSentinelRoutes,sentinelRecord} from "./sentinel.js";
@@ -15,7 +15,7 @@ import { randomUUID } from "node:crypto";
 import { z, ZodError } from "zod";
 import { db, many, oneOrNone } from "@bom/db";
 import { redis, redisSub, getRoomState, queueItems, keys, stateBackend } from "@bom/redis";
-import { FILTER_PRESETS, MusicPermission, SkipMode } from "@bom/shared";
+import { FILTER_PRESETS, MusicPermission, SkipMode, musicPreset } from "@bom/shared";
 import { configuredGuildId, dashboardAdminRole, discordAccess, discordContext, hasDashboardAdminAccess, hasMusicPermission } from "./authz.js";
 import { bootstrapBrandingDefaults, registerBrandingRoutes } from "./branding.js";
 import { featureSummary, memberLite, registerFeatureRoutes } from "./features.js";
@@ -132,7 +132,7 @@ async function requireMember(req:any,reply:any){
   if(req._dashboardScope?.allianceOnly||req._dashboardScope?.guestOnly)return req._pbMemberAccess=req._dashboardScope;
   const access=await discordAccess(uid),grant=req._pbGrantLoaded?req._pbGrant:await getAlliedGrant(guildId,uid);
   if(grant&&!await hasDashboardAdminAccess(uid)){if(!pbAllyPathAllowed(String(req.url??'').split('?')[0],req.method)){reply.code(403).send({error:'port_battles_only'});return null;}return req._pbMemberAccess={...access,member:true,pbOnly:true,alliedPB:grant};}
-  if(!access.member){reply.code(403).send({error:'not_a_member'});return null;}return req._pbMemberAccess=access;
+  if(!access.member){reply.code(403).send({error:'not_a_member'});return null;}return req._pbMemberAccess=req._allianceScheduler?{...access,allianceScheduler:req._allianceScheduler}:access;
 }
 async function requireAdmin(req:any,reply:any){
   const uid=userId(req);if(!uid){reply.code(401).send({error:"unauthenticated"});return false;}
@@ -140,11 +140,11 @@ async function requireAdmin(req:any,reply:any){
   return true;
 }
 
-app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!uid)return;const access=await discordAccess(uid),cfg=await oneOrNone<any>('SELECT * FROM membership_settings WHERE guild_id=$1',[guildId]),admin=await hasDashboardAdminAccess(uid);req._pbGrant=await getAlliedGrant(guildId,uid);req._pbGrantLoaded=true;
+app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!uid)return;const access=await discordAccess(uid),cfg=await oneOrNone<any>('SELECT * FROM membership_settings WHERE guild_id=$1',[guildId]),admin=await hasDashboardAdminAccess(uid),pbAccess=await getPBAccessConfig(guildId,uid);req._pbGrant=pbAccess.grant;req._pbGrantLoaded=true;req._allianceScheduler=allianceScheduling(access.roles,pbAccess.schedulerRoleId,pbAccess.grant);
  if(!access.member)return reply.code(403).send({error:'not_a_member'});
- const scope=dashboardRoleScope(access.roles,cfg,admin);if(scope==='MEMBER'&&(admin||cfg?.member_role_id||cfg?.bom2_member_role_id||cfg?.afk_role_id||cfg?.bom2_afk_role_id||cfg?.leave_member_role_ids?.length||cfg?.officer_role_ids?.length))req._pbGrant=null;
+ const scope=dashboardRoleScope(access.roles,{...cfg,alliance_scheduler_role_id:pbAccess.schedulerRoleId},admin);if(scope==='MEMBER'&&(admin||cfg?.member_role_id||cfg?.bom2_member_role_id||cfg?.afk_role_id||cfg?.bom2_afk_role_id||cfg?.leave_member_role_ids?.length||cfg?.officer_role_ids?.length))req._pbGrant=null;
  if(scope==='GUEST'&&!req._pbGrant){req._dashboardScope={...access,guestOnly:true};const path=String(req.url).split('?')[0];if(path!=='/v1/access'&&!path.startsWith('/v1/recruitment/')&&!(path.startsWith('/v1/secret-santa')&&!path.startsWith('/v1/secret-santa/admin')))return reply.code(403).send({error:'member_or_alliance_role_required',message:'You need a configured Member or Alliance role to use this tool. Ask an Officer to check your Discord roles and the dashboard membership settings.'});return;}
- if(scope==='ALLIANCE'){req._dashboardScope={...access,allianceOnly:true};const path=String(req.url).split('?')[0];if(!allianceApiAllowed(path,req.method)&&!(path.startsWith('/v1/secret-santa')&&!path.startsWith('/v1/secret-santa/admin')))return reply.code(403).send({error:'alliance_dashboard_restricted'});return;}
+ if(scope==='ALLIANCE'){req._dashboardScope={...access,allianceOnly:true,allianceScheduler:req._allianceScheduler};const path=String(req.url).split('?')[0];if(!allianceApiAllowed(path,req.method)&&!(req._allianceScheduler&&allianceSchedulerApiAllowed(path,req.method))&&!(path.startsWith('/v1/secret-santa')&&!path.startsWith('/v1/secret-santa/admin')))return reply.code(403).send({error:'alliance_dashboard_restricted'});return;}
  if(req._pbGrant&&!admin&&!pbAllyPathAllowed(String(req.url).split('?')[0],req.method))return reply.code(403).send({error:'port_battles_only'});
 });
 registerBrandingRoutes(app,{guildId,requireAdmin,userId});
@@ -162,7 +162,7 @@ registerWikiPortalRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerGameWiki(app,{requireMember,requireAdmin});
 registerWikiExtras(app,{guildId,requireMember,requireAdmin,userId});
 registerRoleAssignRoutes(app,{guildId,requireAdmin,userId});
-registerWosbWorkspaceRoutes(app,{guildId,requireMember,requireAdmin,userId});
+const wosbWorkspace=registerWosbWorkspaceRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerPbResetRoutes(app,{guildId,requireAdmin,userId});
 await bootstrapFeedbackCenter(guildId);
 registerFeedbackRoutes(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess});
@@ -269,7 +269,7 @@ app.setErrorHandler((error:any,req:any,reply)=>{
 app.get("/v1/access",async(req:any,reply)=>{
   const access=await requireMember(req,reply);if(!access)return;
   if(access.guestOnly)return {access,guestOnly:true,capabilities:{},dashboardAdmin:false};
-  if(access.allianceOnly)return {access,allianceOnly:true,capabilities:{},dashboardAdmin:false};
+  if(access.allianceOnly)return {access,allianceOnly:true,allianceScheduler:Boolean(access.allianceScheduler),capabilities:{},dashboardAdmin:false};
   if(access.pbOnly)return {access,pbOnly:true,alliedPB:access.alliedPB,capabilities:{},dashboardAdmin:false};
   const uid=userId(req);const capabilities:Record<string,boolean>={};for(const permission of MusicPermission.options)capabilities[permission]=await hasMusicPermission(uid,permission);
   return {access,capabilities,dashboardAdmin:await hasDashboardAdminAccess(uid),dashboardAdminRoleId:dashboardAdminRole()};
@@ -299,14 +299,23 @@ app.get("/v1/music/summary",async(req:any,reply)=>{
   return {settings,rooms,activeRoom,voiceContext:publicVoiceContext,history,workers,access,preferences,stateBackend,capabilities,dashboardAdmin,quality:qualityFor(access),...featureData};
 });
 
+/** Same rule the bot applies: replacing someone's queue takes a DJ, unless nothing is playing or every song is your own. The bot checks again before it acts. */
+async function presetAllowed(room:any,uid:string,preset:string,reply:any){
+  if(!musicPreset(preset)){reply.code(400).send({error:"invalid_playlist",message:"That playlist no longer exists."});return false;}
+  const [state,queue]=await Promise.all([getRoomState(room.id),queueItems(room.id)]);
+  if((!state.workerId||["IDLE","ERROR"].includes(String(state.status)))&&!queue.length)return true;
+  if((!state.requesterId||state.requesterId===uid)&&queue.every((q:any)=>q.requesterId===uid))return true;
+  for(const p of ["MANAGE_MUSIC","DJ"] as const)if(await hasMusicPermission(uid,p))return true;
+  reply.code(403).send({error:"dj_required",message:"Only a DJ can replace the queue while others are listening."});return false;
+}
 app.post("/v1/music/actions",async(req:any,reply)=>{
   const receivedAt=Date.now();
   const body=z.discriminatedUnion("type",[
-    z.object({type:z.literal("QUEUE"),query:z.string().min(1).max(1000)}),z.object({type:z.enum(["PAUSE","RESUME","SKIP","VOTE_SKIP","STOP","QUEUE_CLEAR"])}),z.object({type:z.literal("QUEUE_REMOVE"),index:z.number().int().min(0)}),z.object({type:z.literal("SKIP_TO"),requestId:z.string().min(1).max(128),currentRequestId:z.string().min(1).max(128)}),z.object({type:z.literal("SEEK"),positionMs:z.number().int().min(0)}),z.object({type:z.literal("FILTER"),preset:z.string().min(1)}),z.object({type:z.literal("VOLUME"),volume:z.number().int().min(0).max(200)})
+    z.object({type:z.literal("QUEUE"),query:z.string().min(1).max(1000)}),z.object({type:z.literal("PRESET"),preset:z.string().min(1).max(60)}),z.object({type:z.enum(["PAUSE","RESUME","SKIP","VOTE_SKIP","STOP","QUEUE_CLEAR"])}),z.object({type:z.literal("QUEUE_REMOVE"),index:z.number().int().min(0)}),z.object({type:z.literal("SKIP_TO"),requestId:z.string().min(1).max(128),currentRequestId:z.string().min(1).max(128)}),z.object({type:z.literal("SEEK"),positionMs:z.number().int().min(0)}),z.object({type:z.literal("FILTER"),preset:z.string().min(1)}),z.object({type:z.literal("VOLUME"),volume:z.number().int().min(0).max(200)})
   ]).parse(req.body);
   const uid=userId(req);
   const actionId=randomUUID();
-  const perm=body.type==="FILTER"?"MANAGE_FILTERS":body.type==="QUEUE"||body.type==="VOTE_SKIP"?"USE_MUSIC":body.type==="SKIP"||body.type==="SKIP_TO"?"FORCE_SKIP":body.type==="QUEUE_CLEAR"||body.type==="QUEUE_REMOVE"?"MANAGE_QUEUE":"MANAGE_MUSIC";
+  const perm=body.type==="FILTER"?"MANAGE_FILTERS":body.type==="QUEUE"||body.type==="PRESET"||body.type==="VOTE_SKIP"?"USE_MUSIC":body.type==="SKIP"||body.type==="SKIP_TO"?"FORCE_SKIP":body.type==="QUEUE_CLEAR"||body.type==="QUEUE_REMOVE"?"MANAGE_QUEUE":"MANAGE_MUSIC";
   if(!await requirePermission(req,reply,perm)){app.log.warn({actionId,userId:uid,type:body.type,permission:perm},"[music-action] permission denied");return;}
   if(body.type==="SKIP_TO"&&!await requirePermission(req,reply,"MANAGE_QUEUE"))return;
   if(body.type==="FILTER"&&!Object.prototype.hasOwnProperty.call(FILTER_PRESETS,body.preset))return reply.code(400).send({error:"invalid_filter"});
@@ -314,6 +323,7 @@ app.post("/v1/music/actions",async(req:any,reply)=>{
   try{routed=await ensureVoiceRoom(uid);}
   catch(err:any){app.log.warn({actionId,userId:uid,type:body.type,error:err?.message??String(err)},"[music-route] unable to resolve requester voice channel");throw err;}
   const {room,voice}=routed;
+  if(body.type==="PRESET"&&!await presetAllowed(room,uid,body.preset,reply))return;
   app.log.info({actionId,userId:uid,type:body.type,roomId:room.id,voiceChannelId:voice.channelId,voiceChannelName:voice.name,query:body.type==="QUEUE"?logSafeQuery(body.query):undefined,routeMs:Date.now()-receivedAt},"[music-action] accepted");
   if(body.type==="QUEUE"){const rate=await redis.set(`music:api-request:${room.id}:${uid}`,"1","EX",2,"NX");if(!rate){app.log.warn({actionId,userId:uid,roomId:room.id},"[music-action] rate limited");return reply.code(429).send({error:"rate_limited",actionId});}}
   const streamId=await redis.xadd(keys.controllerCommands,"MAXLEN","~",2000,"*","payload",JSON.stringify({...body,roomId:room.id,requesterId:uid,actionId}));
@@ -327,11 +337,12 @@ app.post("/v1/music/actions",async(req:any,reply)=>{
 app.post("/v1/music/rooms/:roomId/actions",async(req:any,reply)=>{
   const {roomId}=req.params;
   const body=z.discriminatedUnion("type",[
-    z.object({type:z.literal("QUEUE"),query:z.string().min(1).max(1000)}),z.object({type:z.enum(["PAUSE","RESUME","SKIP","VOTE_SKIP","STOP","QUEUE_CLEAR"])}),z.object({type:z.literal("QUEUE_REMOVE"),index:z.number().int().min(0)}),z.object({type:z.literal("SKIP_TO"),requestId:z.string().min(1).max(128),currentRequestId:z.string().min(1).max(128)}),z.object({type:z.literal("SEEK"),positionMs:z.number().int().min(0)}),z.object({type:z.literal("FILTER"),preset:z.string().min(1)}),z.object({type:z.literal("VOLUME"),volume:z.number().int().min(0).max(200)})
+    z.object({type:z.literal("QUEUE"),query:z.string().min(1).max(1000)}),z.object({type:z.literal("PRESET"),preset:z.string().min(1).max(60)}),z.object({type:z.enum(["PAUSE","RESUME","SKIP","VOTE_SKIP","STOP","QUEUE_CLEAR"])}),z.object({type:z.literal("QUEUE_REMOVE"),index:z.number().int().min(0)}),z.object({type:z.literal("SKIP_TO"),requestId:z.string().min(1).max(128),currentRequestId:z.string().min(1).max(128)}),z.object({type:z.literal("SEEK"),positionMs:z.number().int().min(0)}),z.object({type:z.literal("FILTER"),preset:z.string().min(1)}),z.object({type:z.literal("VOLUME"),volume:z.number().int().min(0).max(200)})
   ]).parse(req.body);
-  const perm=body.type==="FILTER"?"MANAGE_FILTERS":body.type==="QUEUE"||body.type==="VOTE_SKIP"?"USE_MUSIC":body.type==="SKIP"||body.type==="SKIP_TO"?"FORCE_SKIP":body.type==="QUEUE_CLEAR"||body.type==="QUEUE_REMOVE"?"MANAGE_QUEUE":"MANAGE_MUSIC";
+  const perm=body.type==="FILTER"?"MANAGE_FILTERS":body.type==="QUEUE"||body.type==="PRESET"||body.type==="VOTE_SKIP"?"USE_MUSIC":body.type==="SKIP"||body.type==="SKIP_TO"?"FORCE_SKIP":body.type==="QUEUE_CLEAR"||body.type==="QUEUE_REMOVE"?"MANAGE_QUEUE":"MANAGE_MUSIC";
   if(!await requirePermission(req,reply,perm))return;
   const exists=await oneOrNone(`SELECT id FROM music_rooms WHERE id=$1 AND guild_id=$2`,[roomId,guildId]);if(!exists)return reply.code(404).send({error:"not_found"});
+  if(body.type==="PRESET"&&!await presetAllowed(exists,userId(req),body.preset,reply))return;
   if(body.type==="SKIP_TO"&&!await requirePermission(req,reply,"MANAGE_QUEUE"))return;
   if(body.type==="FILTER"&&!Object.prototype.hasOwnProperty.call(FILTER_PRESETS,body.preset))return reply.code(400).send({error:"invalid_filter"});
   const actionId=randomUUID(),uid=userId(req);
@@ -480,4 +491,6 @@ app.get("/v1/music/events",async(req:any,reply)=>{
 await app.listen({port,host:process.env.API_HOST??"127.0.0.1"});
 startSocialEngine(guildId);
 startPlatformJobRunner(guildId);
+// Allied servers' schedule messages: checked twice a minute, edited only when something changed.
+let alliedSyncing=false;setInterval(()=>{if(alliedSyncing)return;alliedSyncing=true;void wosbWorkspace.syncAllianceWebhooks().catch(err=>app.log.warn({err},"allied schedule sync failed")).finally(()=>{alliedSyncing=false;});},30_000).unref();
 void bootstrapBrandingDefaults(guildId).catch(err=>app.log.warn({err},"music worker branding bootstrap failed"));

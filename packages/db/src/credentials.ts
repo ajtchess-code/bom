@@ -1,6 +1,9 @@
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
 import {db,oneOrNone} from './index.js';
 function secret(){const raw=process.env.CREDENTIAL_ENCRYPTION_KEY?.trim()||process.env.INTERNAL_API_TOKEN?.trim();if(!raw||raw.length<32)throw new Error('credential_encryption_not_configured');return createHash('sha256').update('bom:credentials:v1:'+raw).digest();}
+/** AES-256-GCM for small secrets stored in the database, such as allied guilds' webhook tokens. */
+export function encryptCredential(value:string){const iv=randomBytes(12),cipher=createCipheriv('aes-256-gcm',secret(),iv),data=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),data].map(b=>b.toString('base64')).join('.');}
+export function decryptCredential(value:string){const [iv,tag,data]=value.split('.').map(p=>Buffer.from(p,'base64')),cipher=createDecipheriv('aes-256-gcm',secret(),iv);cipher.setAuthTag(tag);return Buffer.concat([cipher.update(data),cipher.final()]).toString('utf8');}
 export async function getOpenAIKey():Promise<string|null>{
  const row=await oneOrNone<any>(`SELECT ciphertext FROM service_credentials WHERE service='openai'`);
  if(!row)return process.env.OPENAI_API_KEY?.trim()||null;

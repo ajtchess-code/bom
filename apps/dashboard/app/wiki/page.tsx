@@ -1,16 +1,15 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import GameWiki from "@/components/GameWiki";
 import { activeRelease } from "@/lib/compendium";
-import { isPublicWikiHost } from "@/lib/publicHost";
-import { publicFetch } from "@/lib/publicApi";
+import { configuredPublicHosts, requestHost } from "@/lib/publicHost";
+import { WIKI_SITE } from "@/lib/wikiPages";
 
 export const dynamic = "force-dynamic";
 
-/** The old encyclopedia is only shown until the first Sea Battle Compendium release is installed. */
+/** /wiki is a stable link to the wiki on every host. The main domain's own home page is the guild site. */
 export default async function PublicWikiPage() {
-  if (await activeRelease()) redirect(isPublicWikiHost(await headers()) ? "/" : "/compendium/");
-  const r = await publicFetch("/v1/game-wiki/catalog").catch(() => null);
-  const catalog = r && r.ok ? await r.json() : null;
-  return <GameWiki catalog={catalog} publicMode />;
+  if (!(await activeRelease())) redirect(WIKI_SITE);
+  const host = requestHost(await headers());
+  const { rootHosts, publicWikiHost } = configuredPublicHosts();
+  redirect(host === publicWikiHost ? "/" : rootHosts.includes(host) ? "/index.html" : "/compendium/index.html");
 }

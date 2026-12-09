@@ -5,7 +5,7 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background: #071310;
+  background: #0b1526;
   color: #f4f7f5;
   font-family: Inter, Arial, sans-serif;
 }
@@ -14,11 +14,12 @@
   position: absolute;
   inset: 0;
   z-index: -2;
-  background:
-    radial-gradient(circle at 18% 12%, rgba(200, 50, 60, 0.16), transparent 44%),
-    radial-gradient(circle at 78% 18%, rgba(44, 134, 90, 0.18), transparent 48%),
-    linear-gradient(90deg, rgba(7, 19, 16, 0.15) 28%, rgba(7, 19, 16, 0.42) 58%, rgba(7, 19, 16, 0.84) 100%),
-    url('/branding/christmas/login-crest-christmas.webp') center/cover no-repeat;
+  --art: url('/branding/defaults/login-crest.webp');
+  background: linear-gradient(90deg, rgba(11, 21, 38, 0) 40%, rgba(11, 21, 38, 0.7) 100%), var(--art) center/cover no-repeat;
+}
+
+.deck[data-christmas] .backdrop {
+  --art: url('/branding/christmas/login-crest-christmas.webp');
 }
 
 .snowLayer {
@@ -110,22 +111,29 @@
   position: relative;
   border: 1px solid rgba(230, 184, 92, 0.36);
   background:
-    linear-gradient(155deg, rgba(22, 41, 34, 0.92), rgba(11, 22, 19, 0.95));
+    linear-gradient(155deg, rgba(22, 39, 68, 0.94), rgba(12, 23, 42, 0.96));
   backdrop-filter: blur(18px);
   box-shadow:
     0 30px 100px rgba(0, 0, 0, 0.55),
     0 0 0 1px rgba(200, 50, 60, 0.16) inset;
 }
 
-.card::before {
+.deck[data-christmas] .card::before {
   content: "";
   position: absolute;
-  left: 24px;
-  right: 24px;
-  top: 0;
-  height: 3px;
-  border-radius: 0 0 6px 6px;
-  background: linear-gradient(90deg, #b82934, #e5b84b, #2c865a);
+  left: 18px;
+  right: 18px;
+  top: -2px;
+  height: 30px;
+  background: url("/branding/christmas/lights.svg") 0 0 / 240px 30px repeat-x;
+}
+
+.card .problem {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(217, 61, 73, 0.2);
+  color: #ffe3e1;
+  margin: -14px 0 22px;
 }
 
 .eyebrow {
@@ -144,7 +152,7 @@
 }
 
 .card p {
-  color: #b5c6be;
+  color: #c5d1e3;
   font-size: 14px;
   margin-bottom: 32px;
   line-height: 1.5;
@@ -206,14 +214,12 @@
 .footer {
   padding: 26px 5vw;
   font-size: 11px;
-  color: #8ea69b;
+  color: #b9c7db;
 }
 
 @media (max-width: 760px) {
   .backdrop {
-    background:
-      linear-gradient(rgba(7, 19, 16, 0.38), rgba(7, 19, 16, 0.94) 68%),
-      url('/branding/christmas/login-crest-christmas.webp') 28% top/auto 68vh no-repeat;
+    background: linear-gradient(rgba(11, 21, 38, 0.2), #0b1526 66%), var(--art) 28% top/auto 68vh no-repeat;
   }
 
   .content {

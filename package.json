@@ -19,6 +19,7 @@
     "migrate": "yarn workspace @bom/db migrate",
     "start:novonode": "node scripts/novonode.mjs",
     "start:host": "node scripts/bootstrap.mjs",
+    "test": "node --experimental-vm-modules --import tsx --test scripts/tests/*.test.mjs scripts/tests/*.test.ts scripts/tests/*.test.cjs",
     "test:repo-sync": "node --test scripts/tests/repo-sync.test.mjs",
     "test:compendium": "node --import tsx --test scripts/tests/compendium.test.mjs"
   },

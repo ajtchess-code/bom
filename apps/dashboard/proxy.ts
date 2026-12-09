@@ -6,7 +6,7 @@ import {configuredPublicHosts,requestHost} from './lib/publicHost';
 const COMPENDIUM_EXACT=['/wiki','/wiki/prep'];
 /** Once the WoSB Wiki is live on its own domain, set PUBLIC_WIKI_REDIRECT=https://wosbwiki.org and wiki pages here redirect there. */
 const wikiRedirect=(process.env.PUBLIC_WIKI_REDIRECT??'').trim().replace(/\/$/,'');
-const COMPENDIUM_PASSTHROUGH=['/compendium','/api','/_next','/branding','/wosb','/ads.txt','/robots.txt','/pb-art','/casino','/music','/event-guide','/prep-review','/map-update'];
+const COMPENDIUM_PASSTHROUGH=['/compendium','/api','/_next','/fonts','/branding','/wosb','/ads.txt','/robots.txt','/pb-art','/casino','/music','/event-guide','/prep-review','/map-update'];
 export async function proxy(req:NextRequest){
  const host=requestHost(req.headers);
  const {rootHosts,all}=configuredPublicHosts();
@@ -19,20 +19,20 @@ export async function proxy(req:NextRequest){
    return NextResponse.redirect(new URL('/',req.url));
   }
   const isCompendiumPath=path==='/compendium'||path.startsWith('/compendium/');
+  // The main domain's home page is always the guild site; the wiki subdomain's is the wiki.
+  if(path==='/'&&rootHosts.includes(host))return NextResponse.next();
   const wikiPath=!COMPENDIUM_EXACT.includes(path)&&!COMPENDIUM_PASSTHROUGH.some(p=>path===p||path.startsWith(p+'/'));
   if(wikiRedirect&&(wikiPath||path==='/wiki'||isCompendiumPath)&&path!=='/favicon.ico'&&path!=='/sitemap.xml'){
-   // The main domain's home page is the guild landing page again; wiki pages and the wiki subdomain move to the wiki's domain.
-   if(path==='/'&&rootHosts.includes(host))return NextResponse.next();
    const targetPath=path==='/wiki'?'/':isCompendiumPath?(path.replace(/^\/compendium/,'')||'/'):path;
    return NextResponse.redirect(wikiRedirect+targetPath+req.nextUrl.search,301);
   }
-  // Everything else on the public hosts is the Sea Battle Compendium (served from the active release).
+  // Everything else on the public hosts is the WoSB Wiki copy (served from the active release).
   if(!COMPENDIUM_EXACT.includes(path)&&!COMPENDIUM_PASSTHROUGH.some(p=>path===p||path.startsWith(p+'/'))){const url=req.nextUrl.clone();url.pathname='/compendium'+(path==='/'?'':path);return NextResponse.rewrite(url);}
   return NextResponse.next();
  }
  if(!req.nextUrl.pathname.startsWith('/dashboard'))return NextResponse.next();
  const token=req.cookies.get('bom_session')?.value,session=token?await decodeSession(token):null;
- if(!session)return NextResponse.redirect(new URL('/',req.url));
+ if(!session){const login=NextResponse.redirect(new URL('/',req.url));login.cookies.set('bom_return',(req.nextUrl.pathname+req.nextUrl.search).slice(0,500),{httpOnly:true,secure:(process.env.PUBLIC_DASHBOARD_URL??'').startsWith('https://'),sameSite:'lax',path:'/',maxAge:900});return login;}
  let r:Response;
  try{
   r=await fetch(`${process.env.INTERNAL_API_URL??'http://127.0.0.1:4100'}/v1/access`,{headers:{'x-internal-token':process.env.INTERNAL_API_TOKEN??'','x-discord-user-id':session.id},cache:'no-store',signal:AbortSignal.timeout(8000)});
@@ -40,7 +40,7 @@ export async function proxy(req:NextRequest){
   return new NextResponse('Service temporarily unavailable. Please refresh in a moment.',{status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
  }
  if(!r.ok)return NextResponse.redirect(new URL('/?auth=member',req.url));
- const access=await r.json();if(access.guestOnly&&req.nextUrl.pathname!=='/dashboard/recruitment'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/recruitment',req.url));if(access.allianceOnly&&!allianceDashboardPath(req.nextUrl.pathname))return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));if(access.pbOnly&&req.nextUrl.pathname!=='/dashboard/port-battles'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));
+ const access=await r.json();if(access.guestOnly&&req.nextUrl.pathname!=='/dashboard/recruitment'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/recruitment',req.url));if(access.allianceOnly&&!allianceDashboardPath(req.nextUrl.pathname))return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));if(access.pbOnly&&req.nextUrl.pathname!=='/dashboard/port-battles'&&req.nextUrl.pathname!=='/dashboard/port-battles/alliance'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));
  return NextResponse.next();
 }
 export const config={matcher:['/((?!_next/static|_next/image|api/).*)']};

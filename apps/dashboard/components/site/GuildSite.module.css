@@ -1,0 +1,92 @@
+@font-face { font-family: "Grenze Gotisch"; src: url("/fonts/grenze-gotisch-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("/fonts/alegreya-sans-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Alegreya Sans"; src: url("/fonts/alegreya-sans-latin-700-normal.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+.site {
+  --navy: #0c1a2e; --ink: #0a1c2e; --brass: #e3a93f; --red: #b3272d; --bone: #f0e4c9; --sea: #1b3a58;
+  --gutter: clamp(20px, 5vw, 72px);
+  background: var(--ink); color: var(--bone); font: 400 1.16rem/1.55 "Alegreya Sans", "Segoe UI", sans-serif; min-height: 100vh; scroll-behavior: smooth;
+}
+.site h1, .site h2, .brand span { font-family: "Grenze Gotisch", Georgia, serif; font-weight: 700; letter-spacing: 0; }
+.site h1, .site h2 { font-family: "Grenze Gotisch", Georgia, serif !important; letter-spacing: 0 !important; }
+.site h2 { margin: 0; font-size: clamp(2.8rem, 5vw, 4.6rem); line-height: 0.98; text-wrap: balance; }
+.site a { color: inherit; }
+.site a:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+.site section { scroll-margin-top: 72px; }
+
+.bar { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 28px; padding: 10px var(--gutter); background: var(--navy); }
+.brand { display: flex; align-items: center; gap: 12px; text-decoration: none; margin-right: auto; }
+.brand span { font-size: 1.6rem; line-height: 1; white-space: nowrap; }
+.bar nav { display: flex; gap: 26px; }
+.bar nav a { text-decoration: none; padding: 8px 0; border-bottom: 2px solid transparent; }
+.bar nav a:hover { border-color: var(--brass); }
+.member { border: 2px solid var(--brass); padding: 7px 16px; text-decoration: none; font-weight: 700; white-space: nowrap; }
+.member:hover { background: var(--brass); color: var(--navy) !important; }
+
+.hero { position: relative; display: grid; min-height: max(86vh, calc(27vw + 390px)); overflow: hidden; background: #0c1a2e; }
+.coast { position: absolute; left: 0; bottom: 0; width: 100%; max-width: none; aspect-ratio: 1600 / 560; }
+.heroText { position: relative; align-self: start; padding: clamp(28px, 5vh, 60px) var(--gutter) 0; }
+.hero h1 { margin: 0; font-size: clamp(4.2rem, 10.6vw, 10.5rem) !important; line-height: 0.84; color: var(--bone); text-shadow: 0 3px 0 #0c1a2e; }
+.heroText > p { margin: 16px 0 22px; max-width: 36em; font-size: clamp(1.15rem, 1.6vw, 1.4rem); line-height: 1.45; text-shadow: 0 1px 10px #0c1a2e; }
+.actions { display: flex; flex-wrap: wrap; gap: 14px; }
+.actions a { padding: 12px 24px; font-weight: 700; text-decoration: none; border: 2px solid transparent; }
+.primary { background: var(--brass); color: var(--navy) !important; }
+.primary:hover { background: #f3c467; }
+.secondary { border-color: var(--bone) !important; background: rgb(12 26 46 / 0.6); }
+.secondary:hover { background: var(--bone); color: var(--navy) !important; }
+
+.sea { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); background: var(--bone); color: var(--navy); }
+.seaArt { min-height: 560px; background: url("/branding/site/port-battle.webp") 16% 50% / auto 112% no-repeat #2a1c14; }
+.seaText { padding: clamp(44px, 7vw, 96px) var(--gutter) clamp(44px, 7vw, 96px) clamp(28px, 4.5vw, 72px); }
+.lead { margin: 16px 0 26px; font-size: 1.35rem; line-height: 1.4; max-width: 30em; }
+.sea dl { margin: 0 0 32px; display: grid; gap: 18px; max-width: 36em; }
+.sea dt { font-weight: 700; font-size: 1.22rem; color: var(--red); }
+.sea dd { margin: 2px 0 0; }
+.dark { background: var(--navy); color: var(--bone) !important; }
+.dark:hover { background: var(--sea); }
+.darkLine { border-color: var(--navy) !important; }
+.darkLine:hover { background: var(--navy); color: var(--bone) !important; }
+.sea a:focus-visible { outline-color: var(--red); }
+
+.divisions { display: grid; grid-template-columns: 1fr 1fr; background: var(--ink); }
+.division { display: grid; grid-template-rows: auto 1fr; }
+.divisionArt { display: block; width: 100%; aspect-ratio: 42 / 25; }
+.division > div { padding: clamp(28px, 4vw, 52px) var(--gutter) clamp(44px, 6vw, 84px); }
+.site .division h2 { font-size: clamp(2.4rem, 3.8vw, 3.5rem); }
+.division p { margin: 14px 0 0; max-width: 32em; }
+
+.join { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: clamp(28px, 6vw, 96px); padding: clamp(48px, 8vw, 112px) var(--gutter); background: var(--red); }
+.join img { width: clamp(180px, 24vw, 330px); height: auto; }
+.join ol { margin: 22px 0 30px; padding-left: 1.3em; display: grid; gap: 10px; max-width: 34em; }
+.join li::marker { font-weight: 700; }
+.join .primary { background: var(--bone); }
+.join .primary:hover { background: #fff; }
+.join .secondary { background: transparent; }
+.join a:focus-visible { outline-color: var(--bone); }
+
+.footer { display: grid; grid-template-columns: auto 1fr; gap: 12px 40px; align-items: baseline; padding: 36px var(--gutter) 44px; background: var(--navy); }
+.footer p { margin: 0; font-weight: 700; }
+.footer nav { display: flex; flex-wrap: wrap; gap: 22px; justify-content: flex-end; }
+.footer small { grid-column: 1 / -1; max-width: 66em; color: #b9c3cf; font-size: 0.98rem; }
+
+.snow { position: absolute; inset: -20% 0 0; pointer-events: none; background-image: radial-gradient(2.4px 2.4px at 12% 18%, #fff 60%, transparent), radial-gradient(1.6px 1.6px at 38% 62%, #fffc 60%, transparent), radial-gradient(3px 3px at 64% 34%, #fffd 60%, transparent), radial-gradient(1.8px 1.8px at 86% 78%, #fffb 60%, transparent), radial-gradient(1.4px 1.4px at 52% 92%, #fffa 60%, transparent); background-size: 340px 340px; animation: fall 22s linear infinite; }
+@keyframes fall { to { background-position: 60px 340px; } }
+
+@media (max-width: 940px) {
+  .bar { gap: 14px; flex-wrap: wrap; }
+  .bar nav { order: 3; width: 100%; gap: 16px; font-size: 1rem; overflow-x: auto; scrollbar-width: none; }
+  .bar nav a { white-space: nowrap; padding: 4px 0; }
+  .sea { grid-template-columns: 1fr; }
+  .seaArt { min-height: 0; aspect-ratio: 16 / 10; }
+  .seaText { padding-left: var(--gutter); }
+  .site section { scroll-margin-top: 104px; }
+}
+@media (max-width: 640px) {
+  .brand span { font-size: 1.35rem; }
+  .hero { min-height: 640px; }
+  .coast { width: 900px; max-width: none; left: -96px; }
+  .divisions, .join { grid-template-columns: 1fr; }
+  .footer { grid-template-columns: 1fr; }
+  .footer nav { justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) { .snow { animation: none; } .site { scroll-behavior: auto; } }

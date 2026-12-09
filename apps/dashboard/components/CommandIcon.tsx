@@ -4,6 +4,7 @@ import type { SVGProps, ReactNode } from "react";
 
 export type IconName =
   | "home"
+  | "image"
   | "music"
   | "sentinel"
   | "admin"
@@ -39,6 +40,13 @@ export type IconName =
   | "gift";
 
 const paths: Record<IconName, ReactNode> = {
+  image: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <circle cx="9" cy="10" r="2" />
+      <path d="m21 16-5-5L5 20" />
+    </>
+  ),
   home: (
     <>
       <path d="M3 10.7 12 3l9 7.7" />

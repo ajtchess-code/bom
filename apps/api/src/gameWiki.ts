@@ -36,7 +36,7 @@ async function imageLookup(directory:string){
 /** Indexed pages keep multi-million-row evidence tables off the API heap. */
 export class GameWiki {
   constructor(public directory:string) {}
-  async catalog():Promise<Catalog>{try{return await jsonFile(resolve(this.directory,'catalog.json'));}catch(e:any){if(e.code==='ENOENT')throw Object.assign(new Error('Wiki data is not installed. Open Wiki → Update wiki and install wiki-2026-11-10.'),{statusCode:503,code:'WIKI_NOT_INSTALLED'});throw e;}}
+  async catalog():Promise<Catalog>{try{return await jsonFile(resolve(this.directory,'catalog.json'));}catch(e:any){if(e.code==='ENOENT')throw Object.assign(new Error('Wiki data is not installed. Open Admin → Wiki & Knowledge → Game data and install a release.'),{statusCode:503,code:'WIKI_NOT_INSTALLED'});throw e;}}
   async table(name:string):Promise<Table>{
     const table=(await this.catalog()).tables.find(t=>t.name===name);
     if(!table)throw Object.assign(new Error('Unknown wiki collection'),{statusCode:404});
