@@ -1,8 +1,19 @@
 import CommandHome from "@/components/CommandHome";
 import { internalFetch } from "@/lib/api";
 import Link from "next/link";
-import CommandIcon from "@/components/CommandIcon";
+import CommandIcon, { type IconName } from "@/components/CommandIcon";
+import { seasonFor } from "@bom/shared";
 import VoicePresenceCard from "@/components/VoicePresenceCard";
+
+// Jobs that live inside a page, so the sidebar alone doesn't lead to them.
+const TASKS: [string, IconName, string, string][] = [
+  ["/dashboard/members?view=profile", "ship", "Update my ships", "Captain name, owned ships and timezone"],
+  ["/dashboard/guild-ledger?new=donation", "database", "Record a donation", "Fort and treasury donations"],
+  ["/dashboard/members/leave", "history", "Request leave", "Tell officers when you'll be away"],
+  ["/dashboard/members?view=role", "palette", "Get a custom role", "Your own Discord role"],
+  ["/dashboard/members?view=media", "plus", "Add an emoji, sticker or sound", "Send it to officers for approval"],
+  ["/dashboard/feedback?new=suggestion", "feedback", "Suggest an improvement", "Ideas for the server, bot or dashboard"],
+];
 
 // Home answers one question first: "what needs me right now?"
 // Everything else (shortcuts, music, voice) sits below it.
@@ -22,6 +33,7 @@ export default async function DashboardHome() {
   const widget: any = widgetR.ok ? await widgetR.json() : { enabled: false, members: [], voiceChannels: [] };
   const santa: any = santaR.ok ? await santaR.json() : null;
 
+  const christmas = seasonFor(new Date(), process.env.BOM_SEASON) === "christmas";
   const name = me?.displayName ?? "Captain";
   const unread = (experience.notifications ?? []).filter((n: any) => !n.read).slice(0, 4);
   const favorites = (experience.favorites ?? []).filter((x: any) => x.href && x.href !== "/dashboard");
@@ -35,16 +47,17 @@ export default async function DashboardHome() {
     <div className="homeNow">
       <header className="homeNowHeader">
         <div>
-          <span className="eyebrow">BAND OF MISFITS · CHRISTMAS</span>
           <h1>
-            Merry Christmas, <span className="goldPulseText">{name}</span>
+            {christmas ? "Merry Christmas," : "Welcome aboard,"} <span className="goldPulseText">{name}</span>
           </h1>
-          <p>{me?.rank ? `${me.rank} · ` : ""}Here's what needs you today.</p>
+          <p>{me?.rank && me.rank !== "Guest" ? `${me.rank} · ` : ""}Here's what needs you today.</p>
         </div>
         <div className="uiRow">
-          <Link className="primaryAction" href="/dashboard/secret-santa">
-            <CommandIcon name="gift" size={16} /> Secret Santa
-          </Link>
+          {christmas && (
+            <Link className="primaryAction" href="/dashboard/secret-santa">
+              <CommandIcon name="gift" size={16} /> Secret Santa
+            </Link>
+          )}
           <Link className="secondaryAction" href="/dashboard/feedback?new=bug">
             <CommandIcon name="feedback" size={17} /> Report an issue
           </Link>
@@ -56,7 +69,7 @@ export default async function DashboardHome() {
           <div className="xmasSpotlightBody">
             <img
               className="xmasSpotlightAvatar"
-              src="/branding/christmas/jolly-misfit-avatar.png"
+              src="/branding/christmas/jolly-misfit-avatar.webp"
               alt="Jolly Misfit"
               width={54}
               height={54}
@@ -102,91 +115,22 @@ export default async function DashboardHome() {
         </article>
       )}
 
-      <section className="homeSecondary">
-        <article className="homeCard">
-          <header>
-            <h2>Guild Services & Donations</h2>
-            <Link href="/dashboard/guild-ledger">Treasury</Link>
-          </header>
-          <p className="homeQuiet">
-            Fort donations, captain profile, leave of absence, and personal Discord requests.
-          </p>
-          <nav className="homeShortcuts" aria-label="Guild Services">
-            <Link href="/dashboard/guild-ledger?new=donation">
-              Submit Donation <CommandIcon name="arrow" size={13} />
+      <article className="homeCard">
+        <header>
+          <h2>Get something done</h2>
+        </header>
+        <nav className="homeTasks" aria-label="Common tasks">
+          {TASKS.map(([href, icon, label, detail]) => (
+            <Link key={href} href={href}>
+              <CommandIcon name={icon} size={18} />
+              <span>
+                <b>{label}</b>
+                <small>{detail}</small>
+              </span>
             </Link>
-            <Link href="/dashboard/guild-ledger">
-              Donations & Treasury <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/members?view=profile">
-              My Profile & Ships <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/members">
-              Guild Roster <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/port-battles">
-              Preferred Ships <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/members/leave">
-              Leave of Absence <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/members?view=role">
-              Custom Role <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/members?view=media">
-              Emoji / Sticker / Soundboard <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/diplomacy">
-              Guilds & Alliances <CommandIcon name="arrow" size={13} />
-            </Link>
-          </nav>
-        </article>
-
-        <article className="homeCard">
-          <header>
-            <h2>Guild Tools</h2>
-            <Link href="/dashboard/wiki">WoSB Wiki</Link>
-          </header>
-          <p className="homeQuiet">
-            Battle planning, fleet references, maps, and member tools.
-          </p>
-          <nav className="homeShortcuts" aria-label="Guild Tools">
-            <Link href="/dashboard/port-battles">
-              Port Battles <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/battle-prep">
-              Battle Prep <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/battle-review">
-              Battle Review · VODs <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/after-action-reports">
-              After Action Reports <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/wiki">
-              Wiki <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/ship-builder">
-              Build Library <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/ships">
-              Ships <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/map">
-              Battle Map <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/casino">
-              The ßǾM Casino <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/recruitment">
-              Recruitment <CommandIcon name="arrow" size={13} />
-            </Link>
-            <Link href="/dashboard/feedback">
-              Feedback & Bugs <CommandIcon name="arrow" size={13} />
-            </Link>
-          </nav>
-        </article>
-      </section>
+          ))}
+        </nav>
+      </article>
 
       <article className="homeCard">
         <header>

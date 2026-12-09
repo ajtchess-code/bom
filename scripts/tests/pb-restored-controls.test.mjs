@@ -1,5 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {handleLegacyPBControls} from '../../apps/controller/dist/pbControls.js';
+process.env.DATABASE_URL??='postgresql://unused:unused@127.0.0.1:1/unused'; // the module opens a lazy pool; these tests never query it
+const {handleLegacyPBControls}=await import('../../apps/controller/dist/pbControls.js');
 const interaction=id=>({customId:id,user:{id:'captain',username:'Captain'},member:{displayName:'Captain'},isButton:()=>true,isModalSubmit:()=>false,deferReply:async()=>{},editReply:async()=>{}});
 test('ALL signup filters saved ships by rate and preserves existing signups',async()=>{
  const writes=[];const d={guildId:'guild',base:'',manager:async()=>false,refresh:async()=>{},officerRole:async()=>null,panel:async()=>null,api:async(path,uid,init)=>{if(init){const body=JSON.parse(init.body);writes.push({path,uid,body});if(path.includes('existing'))throw new Error('already_signed_up');return {ok:true};}return path==='/port-battles'?[{id:'new',status:'OPEN',rate:2},{id:'existing',status:'OPEN',rate:2},{id:'closed',status:'CLOSED',rate:2}]:path==='/pb-preferences'?{rates:{2:{ships:['St. Pavel','invalid'],preferred:['St. Pavel']}},horn_capable:true,horn_requirements_ack:true}:path==='/catalogue'?{ships:[{name:'St. Pavel',rate:2}]}:{preferredShipCatalog:{2:['St. Pavel']}};}};

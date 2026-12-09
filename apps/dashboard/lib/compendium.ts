@@ -1,6 +1,7 @@
 // The WoSB Wiki (internally "the Compendium"): the public wiki built by WoSB Workbench and served at bandofmisfits.org.
 // Releases arrive as verified ZIP parts (see /api/compendium/upload), are unpacked under
 // data/compendium/releases/<id>/ and switched on atomically through data/compendium-active.json.
+import { spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -40,6 +41,26 @@ export function safeJoin(base: string, parts: string[]) {
   if (parts.some((p) => !p || p === "." || p === ".." || /[\\\0]/.test(p))) return null;
   const full = resolve(base, ...parts);
   return full === resolve(base) || full.startsWith(resolve(base) + sep) ? full : null;
+}
+
+/** Hosting configuration that ships in a wiki build but is never a page. */
+export const isPrivateFile = (parts: string[]) => parts.some((p) => p.startsWith("_") || p.startsWith(".")) || parts[0] === "admin" || parts[0] === "wrangler.jsonc";
+/** The wiki refuses to run inside another page. This copy may run inside our own dashboard; other sites stay blocked, here and by frame-ancestors. */
+export const allowOwnFrame = (js: string) =>
+  js.replace("if(window.top!==window.self){", "if(window.top!==window.self&&!(()=>{try{return window.top.location.origin===window.self.location.origin}catch(e){return false}})()){");
+let moves: { release: string; map: Map<string, string> } | null = null;
+/** The new address of a page that moved, from the wiki's own _redirects file. */
+export async function moveFor(active: ActiveRelease, path: string) {
+  if (moves?.release !== active.release) {
+    const text = await readFile(join(active.directory, "_redirects"), "utf8").catch(() => "");
+    const map = new Map<string, string>();
+    for (const line of text.split("\n")) {
+      const [from, to] = line.trim().split(/\s+/);
+      if (from?.startsWith("/") && to?.startsWith("/") && !to.startsWith("//") && !from.includes("*")) map.set(from.slice(1), to.slice(1));
+    }
+    moves = { release: active.release, map };
+  }
+  return moves.map.get(path) ?? null;
 }
 
 export const TYPES: Record<string, string> = {
@@ -167,6 +188,17 @@ export async function finishUpload(id: string) {
   await rm(uploadFile(id), { force: true });
   await pruneReleases(upload.release);
   return value;
+}
+
+/** What scripts/wiki-sync.mjs last did. */
+export async function syncStatus() {
+  return readFile(join(dataDir(), "wiki-sync.json"), "utf8").then(JSON.parse).catch(() => null);
+}
+/** Run the GitHub sync now, in its own process so a large download never ties up the dashboard. */
+export function startSync() {
+  const child = spawn(process.execPath, [join(repoRoot(), "scripts", "wiki-sync.mjs"), "--force"], { cwd: repoRoot(), stdio: "ignore", detached: true });
+  child.on("error", (e) => console.error("[wiki-sync] could not start:", e.message));
+  child.unref();
 }
 
 export async function releases() {

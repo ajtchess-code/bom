@@ -1,5 +1,5 @@
 /** Default-deny API and page surface for a dashboard alliance-role account. */
-export function allianceDashboardPath(path:string){return ['/dashboard/music','/dashboard/port-battles','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
+export function allianceDashboardPath(path:string){return ['/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
 export function allianceApiAllowed(path:string,method:string){
  if(path==='/v1/secret-santa/current'&&method==='GET')return true;
  if(/^\/v1\/secret-santa\/[a-f0-9-]{36}\/signup$/i.test(path)&&['POST','DELETE'].includes(method))return true;
@@ -16,11 +16,29 @@ export function allianceApiAllowed(path:string,method:string){
  if(method==='PUT'&&['/v1/music/preferences','/v1/music/room-settings','/v1/music/profile'].includes(path))return true;
  return method==='DELETE'&&/^\/v1\/music\/favorites\/[^/]+\/[^/]+$/.test(path);
 }
+/**
+ * Extra Port Battle calls for an allied scheduler. Ownership (a battle they created, for an allied guild) is
+ * checked separately; this only lists the actions that can ever be theirs. Invitations, templates, coordination
+ * boards and tactical briefs stay with BOM officers.
+ */
+export function allianceSchedulerApiAllowed(path:string,method:string){
+ if(path==='/v1/wosb/port-battles')return method==='POST';
+ if(path==='/v1/wosb/alliance-webhooks')return ['GET','POST'].includes(method);
+ if(/^\/v1\/wosb\/alliance-webhooks\/[a-f0-9-]{36}$/i.test(path))return method==='DELETE';
+ if(/^\/v1\/wosb\/alliance-webhooks\/[a-f0-9-]{36}\/sync$/i.test(path))return method==='POST';
+ const action=/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}(\/.*)?$/i.exec(path)?.[1]??null;
+ if(!/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}/i.test(path))return false;
+ if(action===null)return method==='PATCH';
+ if(method==='GET')return action==='/cancellation-status';
+ if(method==='POST')return ['/cancel','/reschedule','/guests','/manager-signup','/undo-last-assignment','/result'].includes(action);
+ return method==='PUT'&&(action==='/targets'||/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
+}
 export function allianceOnlyRole(roles:string[],cfg:any,admin=false){const members=[cfg?.member_role_id,cfg?.bom2_member_role_id,cfg?.afk_role_id,cfg?.bom2_afk_role_id,...(cfg?.leave_member_role_ids??[])].filter(Boolean);return !admin&&Boolean(cfg?.alliance_role_id&&roles.includes(cfg.alliance_role_id))&&!members.some(id=>roles.includes(id));}
 export function dashboardRoleScope(roles:string[],cfg:any,admin=false):'MEMBER'|'ALLIANCE'|'GUEST'{
  if(admin)return 'MEMBER';
  const memberRoles=[cfg?.member_role_id,cfg?.bom2_member_role_id,cfg?.afk_role_id,cfg?.bom2_afk_role_id,...(Array.isArray(cfg?.leave_member_role_ids)?cfg.leave_member_role_ids:[]),...(Array.isArray(cfg?.officer_role_ids)?cfg.officer_role_ids:[])].filter(Boolean);
  if(memberRoles.some(id=>roles.includes(id)))return 'MEMBER';
- if(cfg?.alliance_role_id&&roles.includes(cfg.alliance_role_id))return 'ALLIANCE';
+ // The scheduler role is enough on its own: an allied officer should not also need the general Alliance role.
+ if([cfg?.alliance_role_id,cfg?.alliance_scheduler_role_id].some(id=>id&&roles.includes(id)))return 'ALLIANCE';
  return memberRoles.length?'GUEST':'MEMBER';
 }

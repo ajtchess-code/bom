@@ -1,0 +1,26 @@
+.page { display: grid; gap: 18px; }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.card { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--cc-border); border-radius: var(--cc-radius-lg, 14px); background: var(--cc-surface); min-width: 0; }
+.card h2 { margin: 0; font-size: 1.1rem; }
+.card p { margin: 0; line-height: 1.55; }
+.card label, .field { display: grid; gap: 6px; font-size: 0.82rem; font-weight: 600; color: var(--cc-text-soft); min-width: 0; }
+.card label small { font-weight: 400; color: var(--cc-muted); }
+.card select, .card input { width: 100%; min-width: 0; }
+.form { display: grid; gap: 14px; align-content: start; }
+.sides { display: grid; gap: 14px; }
+.when { padding: 11px 13px; border-radius: 10px; background: var(--cc-accent-soft); color: var(--cc-text-soft); font-size: 0.86rem; }
+.when b { color: var(--cc-text); }
+.muted { color: var(--cc-muted); font-size: 0.86rem; }
+.error { color: var(--cc-danger); font-size: 0.86rem; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; }
+.list li { display: grid; gap: 12px; padding: 14px 0; border-top: 1px solid var(--cc-border); }
+.list li:first-child { border-top: 0; padding-top: 0; }
+.battle { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.battle > div { display: grid; gap: 2px; min-width: 0; }
+.battle span { color: var(--cc-text-soft); font-size: 0.86rem; }
+.battle small { color: var(--cc-muted); }
+.battle .tag { flex: none; min-width: 52px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--cc-border-strong); text-align: center; font-weight: 700; color: var(--cc-text); }
+.rowActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.roleRow { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.roleRow label { flex: 1 1 280px; max-width: 460px; }
+@media (max-width: 980px) { .columns { grid-template-columns: minmax(0, 1fr); } }

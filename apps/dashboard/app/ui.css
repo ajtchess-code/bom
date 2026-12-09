@@ -556,6 +556,10 @@ body:before { display: none !important; }
 .mpCard > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .mpCard h2 { margin: 0 !important; font-size: 1rem !important; }
 .mpCard h2 small { margin-left: 6px; color: var(--cc-muted); font-size: 0.75rem; font-weight: 500; }
+.mpPreset { display: grid; gap: 10px; }
+.mpPreset p, .mpPreset small { margin: 0; color: var(--cc-muted); }
+.mpPreset summary { cursor: pointer; font-size: 0.86rem; }
+.mpPreset ol { max-height: 320px; overflow: auto; margin: 8px 0 0; padding-left: 2.4em; display: grid; gap: 4px; font-size: 0.86rem; }
 .mpQueue, .mpRecent { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .mpQueue li, .mpRecent li { display: grid; grid-template-columns: auto 40px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px; border-radius: var(--cc-radius); }
 .mpRecent li { grid-template-columns: 40px minmax(0, 1fr) auto; }
@@ -790,122 +794,135 @@ body:before { display: none !important; }
 .ppVideo label { display: grid; gap: 4px; font-size: 0.8rem; color: var(--cc-muted); }
 
 /* ==========================================================================
- * Christmas BOM Seasonal Theme (toggleable via html[data-season="christmas"])
+ * Christmas: a winter night at sea. On from November 27 to January 6 (packages/shared/src/season.ts),
+ * as html[data-season="christmas"]. Midnight blue base, lantern gold for actions, cranberry for "you are here".
  * ======================================================================== */
 html[data-season="christmas"][data-theme="dark"],
 html[data-season="christmas"]:not([data-theme="light"]) {
-  --cc-bg: #101917;
-  --cc-sidebar: #14211d;
-  --cc-topbar: #14211d;
-  --cc-surface: #182722;
-  --cc-surface-2: #1f312b;
-  --cc-surface-3: #273d35;
-  --cc-field: #121e1a;
-  --cc-border: #2c443c;
-  --cc-border-strong: #3d5d52;
-  --cc-text: #f5f7f4;
-  --cc-text-soft: #cbd7d1;
-  --cc-muted: #93aba0;
-  --cc-faint: #6c857a;
-  --cc-accent: #e5b84b;
-  --cc-accent-hover: #f1ca68;
-  --cc-accent-soft: rgba(229, 184, 75, 0.14);
-  --cc-xmas-red: #cf3843;
-  --cc-xmas-red-soft: rgba(207, 56, 67, 0.16);
-  --cc-xmas-pine: #2e8b5c;
-  --cc-xmas-pine-soft: rgba(46, 139, 92, 0.16);
+  --cc-bg: #0b1526;
+  --cc-sidebar: #0e1b30;
+  --cc-topbar: #0e1b30;
+  --cc-surface: #132340;
+  --cc-surface-2: #1a2d4f;
+  --cc-surface-3: #233a63;
+  --cc-field: #0d1a30;
+  --cc-border: #28406a;
+  --cc-border-strong: #40608f;
+  --cc-text: #f7f4ec;
+  --cc-text-soft: #d0dbeb;
+  --cc-muted: #9db0cd;
+  --cc-faint: #7489a9;
+  --cc-accent: #f2bf5b;
+  --cc-accent-hover: #ffd37d;
+  --cc-accent-soft: rgba(242, 191, 91, 0.14);
+  --cc-xmas-red: #d93d49;
+  --cc-xmas-red-soft: rgba(217, 61, 73, 0.2);
+  --cc-xmas-pine: #3fa876;
+  --cc-xmas-pine-soft: rgba(90, 169, 255, 0.12);
 }
 
 html[data-season="christmas"][data-theme="light"] {
-  --cc-bg: #f4f7f5;
+  --cc-bg: #edf2f8;
   --cc-sidebar: #ffffff;
   --cc-topbar: #ffffff;
   --cc-surface: #ffffff;
-  --cc-surface-2: #f2f7f4;
-  --cc-surface-3: #e7f0eb;
-  --cc-field: #eef4f0;
-  --cc-border: #d2e0d8;
-  --cc-border-strong: #b6cbc0;
-  --cc-accent: #b88318;
-  --cc-accent-hover: #cf9724;
-  --cc-accent-soft: rgba(184, 131, 24, 0.11);
-  --cc-xmas-red: #b82934;
-  --cc-xmas-red-soft: rgba(184, 41, 52, 0.1);
+  --cc-surface-2: #f3f7fb;
+  --cc-surface-3: #e6edf6;
+  --cc-field: #f1f5fa;
+  --cc-border: #d3deeb;
+  --cc-border-strong: #b1c3d8;
+  --cc-accent: #a8232f;
+  --cc-accent-hover: #c22c3a;
+  --cc-accent-soft: rgba(168, 35, 47, 0.09);
+  --cc-xmas-red: #a8232f;
+  --cc-xmas-red-soft: rgba(168, 35, 47, 0.1);
   --cc-xmas-pine: #1f7449;
-  --cc-xmas-pine-soft: rgba(31, 116, 73, 0.1);
+  --cc-xmas-pine-soft: rgba(46, 110, 180, 0.08);
 }
 
-html[data-season="christmas"] body {
-  background:
-    radial-gradient(circle at 12% 0%, rgba(207, 56, 67, 0.08), transparent 38rem),
-    radial-gradient(circle at 88% 4%, rgba(46, 139, 92, 0.1), transparent 40rem),
-    var(--cc-bg) !important;
-}
+html[data-season="christmas"] body { background: var(--cc-bg) !important; }
+html[data-season="christmas"][data-theme="dark"] body { background: linear-gradient(180deg, #11223e 0, var(--cc-bg) 520px) fixed !important; }
 
-html[data-season="christmas"] .commandTopbar {
-  border-bottom: 1px solid var(--cc-border) !important;
-  box-shadow: inset 0 2px 0 0 rgba(207, 56, 67, 0.55);
-}
-
-html[data-season="christmas"] .commandSidebar {
-  border-right: 1px solid var(--cc-border) !important;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--cc-xmas-red) 7%, var(--cc-sidebar)) 0%, var(--cc-sidebar) 28%, var(--cc-sidebar) 100%) !important;
-}
-
-html[data-season="christmas"] .commandNav a.active {
-  border-color: color-mix(in srgb, var(--cc-xmas-red) 45%, var(--cc-accent)) !important;
-  background: linear-gradient(120deg, var(--cc-xmas-red-soft), var(--cc-accent-soft)) !important;
-}
-
-html[data-season="christmas"] .commandBrand.floatingBrand .brandCrest {
-  width: 40px !important;
-  height: 40px !important;
-}
-
-.seasonBrandTag {
-  display: block;
-  margin-top: 2px;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--cc-accent);
-}
-
-.sidebarCollapsed .seasonBrandTag {
-  display: none;
-}
-
-html[data-season="christmas"][data-theme="dark"] .commandDeck::before {
+/* String lights hang from the top bar. */
+html[data-season="christmas"] .commandTopbar,
+html[data-season="christmas"] .allianceShell > header { border-bottom: 1px solid var(--cc-border) !important; }
+html[data-season="christmas"] .commandTopbar::before,
+html[data-season="christmas"] .commandTopbar::after {
   content: "";
-  position: fixed;
-  inset: 0;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 30px;
   pointer-events: none;
-  z-index: 0;
-  opacity: 0.22;
-  background-image:
-    radial-gradient(1.5px 1.5px at 18% 22%, #ffffffbb 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 46% 64%, #fff3d699 50%, transparent 100%),
-    radial-gradient(2px 2px at 78% 28%, #ffffffaa 50%, transparent 100%),
-    radial-gradient(1.5px 1.5px at 88% 80%, #ffffff88 50%, transparent 100%);
-  background-size: 460px 460px;
-  animation: xmasDashSnow 34s linear infinite;
+  background: url("/branding/christmas/lights.svg") 0 0 / 240px 30px repeat-x;
 }
-
-@keyframes xmasDashSnow {
-  from { background-position: 0 0; }
-  to { background-position: 120px 460px; }
+html[data-season="christmas"][data-theme="dark"] .commandTopbar::after {
+  background: url("/branding/christmas/lights-glow-1.svg") 0 0 / 240px 30px repeat-x, url("/branding/christmas/lights-glow-2.svg") 0 0 / 240px 30px repeat-x;
+  animation: xmasGlow 5s ease-in-out infinite;
 }
+html[data-season="christmas"][data-theme="light"] .commandTopbar::after { content: none; }
+@keyframes xmasGlow { 50% { opacity: 0.35; } }
 
-.commandDeck.reducedMotion::before {
-  display: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html[data-season="christmas"] .commandDeck::before {
-    animation: none;
+/* A harbor under snow at the foot of the sidebar. */
+@media (min-height: 1021px) {
+  html[data-season="christmas"][data-theme="dark"] .commandDeck:not(.sidebarCollapsed) .commandSidebar {
+    background: url("/branding/christmas/harbor.svg") 50% 100% / 100% auto no-repeat, var(--cc-sidebar) !important;
+    padding-bottom: 150px !important;
   }
 }
+html[data-season="christmas"] .commandContent { padding-top: 48px !important; }
+
+html[data-season="christmas"] .commandNav a.active {
+  border-color: transparent !important;
+  background: var(--cc-xmas-red) !important;
+  color: #fff !important;
+}
+html[data-season="christmas"] .commandNav a.active * { color: #fff !important; }
+html[data-season="christmas"] .commandNav a.active::before { background: var(--cc-accent) !important; }
+html[data-season="christmas"][data-theme="light"] .commandNav a.active::before { background: #f2bf5b !important; }
+
+/* Snow: two sparse layers behind the content. */
+.commandDeck, .allianceShell { isolation: isolate; }
+.xmasSnow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+html[data-theme="light"] .xmasSnow { display: none; }
+.xmasSnow i { position: absolute; inset: -420px 0 0; background-size: 420px 420px; animation: xmasFall 30s linear infinite; background-image: radial-gradient(1.6px 1.6px at 18% 22%, #ffffffb0 60%, transparent), radial-gradient(1.3px 1.3px at 47% 66%, #ffffff90 60%, transparent), radial-gradient(1.8px 1.8px at 79% 31%, #ffffffa0 60%, transparent), radial-gradient(1.2px 1.2px at 90% 84%, #ffffff80 60%, transparent); opacity: 0.6; }
+.xmasSnow i + i { background-size: 640px 640px; animation-name: xmasFallNear; animation-duration: 24s; background-image: radial-gradient(3px 3px at 30% 40%, #ffffff80 60%, transparent), radial-gradient(2.6px 2.6px at 72% 78%, #ffffff70 60%, transparent); }
+@keyframes xmasFall { to { transform: translate3d(0, 420px, 0); } }
+@keyframes xmasFallNear { from { transform: translate3d(0, -220px, 0); } to { transform: translate3d(0, 420px, 0); } }
+.xmasSnow.calm i { animation: none; }
+.reducedMotion .commandTopbar::after { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .xmasSnow i, .commandTopbar::after { animation: none !important; } }
+
+.seasonBrandTag { display: block; margin-top: 2px; font-size: 0.74rem; font-weight: 500; color: var(--cc-muted); }
+.sidebarCollapsed .seasonBrandTag { display: none; }
+
+/* Sidebar groups */
+.commandNav { overflow-y: auto; scrollbar-width: thin; min-height: 0; }
+.commandNavGroup + .commandNavGroup { margin-top: 10px; }
+.commandSidebar .commandNav a { min-height: 34px !important; padding-block: 5px !important; }
+@media (max-height: 860px) {
+  .sidebarSignal { display: none !important; }
+  .commandSidebar .commandNav a { min-height: 30px !important; padding-block: 3px !important; }
+}
+.commandNavLabel { display: block; padding: 0 12px 4px; font-size: 0.74rem; font-weight: 600; color: var(--cc-muted); }
+.sidebarCollapsed .commandNavLabel { display: none; }
+
+/* Home: jobs people come here to do */
+.homeTasks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 4px 18px; }
+.homeTasks a { display: flex; gap: 12px; align-items: center; padding: 10px; border-radius: 10px; color: var(--cc-text); }
+.homeTasks a:hover { background: var(--cc-surface-2); }
+.homeTasks svg { flex: none; color: var(--cc-accent); }
+.homeTasks span { display: grid; min-width: 0; }
+.homeTasks small { color: var(--cc-muted); }
+
+/* WoSB Wiki inside the dashboard */
+.wikiFrame { display: grid; gap: 8px; }
+.wikiFrame iframe { width: 100%; height: calc(100dvh - 150px); min-height: 480px; border: 1px solid var(--cc-border); border-radius: 12px; background: #fff; }
+.wikiFrameOpen { justify-self: end; font-size: 0.84rem; color: var(--cc-muted); text-decoration: underline; }
+.wikiMissing { max-width: 620px; display: grid; gap: 12px; }
+.wmUpload { margin-top: 18px; }
+.wmUpload summary { cursor: pointer; font-weight: 600; }
 
 /* Home Secret Santa Spotlight */
 .xmasSpotlight {
@@ -1272,3 +1289,25 @@ html[data-season="christmas"][data-theme="dark"] .commandDeck::before {
   font-size: 1.35rem;
   color: var(--cc-accent);
 }
+
+/* World Map: fill the space, and only make room for the details panel when one is open. */
+.restoredWorldMap { width: 100%; max-width: 100%; min-height: 0 !important; aspect-ratio: 6 / 5 !important; }
+@media (min-width: 1101px) {
+  .legacyMapWorkspace { grid-template-columns: 250px minmax(0, 1fr) !important; }
+  .legacyMapWorkspace:has(> .mapInspector) { grid-template-columns: 250px minmax(0, 1fr) 300px !important; }
+}
+
+/* Allied members' pages */
+.allianceShell > main { padding: 28px clamp(16px, 3vw, 40px) 48px; max-width: 1500px; margin: 0 auto; }
+
+/* Breadcrumb sits on the title's line */
+.topbarContext:has(.dashboardBreadcrumbs) { display: flex !important; flex-direction: row !important; align-items: center !important; gap: 8px; }
+.topbarContext .dashboardBreadcrumbs, .topbarContext .dashboardBreadcrumbs span { display: inline-flex !important; align-items: center !important; gap: 8px; margin: 0 !important; }
+.topbarContext .dashboardBreadcrumbs a { display: inline !important; padding: 0 !important; min-height: 0 !important; line-height: 1.4; }
+
+/* Wiki administration */
+.wmManage { display: grid; gap: 14px; }
+.wmManage .scTabs button { border: 0; background: transparent; color: var(--cc-text-soft); border-radius: 9px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.wmManage .scTabs button.active { background: var(--cc-accent-soft); color: var(--cc-accent); }
+.wmManage > section, .wmManage > form { display: grid; gap: 10px; justify-items: start; max-width: 860px; }
+.wmManage a { text-decoration: underline; }

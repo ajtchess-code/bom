@@ -55,11 +55,11 @@ test("solveSecretSantaMatching produces valid derangements respecting exclusions
   );
 });
 
-test("seasonalVoice activates Jolly Misfit during Christmas season", () => {
+test("seasonalVoice turns on the Christmas voice from November 27", () => {
   const nov27 = seasonalVoice(new Date("2026-11-27T12:00:00Z"));
   const dec25 = seasonalVoice(new Date("2026-12-25T12:00:00Z"));
-  assert.match(nov27, /Jolly Misfit/i);
-  assert.match(dec25, /Jolly Misfit/i);
+  assert.match(nov27, /Christmas season/i);
+  assert.match(dec25, /Christmas season/i);
 });
 
 test("parseMusicMessageRequest handles plain song and playlist requests in bots channel without commands", () => {

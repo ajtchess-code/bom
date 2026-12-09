@@ -49,7 +49,8 @@ export async function GET(req: NextRequest) {
       "x-discord-user-id": String(user.id),
     },
     cache: "no-store",
-  });
+  }).catch(() => null);
+  if (!checked || checked.status >= 500) return NextResponse.redirect(new URL("/?auth=service", origin));
   if (!checked.ok) return NextResponse.redirect(new URL("/?auth=member", origin));
   const access = await checked.json();
   const jwt = await signSession({
@@ -58,9 +59,12 @@ export async function GET(req: NextRequest) {
     globalName: user.global_name,
     avatar: user.avatar,
   });
+  // Go back to the page that asked for sign-in, such as a battle linked from Discord. The proxy still checks access to it.
+  const wanted = req.cookies.get("bom_return")?.value ?? "";
+  const returnTo = /^\/dashboard(?:[/?]|$)/.test(wanted) && !/[\\\s]/.test(wanted) ? wanted : null;
   const response = NextResponse.redirect(
     new URL(
-      access.guestOnly
+      returnTo ? returnTo : access.guestOnly
         ? "/dashboard/recruitment"
         : access.allianceOnly
           ? "/dashboard/port-battles"
@@ -78,5 +82,6 @@ export async function GET(req: NextRequest) {
     maxAge: 7 * 24 * 3600,
   });
   response.cookies.delete("bom_oauth_state");
+  response.cookies.delete("bom_return");
   return response;
 }

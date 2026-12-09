@@ -1,0 +1,93 @@
+// Shows the Port Battle schedule inside allied guilds' own Discord servers.
+// Each guild gives us a channel webhook. We post one message through it and then only ever edit that message, so the
+// channel is never flooded. A new message is posted only if someone deletes ours.
+import {createHash,randomUUID} from 'node:crypto';
+import {db,decryptCredential,encryptCredential,many,oneOrNone} from '@bom/db';
+
+const API='https://discord.com/api/v10/webhooks';
+const MAX_PER_GUILD=3,SHOWN=15;
+const key=(v:any)=>String(v??'').trim().toUpperCase();
+type Fetcher=typeof fetch;
+
+/** Accepts only a Discord webhook address, and keeps just its parts: the request URL is always rebuilt on discord.com. */
+export function parseWebhookUrl(value:any){
+ let u:URL;try{u=new URL(String(value??'').trim());}catch{return null;}
+ if(u.protocol!=='https:'||!/^(?:(?:ptb|canary)\.)?discord(?:app)?\.com$/.test(u.hostname)||u.username||u.port)return null;
+ const m=/^\/api\/(?:v\d+\/)?webhooks\/(\d{15,22})\/([\w-]{40,120})\/?$/.exec(u.pathname),thread=u.searchParams.get('thread_id');
+ return m?{id:m[1],token:m[2],threadId:thread&&/^\d{15,22}$/.test(thread)?thread:null}:null;
+}
+const plain=(v:any,max=80)=>String(v??'').replace(/[\\`*_~|<>@\[\]()#]/g,'').replace(/\s+/g,' ').trim().slice(0,max);
+const ordinal=(n:any)=>{const r=Number(n);return r?`${r}${r===1?'st':r===2?'nd':r===3?'rd':'th'} rate`:'';};
+/** The message allied servers see. Times use Discord timestamps, so each reader gets their own clock and countdowns need no edits. */
+export function scheduleMessage(battles:any[],dashboard:string){
+ const base=dashboard.replace(/\/$/,''),fields=battles.slice(0,SHOWN).map(b=>{
+  const at=b.starts_at?Math.floor(+new Date(b.starts_at)/1000):null,host=plain(b.signup_guild||'BOM',20);
+  return {name:`${plain(b.port_name)}: ${plain(b.attacker,40)||'TBD'} vs ${plain(b.defender,40)||'TBD'}`.slice(0,256),value:[at?`<t:${at}:F> (<t:${at}:R>)`:'Time to be announced',[ordinal(b.rate),`${b.team_size}v${b.team_size}`,`hosted by ${host}`].filter(Boolean).join(', '),b.status==='OPEN'?`${Number(b.signups)||0} signed up, ${Number(b.confirmed)||0} confirmed. ${base?`[Sign up](${base}/dashboard/port-battles?battle=${b.id})`:'Signups are open.'}`:'Signups are closed.'].join('\n').slice(0,1024)};
+ });
+ const more=battles.length-fields.length;
+ return {username:'Band of Misfits',content:'',allowed_mentions:{parse:[] as string[]},embeds:[{title:'Port battle schedule',color:0xe3a93f,...(base?{url:`${base}/dashboard/port-battles`}:{}),description:battles.length?'Updates automatically.':'No port battles are scheduled right now. New ones will appear here automatically.',fields,...(more>0?{footer:{text:`${more} more on the dashboard`}}:{})}]};
+}
+export const messageHash=(m:any)=>createHash('sha256').update(JSON.stringify(m)).digest('hex');
+const activeBattles=(guildId:string)=>many<any>(`SELECT b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.signup_guild,b.status,COUNT(s.id)::int signups,COUNT(s.id) FILTER (WHERE s.confirmed_ship IS NOT NULL)::int confirmed FROM pb_battles b LEFT JOIN pb_signups s ON s.battle_id=b.id WHERE b.guild_id=$1 AND b.status IN ('OPEN','CLOSED') AND (b.starts_at IS NULL OR b.starts_at>now()-interval '3 hours') GROUP BY b.id ORDER BY COALESCE(b.starts_at,'infinity'::timestamptz),b.created_at`,[guildId]);
+
+const busy=new Map<string,Promise<any>>();
+/** One sync at a time per webhook, so a manual refresh and the timer can never both post. */
+function exclusive<T>(id:string,fn:()=>Promise<T>):Promise<T>{const next=(busy.get(id)??Promise.resolve()).then(fn,fn);const tail=next.catch(()=>{}).then(()=>{if(busy.get(id)===tail)busy.delete(id);});busy.set(id,tail);return next;}
+
+export function makeWebhookSync({guildId,alliedTags,dashboard=process.env.PUBLIC_DASHBOARD_URL??'',fetcher=fetch}:{guildId:string;alliedTags:()=>Promise<string[]>;dashboard?:string;fetcher?:Fetcher}){
+ const call=(row:any,method:string,path:string,body?:any)=>{const q=new URLSearchParams({...(method==='POST'?{wait:'true'}:{}),...(row.thread_id?{thread_id:row.thread_id}:{})}).toString();return fetcher(`${API}/${row.webhook_id}/${decryptCredential(row.token_ciphertext)}${path}${q?'?'+q:''}`,{method,headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15_000)});};
+ const save=(id:string,v:any)=>db.query('UPDATE pb_alliance_webhooks SET message_id=$2,content_hash=$3,status=$4,last_error=$5,retry_at=$6,last_synced_at=CASE WHEN $4=\'OK\' THEN now() ELSE last_synced_at END WHERE id=$1',[id,v.message_id??null,v.content_hash??null,v.status,v.error??null,v.retry_at??null]);
+ async function removeMessage(row:any){if(row.message_id)await call(row,'DELETE',`/messages/${row.message_id}`).catch(()=>null);}
+ async function one(id:string,message:any,allied:Set<string>,force:boolean){
+  const row=await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1 AND guild_id=$2',[id,guildId]);if(!row)return null;
+  // A guild that leaves the alliance stops seeing the schedule. It resumes by itself if they return.
+  if(!allied.has(key(row.ally_tag))){if(row.status!=='PAUSED'){await removeMessage(row);await save(id,{status:'PAUSED',error:`${row.ally_tag} is not marked as an ally.`});}return 'PAUSED';}
+  if(!force&&(row.status==='DISCONNECTED'||(row.retry_at&&+new Date(row.retry_at)>Date.now())))return row.status;
+  const hash=messageHash(message);if(!force&&row.status==='OK'&&row.message_id&&row.content_hash===hash)return 'OK';
+  const keep={message_id:row.message_id,content_hash:row.content_hash},later=(ms:number)=>new Date(Date.now()+ms);
+  try{
+   let r:Response|null=null;
+   if(row.message_id){r=await call(row,'PATCH',`/messages/${row.message_id}`,{content:message.content,embeds:message.embeds,allowed_mentions:message.allowed_mentions});
+    // 10008: our message was deleted. Any other 404 means the webhook itself is gone.
+    if(r.status===404){const e:any=await r.clone().json().catch(()=>({}));if(e.code===10008)r=null;}}
+   // 4096 posts without a notification. Edits never notify.
+   if(!r)r=await call(row,'POST','',{...message,flags:4096});
+   if(r.ok){const sent:any=await r.json().catch(()=>({}));await save(id,{message_id:sent.id??row.message_id,content_hash:hash,status:'OK'});return 'OK';}
+   if(r.status===401||r.status===404){await save(id,{status:'DISCONNECTED',error:'The webhook was deleted in Discord. Create a new one and connect it again.'});return 'DISCONNECTED';}
+   if(r.status===429){const e:any=await r.json().catch(()=>({}));await save(id,{...keep,status:row.status==='OK'?'OK':'ERROR',error:'Discord asked us to slow down. Retrying shortly.',retry_at:later(Math.min(3_600_000,Math.max(5000,Number(e.retry_after??30)*1000)))});return 'RETRY';}
+   await save(id,{...keep,status:'ERROR',error:r.status>=500?'Discord is having problems. Retrying.':`Discord refused the update (${r.status}).`,retry_at:later(r.status>=500?60_000:900_000)});return 'ERROR';
+  }catch{await save(id,{...keep,status:'ERROR',error:'Discord could not be reached. Retrying.',retry_at:later(60_000)});return 'ERROR';}
+ }
+ async function sync(ids?:string[],force=false){
+  const rows=ids?ids.map(id=>({id})):await many<any>('SELECT id FROM pb_alliance_webhooks WHERE guild_id=$1 ORDER BY created_at',[guildId]);if(!rows.length)return;
+  const [battles,tags]=await Promise.all([activeBattles(guildId),alliedTags()]),message=scheduleMessage(battles,dashboard),allied=new Set(tags.map(key));
+  for(const {id} of rows)await exclusive(id,()=>one(id,message,allied,force));
+ }
+ return {sync,remove:(row:any)=>exclusive(row.id,async()=>{const now=await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[row.id]);if(now){await removeMessage(now);await db.query('DELETE FROM pb_alliance_webhooks WHERE id=$1 AND guild_id=$2',[row.id,guildId]);}})};
+}
+
+export function registerAllianceWebhooks(app:any,{guildId,requireMember,userId,isOfficer,allyTags,alliedTags,fetcher=fetch}:any){
+ const engine=makeWebhookSync({guildId,alliedTags,fetcher});
+ /** BOM officers manage every connection. An allied scheduler manages the ones they added, for guilds they may schedule for. */
+ async function who(req:any,reply:any){const access=await requireMember(req,reply);if(!access?.member)return null;const officer=await isOfficer(access,userId(req)),tags:string[]=officer?await alliedTags():await allyTags(access);if(!officer&&!tags.length){reply.code(403).send({error:'alliance_scheduler_required',message:'You need the alliance scheduler role to connect a Discord server.'});return null;}return {officer,tags,uid:userId(req)};}
+ const mine=(w:any,row:any)=>w.officer||(row.created_by===w.uid&&w.tags.some((t:string)=>key(t)===key(row.ally_tag)));
+ const view=(r:any)=>({id:r.id,tag:r.ally_tag,name:r.webhook_name,status:r.status,error:r.last_error,lastSyncedAt:r.last_synced_at});
+ async function owned(req:any,reply:any){const w=await who(req,reply);if(!w)return null;const id=String(req.params.id),row=/^[0-9a-f-]{36}$/i.test(id)?await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE guild_id=$1 AND id=$2',[guildId,id]):null;if(!row||!mine(w,row)){reply.code(404).send({error:'connection_not_found',message:'That connection no longer exists.'});return null;}return row;}
+ app.get('/v1/wosb/alliance-webhooks',async(req:any,reply:any)=>{const w=await who(req,reply);if(!w)return;return {connections:(await many<any>('SELECT * FROM pb_alliance_webhooks WHERE guild_id=$1 ORDER BY ally_tag,created_at',[guildId])).filter(r=>mine(w,r)).map(view)};});
+ app.post('/v1/wosb/alliance-webhooks',async(req:any,reply:any)=>{
+  const w=await who(req,reply);if(!w)return;const tag=w.tags.find((t:string)=>key(t)===key(req.body?.tag)),hook=parseWebhookUrl(req.body?.url);
+  if(!tag)return reply.code(400).send({error:'invalid_guild',message:'Choose one of the allied guilds.'});
+  if(!hook)return reply.code(400).send({error:'invalid_webhook',message:'Paste the full webhook URL from Discord. It starts with https://discord.com/api/webhooks/.'});
+  if(await oneOrNone('SELECT id FROM pb_alliance_webhooks WHERE guild_id=$1 AND webhook_id=$2',[guildId,hook.id]))return reply.code(409).send({error:'already_connected',message:'That webhook is already connected.'});
+  if(Number((await oneOrNone<any>('SELECT COUNT(*)::int n FROM pb_alliance_webhooks WHERE guild_id=$1 AND upper(ally_tag)=upper($2)',[guildId,tag]))?.n)>=MAX_PER_GUILD)return reply.code(409).send({error:'too_many_connections',message:`${tag} already has ${MAX_PER_GUILD} channels connected. Remove one first.`});
+  let r:Response;try{r=await fetcher(`${API}/${hook.id}/${hook.token}`,{signal:AbortSignal.timeout(10_000)});}catch{return reply.code(502).send({error:'discord_unreachable',message:'Discord could not be reached. Try again in a minute.'});}
+  if(!r.ok)return reply.code(400).send({error:'invalid_webhook',message:r.status===429||r.status>=500?'Discord is busy. Try again in a minute.':'Discord does not recognize that webhook. Copy the URL again.'});
+  const info:any=await r.json().catch(()=>({})),id=randomUUID();
+  const added=await db.query('INSERT INTO pb_alliance_webhooks(id,guild_id,ally_tag,webhook_id,webhook_name,token_ciphertext,thread_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(guild_id,webhook_id) DO NOTHING',[id,guildId,tag,hook.id,plain(info.name),encryptCredential(hook.token),hook.threadId,w.uid]);
+  if(!added.rowCount)return reply.code(409).send({error:'already_connected',message:'That webhook is already connected.'});
+  await engine.sync([id],true);return view(await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[id]));
+ });
+ app.post('/v1/wosb/alliance-webhooks/:id/sync',async(req:any,reply:any)=>{const row=await owned(req,reply);if(!row)return;await engine.sync([row.id],true);return view(await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[row.id]));});
+ app.delete('/v1/wosb/alliance-webhooks/:id',async(req:any,reply:any)=>{const row=await owned(req,reply);if(!row)return;await engine.remove(row);return {ok:true};});
+ return engine;
+}

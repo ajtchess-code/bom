@@ -297,6 +297,12 @@ if(tunnel){
   console.warn("[startup] Cloudflare Tunnel not configured (no token found). Dashboard remains available on local port only.");
 }
 
+// Keep the wiki a copy of the WoSB Wiki repository. A separate process, so a large download never blocks or restarts the bot.
+const wikiSyncHours=Math.max(1,Number(process.env.WOSB_WIKI_SYNC_HOURS)||6);
+const runWikiSync=()=>{if(shuttingDown||children.has("wiki-sync"))return;const child=spawn(process.execPath,["scripts/wiki-sync.mjs"],{cwd:root,env:process.env,stdio:"inherit"});children.set("wiki-sync",child);child.once("error",err=>{children.delete("wiki-sync");console.warn(`[wiki-sync] could not start: ${err.message}`);});child.once("exit",()=>children.delete("wiki-sync"));};
+setTimeout(runWikiSync,20_000).unref();
+setInterval(runWikiSync,wikiSyncHours*3_600_000).unref();
+
 console.log(`[startup] BOM-Bot online: dashboard=:${dashboardPort}, api=127.0.0.1:${apiPort}, workers=${launchedWorkers}/${workerCount}, live-state=${process.env.REDIS_URL?"Redis":"PostgreSQL fallback"}`);
 
 function shutdown(signal,exitCode=0){

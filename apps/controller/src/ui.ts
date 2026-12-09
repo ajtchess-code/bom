@@ -45,7 +45,7 @@ function controlRows(room:{id:string},state:RoomRuntimeState,locale:string,extra
     button(`music:queue:${room.id}`,tr(locale,"queue"),ButtonStyle.Secondary,"📃"),
     button(`music:add:${room.id}`,"Add song",ButtonStyle.Primary,"➕"),
   ])];
-  if(extra.length)rows.push(row(extra));
+  rows.push(row([button(`music:whitegirl:${room.id}`,"White Girl Music",ButtonStyle.Secondary,"💅"),...extra]));
   return rows;
 }
 export function publicRoomPanel(room:{id:string,name:string},state:RoomRuntimeState,queued=0,_metadata:any=null,locale="en-US",opts:{visualizerUrl?:string;accentColor?:number;requesterId?:string;next?:any;upNext?:any[];currentLyric?:string|null;mediaEnabled?:boolean}={}){

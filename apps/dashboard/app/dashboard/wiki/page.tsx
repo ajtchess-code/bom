@@ -1,19 +1,32 @@
-import { internalFetch } from "@/lib/api";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import GameWiki from "@/components/GameWiki";
-import "./game-wiki.css";
-async function get(path: string) {
-  const r = await internalFetch(path);
-  if (r.status === 401 || r.status === 403) redirect("/?auth=member");
-  if (r.status === 503) return null;
-  if (!r.ok) throw new Error(`Wiki request failed: ${path}`);
-  return r.json();
-}
-export default async function WikiPage() {
-  const [catalog, access] = await Promise.all([
-    get("/v1/game-wiki/catalog"),
-    get("/v1/access"),
-  ]);
-  const admin = Boolean(access.dashboardAdmin);
-  return <GameWiki catalog={catalog} admin={admin} />;
+import WikiFrame from "@/components/wiki/WikiFrame";
+import { internalFetch } from "@/lib/api";
+import { activeRelease } from "@/lib/compendium";
+import { WIKI_SITE, resolvePage } from "@/lib/wikiPages";
+
+export const metadata = { title: "WoSB Wiki" };
+
+export default async function WikiPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [params, accessResponse, active] = await Promise.all([searchParams, internalFetch("/v1/access"), activeRelease()]);
+  if (accessResponse.status === 401 || accessResponse.status === 403) redirect("/?auth=member");
+  const page = await resolvePage(params);
+  if (active) return <WikiFrame page={page} />;
+  const access = accessResponse.ok ? await accessResponse.json() : {};
+  return (
+    <section className="panel wikiMissing">
+      <h1>The wiki copy isn't installed yet</h1>
+      <p>You can use the live WoSB Wiki in the meantime. It has the same pages and tools.</p>
+      <p className="controlRow">
+        <a className="goldButton" href={`${WIKI_SITE}/${page ?? ""}`} target="_blank" rel="noreferrer">
+          Open wosbwiki.org
+        </a>
+        {access.dashboardAdmin && (
+          <Link className="outlineButton" href="/dashboard/admin/wiki">
+            Set up the copy
+          </Link>
+        )}
+      </p>
+    </section>
+  );
 }

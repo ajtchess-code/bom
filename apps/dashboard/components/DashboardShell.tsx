@@ -4,6 +4,7 @@ import DashboardAccessibility from "./DashboardAccessibility";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import ChristmasDecor from "./ChristmasDecor";
 import CommandIcon from "./CommandIcon";
 import { adminSectionTitle } from "./AdminNavigation";
 import {
@@ -11,7 +12,6 @@ import {
   locate,
   sectionHref,
   routeFeature as featureForRoute,
-  eventLabel,
   type NavSection,
 } from "@/lib/navigation";
 
@@ -32,6 +32,7 @@ type Toast = {
   duration?: number;
 };
 
+const DOCK_LABELS: Record<string, string> = { "Signups & Roster": "Battles", "Build Library": "Builds", "WoSB Wiki": "Wiki" };
 const EMPTY: Experience = { preferences: {}, favorites: [], recents: [], notifications: [], unread: 0 };
 async function platformApi(path: string, init: RequestInit = {}) {
   const h = new Headers(init.headers);
@@ -136,10 +137,12 @@ export default function DashboardShell({
   children,
   session,
   admin,
+  season = null,
 }: {
   children: React.ReactNode;
   session: any;
   admin: boolean;
+  season?: "christmas" | null;
 }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false),
@@ -166,7 +169,6 @@ export default function DashboardShell({
     [memberMe, setMemberMe] = useState<any>(null),
     [actionUsage, setActionUsage] = useState<any[]>([]);
   const [searchNotice, setSearchNotice] = useState("");
-  const [eventStatus, setEventStatus] = useState<any>(null);
   const searchRef = useRef<HTMLInputElement | null>(null),
     toastId = useRef(0),
     browserShown = useRef<Set<string>>(new Set());
@@ -178,10 +180,17 @@ export default function DashboardShell({
         admin,
         pbManager,
         featureFlags: platform?.featureFlags ?? {},
-        event: eventLabel(eventStatus),
+        season,
       }),
-    [admin, pbManager, platform, eventStatus],
+    [admin, pbManager, platform, season],
   );
+  const groups = sections.reduce<{ label: string; sections: NavSection[] }[]>((out, s) => {
+    const last = out.at(-1);
+    if (last && last.label === s.group) last.sections.push(s);
+    else out.push({ label: s.group, sections: [s] });
+    return out;
+  }, []);
+  const crest = season === "christmas" ? "/branding/christmas/crest-small.webp" : "/branding/defaults/crest-small.webp";
   // Flat list of every link the viewer can open (search palette, breadcrumbs, mobile dock).
   const nav: NavItem[] = sections.flatMap((s) =>
     s.tabs.map((t) => ({
@@ -201,11 +210,15 @@ export default function DashboardShell({
         const last = pathname.split("/").filter(Boolean).at(-1) ?? "";
         return /^[0-9a-f-]{16,}$|^\d+$/i.test(last) ? section.title : prettySegment(last);
       })())
-    : (here?.section.label ?? section.title);
+    : here
+      ? here.section.tabs.length > 1
+        ? here.tab.label
+        : here.section.label
+      : section.title;
   const routeFeature = featureForRoute(pathname);
   const disabledFeature =
     routeFeature && platform?.featureFlags?.[routeFeature] === false ? routeFeature : null;
-  const active = (item: NavItem) => (item.exact ? pathname === item.href : pathname.startsWith(item.href));
+  const active = (item: NavItem) => (item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(item.href + "/"));
   const avatar =
       memberMe?.avatar ??
       (session.avatar
@@ -223,19 +236,6 @@ export default function DashboardShell({
   );
   for (const x of defaultHomeOrder) if (!homeOrder.includes(x)) homeOrder.push(x);
   const currentFavorite = experience.favorites.some((x: any) => x.kind === "page" && x.item_key === pathname);
-  const crumbs = useMemo(() => {
-    const parts = pathname.split("/").filter(Boolean).slice(1);
-    let href = "/dashboard";
-    const out = [{ label: "Dashboard", href: "/dashboard" }];
-    for (const part of parts) {
-      href += `/${part}`;
-      if (href === "/dashboard") continue;
-      const found = nav.find((x) => x.href === href);
-      out.push({ label: found?.label ?? prettySegment(part), href });
-    }
-    return out.slice(-4);
-  }, [pathname]);
-
   async function refreshExperience() {
     try {
       const fresh = await experienceApi("/experience");
@@ -336,7 +336,6 @@ export default function DashboardShell({
     void platformApi("/me")
       .then(setMemberMe)
       .catch(() => {});
-    // The seasonal Events section is retired until the next event.
     const id = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void refreshExperience();
@@ -575,30 +574,34 @@ export default function DashboardShell({
             kind: "Action",
             label: "Schedule A Port Battle",
             detail: "Open Port Battles and start a new battle",
-            href: "/dashboard/port-battles?new=1",
+            href: "/dashboard/port-battles?schedule=1",
             key: "create-pb",
+          },
+        ]
+      : []),
+    ...(season === "christmas"
+      ? [
+          {
+            kind: "Action",
+            label: "Open Secret Santa",
+            detail: "Join the Christmas exchange, edit your wishlist, or view your match",
+            href: "/dashboard/secret-santa",
+            key: "secret-santa",
           },
         ]
       : []),
     {
       kind: "Action",
-      label: "Open Secret Santa",
-      detail: "Join the Christmas exchange, edit your wishlist, or view your match",
-      href: "/dashboard/secret-santa",
-      key: "secret-santa",
-    },
-    {
-      kind: "Action",
-      label: "Create A Ship Build",
+      label: "Find Or Add A Ship Build",
       detail: "Open the Build Library",
-      href: "/dashboard/ship-builder?new=1",
+      href: "/dashboard/ship-builder",
       key: "create-build",
     },
     {
       kind: "Action",
-      label: "Ask The Wiki",
-      detail: "Jump to natural-language Wiki search",
-      href: "/dashboard/wiki#ask",
+      label: "Search The Wiki",
+      detail: "Ships, guns, ports, crafting and battle tools",
+      href: "/dashboard/wiki",
       key: "ask-wiki",
     },
     {
@@ -714,6 +717,7 @@ export default function DashboardShell({
 
   return (
     <div className={shellClass} data-theme={theme}>
+      {season === "christmas" && <ChristmasDecor calm={Boolean(prefs.reducedMotion)} />}
       <aside className="sidebar commandSidebar">
         <Link
           href="/dashboard"
@@ -721,16 +725,18 @@ export default function DashboardShell({
           aria-label="Band of Misfits dashboard"
         >
           <span className="brandCrest">
-            <img src="/branding/christmas/bom-logo-christmas.png" alt="BOM" />
+            <img src={crest} alt="BOM" />
           </span>
           <span className="brandWords">
             <b>Band of Misfits</b>
-            <small className="seasonBrandTag">Christmas Edition</small>
+            <small className="seasonBrandTag">{season === "christmas" ? "Christmas at sea" : "Member portal"}</small>
           </span>
         </Link>
         <nav className="commandNav" aria-label="Primary navigation">
-          <div className="commandNavGroup">
-            {sections.map((section) => {
+          {groups.map((g) => (
+          <div className="commandNavGroup" key={g.label || "top"} role="group" aria-label={g.label || undefined}>
+            {g.label && <span className="commandNavLabel">{g.label}</span>}
+            {g.sections.map((section) => {
               const on = activeSection?.key === section.key;
               return (
                 <Link
@@ -748,6 +754,7 @@ export default function DashboardShell({
               );
             })}
           </div>
+          ))}
         </nav>
         <button
           className="sidebarCollapse"
@@ -988,13 +995,7 @@ export default function DashboardShell({
             >
               <CommandIcon name={item.icon} size={19} />
               <span>
-                {item.label === "Port Battles"
-                  ? "Battles"
-                  : item.label === "Build Library"
-                    ? "Builder"
-                    : item.label === "Wiki"
-                      ? "Wiki"
-                      : item.label}
+                {DOCK_LABELS[item.label] ?? item.label}
               </span>
             </Link>
           );
@@ -1343,11 +1344,11 @@ export default function DashboardShell({
             <div className="mobileNavSheetHead">
               <div className="mobileNavIdentity">
                 <span className="brandCrest">
-                  <img src="/branding/christmas/bom-logo-christmas.png" alt="BOM" />
+                  <img src={crest} alt="BOM" />
                 </span>
                 <span>
                   <b>Band of Misfits</b>
-                  <small className="seasonBrandTag">Christmas Edition</small>
+                  <small className="seasonBrandTag">{season === "christmas" ? "Christmas at sea" : "Member portal"}</small>
                 </span>
               </div>
               <button

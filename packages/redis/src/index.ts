@@ -12,6 +12,7 @@ class PostgresMulti{
   private ops:Array<()=>Promise<any>>=[];
   constructor(private client:PostgresRedisCompat){}
   set(key:string,value:string,...opts:any[]){this.ops.push(()=>this.client.set(key,value,...opts));return this;}
+  del(...keys:string[]){this.ops.push(()=>this.client.del(...keys));return this;}
   incr(key:string){this.ops.push(()=>this.client.incr(key));return this;}
   expire(key:string,seconds:number){this.ops.push(()=>this.client.expire(key,seconds));return this;}
   zadd(key:string,score:number,member:string){this.ops.push(()=>this.client.zadd(key,score,member));return this;}
@@ -209,6 +210,8 @@ export async function publishEvent(event:WorkerEvent){const p=JSON.stringify(eve
 export async function setRoomState(roomId:string,state:RoomRuntimeState){await redis.set(keys.roomState(roomId),JSON.stringify(state));await redis.publish(`music:room:${roomId}:live`,JSON.stringify(state));}
 export async function getRoomState(roomId:string):Promise<RoomRuntimeState>{const raw=await redis.get(keys.roomState(roomId));return raw?JSON.parse(raw):{status:"IDLE",updatedAt:Date.now()};}
 export async function enqueue(item:QueueItem){await redis.rpush(keys.roomQueue(item.roomId),JSON.stringify(item));}
+/** Swap a room's whole queue in one transaction. */
+export async function replaceQueue(roomId:string,items:QueueItem[]){const key=keys.roomQueue(roomId),tx=redis.multi().del(key);if(items.length)tx.rpush(key,...items.map(i=>JSON.stringify(i)));await tx.exec();}
 export async function dequeue(roomId:string):Promise<QueueItem|null>{
  let fairMode=await redis.get(`music:room:${roomId}:fair-queue`);
  if(fairMode===null){const row=await db.query<any>('SELECT fair_queue FROM room_music_settings WHERE room_id=$1',[roomId]);fairMode=row.rows[0]?.fair_queue?'1':'0';await redis.set(`music:room:${roomId}:fair-queue`,fairMode,'EX',60);}

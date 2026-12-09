@@ -64,7 +64,7 @@ export async function queryRoleHistory(args:{guildId:string;memberId:string;role
 }
 
 // Compatibility for community and credential administration modules.
-export {getOpenAIKey,openAICredentialStatus,saveOpenAIKey,removeOpenAIKey} from './credentials.js';
+export {decryptCredential,encryptCredential,getOpenAIKey,openAICredentialStatus,saveOpenAIKey,removeOpenAIKey} from './credentials.js';
 
 export {finishApplication,finalApplicationStates,cancelPortBattle} from './recruitmentLifecycle.js';
 

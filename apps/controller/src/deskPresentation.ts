@@ -140,6 +140,7 @@ export function musicDeskPayload(url: string) {
         row(
           button("console:music:add", "Request Music", 3),
           button("console:music:queue", "View Queue"),
+          button("console:music:whitegirl", "White Girl Music 💅"),
           link(`${base}/dashboard/music`, "Music Dashboard"),
         ),
         menu("console:music:menu", "Playback and music options", [

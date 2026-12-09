@@ -1,0 +1,106 @@
+// Allied servers get one schedule message through their webhook, edited in place.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+import { PGlite } from "@electric-sql/pglite";
+import Fastify from "fastify";
+
+process.env.INTERNAL_API_TOKEN ??= "x".repeat(40);
+process.env.DATABASE_URL ??= "postgresql://unused:unused@127.0.0.1:1/unused";
+const { encryptCredential, decryptCredential } = await import("../../packages/db/dist/credentials.js");
+const root = new URL("../../", import.meta.url);
+const ID = "400000000000000009", TOKEN = "t".repeat(68), URL_ = `https://discord.com/api/webhooks/${ID}/${TOKEN}`;
+
+async function setup() {
+  const pg = new PGlite();
+  await pg.exec(`CREATE TABLE pb_battles(id uuid PRIMARY KEY,guild_id text,port_name text,attacker text,defender text,starts_at timestamptz,rate int,team_size int,signup_guild text,status text,created_at timestamptz DEFAULT now());CREATE TABLE pb_signups(id uuid PRIMARY KEY,battle_id uuid,confirmed_ship text);`);
+  await pg.exec(await readFile(new URL("packages/db/migrations/130_alliance_schedule_webhooks.sql", root), "utf8"));
+  const query = async (sql, a = []) => { const r = await pg.query(sql, a.map((v) => (Object.prototype.toString.call(v) === "[object Date]" ? v.toISOString() : v))); return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length }; };
+  const dbx = { db: { query }, many: async (...a) => (await query(...a)).rows, oneOrNone: async (...a) => (await query(...a)).rows[0] ?? null, encryptCredential, decryptCredential };
+  const context = vm.createContext({ console, process, URL, URLSearchParams, AbortSignal, setTimeout, fetch() { throw new Error("no network in tests"); } });
+  const synthetic = (o) => new vm.SyntheticModule(Object.keys(o), function () { for (const [k, v] of Object.entries(o)) this.setExport(k, v); }, { context });
+  const mod = new vm.SourceTextModule(await readFile(new URL("apps/api/dist/allianceWebhooks.js", root), "utf8"), { context });
+  await mod.link(async (s) => synthetic(s === "@bom/db" ? dbx : await import(s)));
+  await mod.evaluate();
+  return { pg, query, api: mod.namespace };
+}
+/** A pretend Discord channel. */
+function discord() {
+  const d = { calls: [], messages: new Map(), n: 0, alive: true, fail: null };
+  d.fetch = async (url, init = {}) => {
+    const u = new URL(url), method = init.method ?? "GET", body = init.body ? JSON.parse(init.body) : null, res = (s, b) => new Response(s === 204 ? null : JSON.stringify(b), { status: s });
+    assert.equal(u.origin, "https://discord.com"); d.calls.push({ method, body, path: u.pathname });
+    if (d.fail) return res(...d.fail);
+    if (!d.alive) return res(404, { code: 10015 });
+    const id = u.pathname.split("/messages/")[1];
+    if (method === "GET") return res(200, { name: "Schedule" });
+    if (method === "POST") { const m = String(++d.n); d.messages.set(m, body); return res(200, { id: m }); }
+    if (!d.messages.has(id)) return res(404, { code: 10008 });
+    if (method === "DELETE") { d.messages.delete(id); return res(204); }
+    d.messages.set(id, body); return res(200, { id });
+  };
+  d.count = (m) => d.calls.filter((c) => c.method === m).length;
+  return d;
+}
+
+test("only real Discord webhook addresses are accepted", async () => {
+  const { api, pg } = await setup();
+  assert.equal(api.parseWebhookUrl(URL_).id, ID);
+  assert.equal(api.parseWebhookUrl(URL_.replace("discord.com", "canary.discord.com") + "?thread_id=" + ID).threadId, ID);
+  for (const bad of ["", "nope", URL_.replace("https", "http"), URL_.replace("discord.com", "discord.com.evil.example"), URL_.replace("discord.com", "evil.example"), URL_.replace("https://", "https://a@"), "https://discord.com/api/users/@me", `https://127.0.0.1/api/webhooks/${ID}/${TOKEN}`]) assert.equal(api.parseWebhookUrl(bad), null, bad);
+  await pg.close();
+});
+
+test("one message is posted once, then edited only when the schedule changes", async () => {
+  const { pg, query, api } = await setup(), d = discord();
+  let officer = false, uid = "ally", tags = ["FAT"], allied = ["FAT", "DED"];
+  const app = Fastify();
+  const engine = api.registerAllianceWebhooks(app, { guildId: "g", requireMember: async () => ({ member: true }), userId: () => uid, isOfficer: async () => officer, allyTags: async () => tags, alliedTags: async () => allied, fetcher: d.fetch });
+  const call = (method, url = "", payload) => app.inject({ method, url: "/v1/wosb/alliance-webhooks" + url, ...(payload ? { payload } : {}) });
+  try {
+    assert.equal((await call("POST", "", { tag: "DED", url: URL_ })).statusCode, 400, "only for their own guild");
+    const made = await call("POST", "", { tag: "FAT", url: URL_ });
+    assert.equal(made.statusCode, 200, made.body);
+    assert.equal(made.json().status, "OK");
+    assert.equal((await call("POST", "", { tag: "FAT", url: URL_ })).statusCode, 409);
+    const stored = (await query("SELECT * FROM pb_alliance_webhooks")).rows[0];
+    assert.ok(!JSON.stringify(stored).includes(TOKEN)); assert.ok(!(await call("GET")).body.includes(TOKEN));
+    assert.equal(d.calls.find((c) => c.method === "POST").body.flags, 4096, "posted without a notification");
+    assert.match(d.messages.get("1").embeds[0].description, /No port battles/);
+
+    for (let i = 0; i < 5; i++) await engine.sync();
+    assert.equal(d.count("PATCH"), 0, "nothing changed, nothing sent");
+    const b = "11111111-1111-4111-8111-111111111111";
+    await query(`INSERT INTO pb_battles(id,guild_id,port_name,attacker,defender,starts_at,rate,team_size,signup_guild,status) VALUES($1,'g','Aruba','@everyone','DED',now()+interval '1 day',3,10,'BOM','OPEN')`, [b]);
+    await Promise.all([engine.sync(), engine.sync()]);
+    assert.equal(d.count("POST"), 1); assert.equal(d.count("PATCH"), 1); assert.equal(d.messages.size, 1);
+    const embed = d.messages.get("1").embeds[0];
+    assert.match(embed.fields[0].name, /^Aruba: everyone vs DED$/); assert.match(embed.fields[0].value, /<t:\d+:F>/); assert.deepEqual(d.messages.get("1").allowed_mentions, { parse: [] });
+
+    // Someone deletes the message: exactly one replacement.
+    d.messages.clear(); await query("INSERT INTO pb_signups VALUES(gen_random_uuid(),$1,'Anson')", [b]);
+    await engine.sync(); await engine.sync();
+    assert.equal(d.count("POST"), 2); assert.equal(d.messages.size, 1);
+
+    // Outages and rate limits keep the message and wait instead of reposting.
+    for (const fail of [[500, {}], [429, { retry_after: 60 }]]) {
+      await query("UPDATE pb_alliance_webhooks SET retry_at=NULL"); await query("INSERT INTO pb_signups VALUES(gen_random_uuid(),$1,NULL)", [b]);
+      d.fail = fail; const before = d.calls.length; await engine.sync(); await engine.sync(); assert.equal(d.calls.length, before + 1, "backs off after " + fail[0]);
+    }
+    d.fail = null; await query("UPDATE pb_alliance_webhooks SET retry_at=NULL"); await engine.sync();
+    assert.equal(d.count("POST"), 2); assert.equal((await call("GET")).json().connections[0].status, "OK");
+
+    // Leaving the alliance removes it; returning brings it back.
+    allied = ["DED"]; await engine.sync(); assert.equal(d.messages.size, 0);
+    allied = ["FAT", "DED"]; await engine.sync(); assert.equal(d.messages.size, 1);
+
+    const id = made.json().id;
+    uid = "someone-else"; assert.equal((await call("DELETE", "/" + id)).statusCode, 404); assert.deepEqual((await call("GET")).json().connections, []);
+    officer = true; assert.equal((await call("GET")).json().connections.length, 1);
+    d.alive = false; await query("INSERT INTO pb_signups VALUES(gen_random_uuid(),$1,NULL)", [b]); await engine.sync(); const n = d.calls.length; await engine.sync();
+    assert.equal(d.calls.length, n, "a deleted webhook is left alone"); assert.equal((await call("GET")).json().connections[0].status, "DISCONNECTED");
+    d.alive = true; assert.equal((await call("DELETE", "/" + id)).statusCode, 200); assert.equal((await query("SELECT * FROM pb_alliance_webhooks")).rows.length, 0);
+    officer = false; tags = []; assert.equal((await call("GET")).statusCode, 403);
+  } finally { await app.close(); await pg.close(); }
+});

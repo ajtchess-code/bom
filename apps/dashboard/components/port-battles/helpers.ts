@@ -40,11 +40,12 @@ export function localDateKey(d = new Date()) {
     day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
-export function shiftedLocalDate(offsetDays = 0) {
-  const d = new Date();
-  d.setHours(12, 0, 0, 0);
-  d.setDate(d.getDate() + offsetDays);
-  return localDateKey(d);
+/** The battle calendar day. Battle hours are picked on the game's server clock (US Central), so "today" must be that day too, wherever the officer is. */
+export function shiftedLocalDate(offsetDays = 0, timeZone = "America/Chicago") {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const d = new Date(`${today}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + offsetDays);
+  return d.toISOString().slice(0, 10);
 }
 export function gameSelectionToIso(date:string,hour:number,offsetMinutes:number,timeZone='America/Chicago'){
  const [year,month,day]=date.split('-').map(Number),target=Date.UTC(year,month-1,day,Number(hour)||0,Number(offsetMinutes)||0);let value=target;

@@ -67,28 +67,24 @@ function ThemeToggle() {
 }
 
 export default function PublicShell({ settings, children }: { settings: Settings; children: ReactNode }) {
-  const [home, setHome] = useState("/wiki");
   const [prep, setPrep] = useState("/wiki/prep");
   useEffect(() => {
     const h = window.location.hostname.toLowerCase();
-    if (h.startsWith("wiki.") || h === "bandofmisfits.org" || h === "www.bandofmisfits.org") {
-      setHome("/");
-      setPrep("/prep");
-    }
+    if (h.startsWith("wiki.") || h === "bandofmisfits.org" || h === "www.bandofmisfits.org") setPrep("/prep");
   }, []);
   return (
     <div className="pwShell">
       <header className="pwBar">
-        <a className="pwBrand" href={home}>
-          <img src="/branding/christmas/bom-logo-christmas.png" alt="" width={34} height={34} />
+        <a className="pwBrand" href="/wiki">
+          <img src="/branding/defaults/crest-small.webp" alt="" width={34} height={34} />
           <span>
-            <b>BOM Wiki</b>
-            <small>World of Sea Battle</small>
+            <b>WoSB Wiki</b>
+            <small>by Band of Misfits</small>
           </span>
         </a>
         <nav aria-label="Site">
-          <a href={home}>Wiki</a>
-          <a href={`${home}?tool=guides&guide=new-player-welcome`}>New Player Guide</a>
+          <a href="/wiki">Wiki</a>
+          <a href="/compendium/wiki/ships-guns-and-consumables.html">New Player Guide</a>
           <a href={prep}>Battle Prep</a>
           {settings.discordUrl && (
             <a href={settings.discordUrl} target="_blank" rel="noreferrer">
