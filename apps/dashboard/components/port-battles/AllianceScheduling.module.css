@@ -21,6 +21,7 @@
 .battle small { color: var(--cc-muted); }
 .battle .tag { flex: none; min-width: 52px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--cc-border-strong); text-align: center; font-weight: 700; color: var(--cc-text); }
 .rowActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.roleGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
 .roleRow { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .roleRow label { flex: 1 1 280px; max-width: 460px; }
 @media (max-width: 980px) { .columns { grid-template-columns: minmax(0, 1fr); } }

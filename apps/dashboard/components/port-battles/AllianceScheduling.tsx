@@ -115,9 +115,9 @@ export default function AllianceScheduling({ initialBattles, config, admin, offi
         </section>
       </div>
 
-      {tags.length > 0 && <AllianceWebhooks tags={tags} />}
+      {(tags.length > 0 || officer) && <AllianceWebhooks tags={tags} />}
 
-      {admin && <SchedulerRole />}
+      {admin && <SchedulingRoles />}
 
       {editing && (
         <ManageBattleModal
@@ -277,9 +277,10 @@ function ScheduleForm({
   );
 }
 
-function SchedulerRole() {
+/** Who can schedule Port Battles: BOM's officers and allied leaders, each by one Discord role. Admins only. */
+export function SchedulingRoles() {
   const [data, setData] = useState<any>(null),
-    [roleId, setRoleId] = useState(""),
+    [picked, setPicked] = useState<{ managerRoleId: string; roleId: string }>({ managerRoleId: "", roleId: "" }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const load = async (refresh = false) => {
@@ -288,7 +289,7 @@ function SchedulerRole() {
     try {
       const d = await api(`/alliance-scheduler${refresh ? "?refresh=1" : ""}`);
       setData(d);
-      setRoleId((old) => (refresh ? old : (d.roleId ?? "")));
+      if (!refresh) setPicked({ managerRoleId: d.managerRoleId ?? "", roleId: d.roleId ?? "" });
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -298,54 +299,39 @@ function SchedulerRole() {
   useEffect(() => {
     void load();
   }, []);
-  const missing = Boolean(data?.roleId && data.rolesAvailable && !data.roles.some((r: any) => r.id === data.roleId));
+  const changed = data && (picked.managerRoleId !== (data.managerRoleId ?? "") || picked.roleId !== (data.roleId ?? ""));
+  const picker = (key: "managerRoleId" | "roleId", label: string, none: string, help: string) => (
+    <label>
+      {label}
+      <DiscordOptionsSelect value={picked[key]} onChange={(e) => setPicked((p) => ({ ...p, [key]: e.target.value }))} onRefresh={() => void load(true)} refreshing={busy}>
+        <option value="">{none}</option>
+        {data[key] && data.rolesAvailable && !data.roles.some((r: any) => r.id === data[key]) && <option value={data[key]}>Deleted role ({data[key]})</option>}
+        {data.roles.map((r: any) => (
+          <option key={r.id} value={r.id}>
+            {r.name}
+          </option>
+        ))}
+      </DiscordOptionsSelect>
+      <small>{help}</small>
+    </label>
+  );
   return (
-    <section className={styles.card}>
-      <h2>Who can schedule</h2>
-      <p className={styles.muted}>
-        Give this Discord role to leaders and officers of allied guilds. They can schedule for any allied guild, and edit or
-        cancel only the battles they created. They can't change BOM battles or see attendance records.
-      </p>
+    <section className={styles.card} id="scheduling-roles">
+      <h2>Who can schedule port battles</h2>
       {data && (
-        <div className={styles.roleRow}>
-          <label>
-            Alliance scheduler role
-            <DiscordOptionsSelect value={roleId} onChange={(e) => setRoleId(e.target.value)} onRefresh={() => void load(true)} refreshing={busy}>
-              <option value="">Nobody (scheduling stays with BOM officers)</option>
-              {missing && <option value={data.roleId}>Deleted role ({data.roleId})</option>}
-              {data.roles.map((r: any) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </DiscordOptionsSelect>
-          </label>
-          <button
-            type="button"
-            className="goldButton"
-            disabled={busy || roleId === (data.roleId ?? "")}
-            onClick={async () => {
-              setBusy(true);
-              setError("");
-              try {
-                await api("/alliance-scheduler", { method: "PUT", body: JSON.stringify({ roleId: roleId || null }) });
-                setData((d: any) => ({ ...d, roleId: roleId || null }));
-                emitToast(roleId ? "Scheduler role saved." : "Allied scheduling turned off.", { tone: "success" });
-              } catch (e: any) {
-                setError(e.message);
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            Save role
-          </button>
+        <div className={styles.roleGrid}>
+          {picker("managerRoleId", "BOM Port Battle officers", "Admins only", "Can schedule, edit and run every battle.")}
+          {picker(
+            "roleId",
+            "Allied leaders and officers",
+            "Nobody",
+            "Can schedule for allied guilds and manage only the battles they created. They don't need the Alliance role as well.",
+          )}
         </div>
       )}
       {data && (
         <p className={styles.muted}>
-          Allied guilds: {data.alliedTags.join(", ") || "none yet"}.{" "}
-          <Link href="/dashboard/admin/port-battles">Change the guild list</Link>
+          Allied guilds: {data.alliedTags.join(", ") || "none yet. Tick Ally on a guild in the Guild Catalogue on Admin → Port Battles"}.
         </p>
       )}
       {error && (
@@ -353,6 +339,26 @@ function SchedulerRole() {
           {error}
         </p>
       )}
+      <button
+        type="button"
+        className="goldButton"
+        disabled={busy || !changed}
+        onClick={async () => {
+          setBusy(true);
+          setError("");
+          try {
+            await api("/alliance-scheduler", { method: "PUT", body: JSON.stringify({ managerRoleId: picked.managerRoleId || null, roleId: picked.roleId || null }) });
+            setData((d: any) => ({ ...d, managerRoleId: picked.managerRoleId || null, roleId: picked.roleId || null }));
+            emitToast("Scheduling roles saved. They apply within two minutes.", { tone: "success" });
+          } catch (e: any) {
+            setError(e.message);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Save roles
+      </button>
     </section>
   );
 }

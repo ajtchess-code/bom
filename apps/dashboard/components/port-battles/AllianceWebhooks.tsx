@@ -39,8 +39,17 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
       setBusy("");
     }
   }
+  if (!tags.length)
+    return (
+      <section className={styles.card} id="allied-webhooks">
+        <h2>Show the schedule in allied Discords</h2>
+        <p className={styles.muted}>
+          Tick <b>Ally</b> on a guild in the Guild Catalogue on Admin → Port Battles and save. Then you can paste that guild's channel webhook here.
+        </p>
+      </section>
+    );
   return (
-    <section className={styles.card}>
+    <section className={styles.card} id="allied-webhooks">
       <h2>Show the schedule in your Discord</h2>
       <p className={styles.muted}>
         We post one message in the channel you choose and keep editing it as battles and signups change. It never pings anyone or posts again, unless someone

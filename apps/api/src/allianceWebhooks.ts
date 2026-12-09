@@ -38,11 +38,11 @@ export function makeWebhookSync({guildId,alliedTags,dashboard=process.env.PUBLIC
  const call=(row:any,method:string,path:string,body?:any)=>{const q=new URLSearchParams({...(method==='POST'?{wait:'true'}:{}),...(row.thread_id?{thread_id:row.thread_id}:{})}).toString();return fetcher(`${API}/${row.webhook_id}/${decryptCredential(row.token_ciphertext)}${path}${q?'?'+q:''}`,{method,headers:{'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15_000)});};
  const save=(id:string,v:any)=>db.query('UPDATE pb_alliance_webhooks SET message_id=$2,content_hash=$3,status=$4,last_error=$5,retry_at=$6,last_synced_at=CASE WHEN $4=\'OK\' THEN now() ELSE last_synced_at END WHERE id=$1',[id,v.message_id??null,v.content_hash??null,v.status,v.error??null,v.retry_at??null]);
  async function removeMessage(row:any){if(row.message_id)await call(row,'DELETE',`/messages/${row.message_id}`).catch(()=>null);}
- async function one(id:string,message:any,allied:Set<string>,force:boolean){
+ async function one(id:string,message:any,allied:Set<string>,force:boolean|'refresh'){
   const row=await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1 AND guild_id=$2',[id,guildId]);if(!row)return null;
   // A guild that leaves the alliance stops seeing the schedule. It resumes by itself if they return.
   if(!allied.has(key(row.ally_tag))){if(row.status!=='PAUSED'){await removeMessage(row);await save(id,{status:'PAUSED',error:`${row.ally_tag} is not marked as an ally.`});}return 'PAUSED';}
-  if(!force&&(row.status==='DISCONNECTED'||(row.retry_at&&+new Date(row.retry_at)>Date.now())))return row.status;
+  if(force!==true&&(row.status==='DISCONNECTED'||(row.retry_at&&+new Date(row.retry_at)>Date.now())))return row.status;
   const hash=messageHash(message);if(!force&&row.status==='OK'&&row.message_id&&row.content_hash===hash)return 'OK';
   const keep={message_id:row.message_id,content_hash:row.content_hash},later=(ms:number)=>new Date(Date.now()+ms);
   try{
@@ -58,7 +58,8 @@ export function makeWebhookSync({guildId,alliedTags,dashboard=process.env.PUBLIC
    await save(id,{...keep,status:'ERROR',error:r.status>=500?'Discord is having problems. Retrying.':`Discord refused the update (${r.status}).`,retry_at:later(r.status>=500?60_000:900_000)});return 'ERROR';
   }catch{await save(id,{...keep,status:'ERROR',error:'Discord could not be reached. Retrying.',retry_at:later(60_000)});return 'ERROR';}
  }
- async function sync(ids?:string[],force=false){
+ /** force=true: a person pressed Sync now. force='refresh': the 10-minute check, which re-edits even unchanged messages but still respects backoff. */
+ async function sync(ids?:string[],force:boolean|'refresh'=false){
   const rows=ids?ids.map(id=>({id})):await many<any>('SELECT id FROM pb_alliance_webhooks WHERE guild_id=$1 ORDER BY created_at',[guildId]);if(!rows.length)return;
   const [battles,tags]=await Promise.all([activeBattles(guildId),alliedTags()]),message=scheduleMessage(battles,dashboard),allied=new Set(tags.map(key));
   for(const {id} of rows)await exclusive(id,()=>one(id,message,allied,force));

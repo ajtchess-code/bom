@@ -1,4 +1,7 @@
 "use client";
+import { portBattleSignupGuildTags } from "@bom/shared";
+import AllianceWebhooks from "./port-battles/AllianceWebhooks";
+import { SchedulingRoles } from "./port-battles/AllianceScheduling";
 import PBExperienceSettings from "./PBExperienceSettings";
 import {api} from "./port-battles/helpers";
 import { useMemo, useState } from "react";
@@ -23,7 +26,7 @@ async function saveApi(body: any) {
 function rateLabel(n: number) {
   return `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"} Rate`;
 }
-export default function PortBattleAdmin({ initial, catalogue }: Props) {
+export default function PortBattleAdmin({ initial, catalogue, admin = false }: Props & { admin?: boolean }) {
   const [dutyEmojis, setDutyEmojis] = useState<any>(initial.dutyEmojis ?? {});
   const [catalog, setCatalog] = useState<any>(() => structuredClone(initial.preferredShipCatalog ?? {})),
     [defaults, setDefaults] = useState<any>(() => structuredClone(initial.defaultShipTargets ?? {})),
@@ -103,6 +106,14 @@ export default function PortBattleAdmin({ initial, catalogue }: Props) {
           {saving ? "Saving…" : "Save Configuration"}
         </button>
       </header>
+      <section className="panel pbAccessPanel">
+        <h3>Scheduling access</h3>
+        <p>Choose who can schedule port battles, and post the schedule in allied guilds' Discord servers.</p>
+        <div className="pbAccessGrid">
+          {admin ? <SchedulingRoles /> : <p>Only dashboard admins can change the scheduling roles.</p>}
+          <AllianceWebhooks tags={portBattleSignupGuildTags(initial.guilds ?? []).filter((t: string) => t.toUpperCase() !== "BOM")} />
+        </div>
+      </section>
       <PBExperienceSettings/>
       <section className="panel">
         <div className="panelHead">

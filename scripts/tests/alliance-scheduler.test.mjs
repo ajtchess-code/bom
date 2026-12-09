@@ -64,6 +64,12 @@ test("schedulers create for allied guilds and manage only their own battles", as
     assert.equal((await call("PUT", "/alliance-scheduler", { roleId: "999999999999999999" })).statusCode, 400);
     assert.equal((await call("PUT", "/alliance-scheduler", { roleId: ROLE })).statusCode, 200);
     assert.equal((await call("GET", "/alliance-scheduler")).json().roleId, ROLE);
+    // The BOM officer role is set here too, without disturbing the allied one.
+    assert.equal((await call("PUT", "/alliance-scheduler", { managerRoleId: ROLE })).statusCode, 200);
+    assert.deepEqual(((r) => [r.roleId, r.managerRoleId])((await call("GET", "/alliance-scheduler")).json()), [ROLE, ROLE]);
+    assert.equal((await call("PUT", "/alliance-scheduler", { managerRoleId: null })).statusCode, 200);
+    assert.equal((await call("GET", "/alliance-scheduler")).json().roleId, ROLE);
+    assert.equal((await call("PUT", "/alliance-scheduler", {})).statusCode, 400);
     admin = false;
     await query(`UPDATE pb_discord_settings SET guild_catalog=$1::jsonb WHERE guild_id='guild'`, [JSON.stringify([{ tag: "FAT", allied: true }, { tag: "DED", allied: false }])]);
 
