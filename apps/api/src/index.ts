@@ -491,6 +491,9 @@ app.get("/v1/music/events",async(req:any,reply)=>{
 await app.listen({port,host:process.env.API_HOST??"127.0.0.1"});
 startSocialEngine(guildId);
 startPlatformJobRunner(guildId);
-// Allied servers' schedule messages: checked twice a minute, edited only when something changed.
-let alliedSyncing=false;setInterval(()=>{if(alliedSyncing)return;alliedSyncing=true;void wosbWorkspace.syncAllianceWebhooks().catch(err=>app.log.warn({err},"allied schedule sync failed")).finally(()=>{alliedSyncing=false;});},30_000).unref();
+// Allied servers' schedule messages. Each message is edited in place, never reposted unless someone deleted it.
+// Every 15 seconds: rebuild the schedule from the database and edit only if it changed (catches Discord-button signups).
+// Every 10 minutes: edit even if nothing changed, to repair a message that was deleted or edited by hand.
+let alliedSyncing=false,lastForced=Date.now();
+setInterval(()=>{if(alliedSyncing)return;alliedSyncing=true;const force=Date.now()-lastForced>=600_000;if(force)lastForced=Date.now();void wosbWorkspace.syncAllianceWebhooks(force?'refresh':false).catch(err=>app.log.warn({err},"allied schedule sync failed")).finally(()=>{alliedSyncing=false;});},15_000).unref();
 void bootstrapBrandingDefaults(guildId).catch(err=>app.log.warn({err},"music worker branding bootstrap failed"));

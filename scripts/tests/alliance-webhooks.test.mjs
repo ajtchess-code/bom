@@ -91,6 +91,10 @@ test("one message is posted once, then edited only when the schedule changes", a
     d.fail = null; await query("UPDATE pb_alliance_webhooks SET retry_at=NULL"); await engine.sync();
     assert.equal(d.count("POST"), 2); assert.equal((await call("GET")).json().connections[0].status, "OK");
 
+    // The 10-minute check re-edits the same message even when nothing changed, and never posts a new one.
+    const patches = d.count("PATCH"); await engine.sync(undefined, "refresh"); await engine.sync(undefined, "refresh");
+    assert.equal(d.count("PATCH"), patches + 2); assert.equal(d.count("POST"), 2); assert.equal(d.messages.size, 1);
+
     // Leaving the alliance removes it; returning brings it back.
     allied = ["DED"]; await engine.sync(); assert.equal(d.messages.size, 0);
     allied = ["FAT", "DED"]; await engine.sync(); assert.equal(d.messages.size, 1);
@@ -99,6 +103,7 @@ test("one message is posted once, then edited only when the schedule changes", a
     uid = "someone-else"; assert.equal((await call("DELETE", "/" + id)).statusCode, 404); assert.deepEqual((await call("GET")).json().connections, []);
     officer = true; assert.equal((await call("GET")).json().connections.length, 1);
     d.alive = false; await query("INSERT INTO pb_signups VALUES(gen_random_uuid(),$1,NULL)", [b]); await engine.sync(); const n = d.calls.length; await engine.sync();
+    await engine.sync(undefined, "refresh");
     assert.equal(d.calls.length, n, "a deleted webhook is left alone"); assert.equal((await call("GET")).json().connections[0].status, "DISCONNECTED");
     d.alive = true; assert.equal((await call("DELETE", "/" + id)).statusCode, 200); assert.equal((await query("SELECT * FROM pb_alliance_webhooks")).rows.length, 0);
     officer = false; tags = []; assert.equal((await call("GET")).statusCode, 403);

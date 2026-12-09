@@ -1311,3 +1311,8 @@ html[data-theme="light"] .xmasSnow { display: none; }
 .wmManage .scTabs button.active { background: var(--cc-accent-soft); color: var(--cc-accent); }
 .wmManage > section, .wmManage > form { display: grid; gap: 10px; justify-items: start; max-width: 860px; }
 .wmManage a { text-decoration: underline; }
+
+/* Admin → Port Battles: scheduling access */
+.pbAccessPanel { display: grid; gap: 12px; }
+.pbAccessPanel > p { margin: 0; color: var(--cc-muted); }
+.pbAccessGrid { display: grid; gap: 16px; }
