@@ -74,7 +74,7 @@ export default function ClashDivision({ data, art }: { data: ClashData | null; a
         {art.banner ? (
           <picture>
             {art.bannerTall && <source media="(max-width: 700px)" srcSet={art.bannerTall} />}
-            <img src={art.banner} alt="The Misfits' pirate crew at sea in Clash of Clans style, firing on a rival ship" />
+            <img src={art.banner} alt="The Barbarian King and Archer Queen overlooking a cannon-firing ship" />
           </picture>
         ) : (
           <ArtPlaceholder piece="clashBanner" also={[...(art.bannerTall ? [] : ["clashBannerTall" as const]), ...(art.backdrop ? [] : ["clashBackdrop" as const])]} className={styles.placeholder} />
