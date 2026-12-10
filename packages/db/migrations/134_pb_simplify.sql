@@ -11,12 +11,12 @@ SET flare_capabilities = COALESCE(
   '[]'::jsonb)
 WHERE flare_capabilities @> '["Red Flare"]'::jsonb;
 
--- Officers' private grade for each player (S+ down to F-), shown only to dashboard officers on the signup board.
+-- Officers' private Rating for each player (S+ down to F-), shown only to dashboard officers on the signup board.
 -- Keyed by Discord user ID, or "guest:<name>" for name-only guests.
-CREATE TABLE IF NOT EXISTS pb_player_grades (
+CREATE TABLE IF NOT EXISTS pb_player_ratings (
   guild_id text NOT NULL,
   player_key text NOT NULL,
-  grade text NOT NULL CHECK (grade IN ('S+','S','A','B','C','D','F','F-')),
+  rating text NOT NULL CHECK (rating IN ('S+','S','A','B','C','D','F','F-')),
   updated_by text,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (guild_id, player_key)

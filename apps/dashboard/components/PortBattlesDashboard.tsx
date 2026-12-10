@@ -2,7 +2,7 @@
 // Port Battles: pick a battle, sign up, and (for officers) build the confirmed fleet.
 // The board is deliberately simple: everyone who signed up on the left (names only), and the confirmed fleet as one
 // vertical list grouped by ship. Officers drag a name across (or press +), change ships in place, and click the
-// gold flare and horn icons to hand out those duties.
+// Flare and Horn chips to hand out those duties.
 import {useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import Link from 'next/link';
@@ -25,8 +25,8 @@ const byName=(a:any,b:any)=>String(a.display_name).localeCompare(String(b.displa
 const guildOf=(s:any)=>s.guild_tag?tagKey(s.guild_tag):s.user_id?'BOM':'GUEST';
 const guildLabel=(tag:string)=>tag==='GUEST'?'Guests':tag==='ALLY'?'Allies':tag;
 const AWAITING='Awaiting ship';
-const GRADES=['S+','S','A','B','C','D','F','F-'];
-/** Grades are stored per player: Discord members by user ID, name-only guests by name. */
+const RATINGS=['S+','S','A','B','C','D','F','F-'];
+/** Ratings are stored per player: Discord members by user ID, name-only guests by name. */
 const playerKey=(s:any)=>s.user_id?String(s.user_id):`guest:${String(s.guest_name??s.display_name).trim().toLowerCase()}`;
 
 export default function PortBattlesDashboard(p:Props){
@@ -34,7 +34,7 @@ export default function PortBattlesDashboard(p:Props){
  const [battles,setBattles]=useState(p.initialBattles),[selected,setSelected]=useState(params.get('battle')??p.initialBattles[0]?.id??''),[detail,setDetail]=useState<any>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
  const [create,setCreate]=useState(params.get('schedule')==='1'||params.get('new')==='1'),[signup,setSignup]=useState(false),[manage,setManage]=useState(false),[editSchedule,setEditSchedule]=useState(false),[guest,setGuest]=useState(false);
- const [drag,setDrag]=useState<{id:string,from:'list'|'fleet'}|null>(null),[grades,setGrades]=useState<Record<string,string>>({});
+ const [drag,setDrag]=useState<{id:string,from:'list'|'fleet'}|null>(null),[ratings,setRatings]=useState<Record<string,string>>({});
  const selectedRef=useRef(selected),locked=useRef(false);selectedRef.current=selected;
 
  const b=detail?.battle?.id===selected?detail.battle:battles.find(x=>x.id===selected);
@@ -48,10 +48,10 @@ export default function PortBattlesDashboard(p:Props){
  async function perform(fn:()=>Promise<void>){if(locked.current)return;locked.current=true;setBusy(true);setError('');try{await fn();}catch(e:any){setError(e.message);if(e.status===409)await load().catch(()=>{});}finally{locked.current=false;setBusy(false);}}
  useEffect(()=>{setDetail(null);void load(selected).catch(e=>setError(e.message));const timer=setInterval(()=>{if(!locked.current)void load(selected).catch(()=>{});},20000);return()=>clearInterval(timer);},[selected]);
  useEffect(()=>{if(params.get('battle'))setSelected(params.get('battle')!);},[params]);
- // Officers only: their private S+ … F- grade for each player.
- useEffect(()=>{if(officer)void api('/player-grades').then(setGrades).catch(()=>{});},[officer]);
- async function setGrade(s:any,grade:string){const key=playerKey(s),old=grades[key];setGrades(g=>{const n={...g};if(grade)n[key]=grade;else delete n[key];return n;});try{await api('/player-grades',{method:'PUT',body:JSON.stringify({playerKey:key,grade:grade||null})});}catch(e:any){setGrades(g=>({...g,...(old?{[key]:old}:{})}));setError(e.message);}}
- const gradeBadge=(s:any)=>officer?<select className={styles.grade} data-grade={grades[playerKey(s)]??''} aria-label={`Grade for ${s.display_name}`} title="Your grade for this player (officers only)" value={grades[playerKey(s)]??''} onClick={e=>e.stopPropagation()} onChange={e=>void setGrade(s,e.target.value)}><option value="">–</option>{GRADES.map(g=><option key={g}>{g}</option>)}</select>:null;
+ // Officers only: their private S+ … F- Rating for each player.
+ useEffect(()=>{if(officer)void api('/player-ratings').then(setRatings).catch(()=>{});},[officer]);
+ async function setRating(s:any,rating:string){const key=playerKey(s),old=ratings[key];setRatings(g=>{const n={...g};if(rating)n[key]=rating;else delete n[key];return n;});try{await api('/player-ratings',{method:'PUT',body:JSON.stringify({playerKey:key,rating:rating||null})});}catch(e:any){setRatings(g=>({...g,...(old?{[key]:old}:{})}));setError(e.message);}}
+ const ratingBadge=(s:any)=>officer?<select className={styles.rating} data-rating={ratings[playerKey(s)]??''} aria-label={`Rating for ${s.display_name}`} title="Your Rating for this player (officers only)" value={ratings[playerKey(s)]??''} onClick={e=>e.stopPropagation()} onChange={e=>void setRating(s,e.target.value)}><option value="">–</option>{RATINGS.map(r=><option key={r}>{r}</option>)}</select>:null;
 
  async function assign(s:any,body:any){await api(`/port-battles/${b.id}/assignments/${s.id}`,{method:'PUT',body:JSON.stringify({assignmentVersion:s.assignment_version,...body})});await load();}
  /** Into the fleet on the captain's first preferred ship (or their first ship); officers can change it after. */
@@ -81,7 +81,7 @@ export default function PortBattlesDashboard(p:Props){
  const reserved=Number(b?.team_size)===20&&tagKey(b?.defender)==='BOM'?10:0,bomInFleet=fleet.filter(isBom).length;
 
  const nameItem=(s:any)=>{const confirmed=inFleet(s);return <li key={s.id} className={confirmed?styles.nameConfirmed:undefined} draggable={!!editable&&!busy&&!confirmed} onDragStart={e=>{setDrag({id:s.id,from:'list'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
-  {gradeBadge(s)}<span className={styles.nameText}>{s.display_name}</span>
+  {ratingBadge(s)}<span className={styles.nameText}>{s.display_name}</span>
   {confirmed?<span className={styles.nameMark} aria-label="In the confirmed fleet">✓</span>:editable&&!['WAITLIST','TENSIONING'].includes(s.signup_status)&&<button className={styles.nameAdd} disabled={busy} aria-label={`Add ${s.display_name} to the confirmed fleet`} title="Add to the confirmed fleet" onClick={()=>void addToFleet(s)}>+</button>}
  </li>;};
 
@@ -89,14 +89,14 @@ export default function PortBattlesDashboard(p:Props){
   const ship=s.confirmed_ship||'',newGroup=i===0||(lineup[i-1].confirmed_ship||'')!==ship,hornLabel=s.horn_duty?`${s.horn_duty} (click to remove)`:'Give the horn';
   return <li key={s.id} className={`${styles.slot} ${newGroup&&i>0?styles.slotBreak:''}`} draggable={!!editable&&!busy} onDragStart={e=>{setDrag({id:s.id,from:'fleet'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
    {editable?<select className={styles.slotShip} aria-label={`Ship for ${s.display_name}`} disabled={busy} value={ship} onChange={e=>void setShip(s,e.target.value)}><option value="">{AWAITING}…</option>{ships.map(v=><option key={v}>{v}</option>)}</select>:<span className={styles.slotShip}>{ship||AWAITING}</span>}
-   <span className={styles.slotName}>{gradeBadge(s)}<span>{s.display_name}</span>{s.late_minutes?<small> +{s.late_minutes}m</small>:null}</span>
+   <span className={styles.slotName}>{ratingBadge(s)}<span>{s.display_name}</span>{s.late_minutes?<small> +{s.late_minutes}m</small>:null}</span>
    <span className={styles.slotDuties}>
     {editable?<>
-     <button className={styles.duty} aria-pressed={Boolean(s.flare_duty)} disabled={busy||!ship} title={s.flare_duty?'Gold flare (click to remove)':ship?'Give the gold flare':'Choose a ship first'} aria-label={`Gold flare for ${s.display_name}`} onClick={()=>void toggleFlare(s)}><img src="/wosb/pb/duties/gold-flare.png" alt=""/></button>
-     <button className={styles.duty} aria-pressed={Boolean(s.horn_duty)} disabled={busy||!ship} title={ship?hornLabel:'Choose a ship first'} aria-label={`Horn for ${s.display_name}`} onClick={()=>void toggleHorn(s)}><img src="/wosb/pb/duties/horn.png" alt=""/></button>
+     <button className={styles.duty} aria-pressed={Boolean(s.flare_duty)} disabled={busy||!ship} title={s.flare_duty?'Gold flare (click to remove)':ship?'Give the gold flare':'Choose a ship first'} aria-label={`Gold flare for ${s.display_name}`} onClick={()=>void toggleFlare(s)}>Flare</button>
+     <button className={styles.duty} aria-pressed={Boolean(s.horn_duty)} disabled={busy||!ship} title={ship?hornLabel:'Choose a ship first'} aria-label={`Horn for ${s.display_name}`} onClick={()=>void toggleHorn(s)}>Horn</button>
     </>:<>
-     {s.flare_duty&&<span className={styles.duty} aria-pressed="true" title="Gold flare"><img src="/wosb/pb/duties/gold-flare.png" alt="Gold flare"/></span>}
-     {s.horn_duty&&<span className={styles.duty} aria-pressed="true" title={s.horn_duty}><img src="/wosb/pb/duties/horn.png" alt={s.horn_duty}/></span>}
+     {s.flare_duty&&<span className={styles.duty} aria-pressed="true" title="Gold flare">Flare</span>}
+     {s.horn_duty&&<span className={styles.duty} aria-pressed="true" title={s.horn_duty}>Horn</span>}
     </>}
    </span>
    {editable&&<button className={styles.slotRemove} disabled={busy} aria-label={`Take ${s.display_name} out of the fleet`} title="Back to the signup list" onClick={()=>void removeFromFleet(s)}>✕</button>}

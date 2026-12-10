@@ -29,50 +29,48 @@ span.slotShip{padding:0 6px;color:#9fc0ee}
 .slotDuties{display:flex;gap:6px}
 .slotRemove{padding:3px 8px !important;min-height:0 !important;opacity:.7}
 .slotRemove:hover{opacity:1}
-/* Gold flare and horn: small icons that light up when assigned. */
-.duty{display:inline-grid;place-items:center;width:32px;height:32px;padding:0 !important;min-height:0 !important;border-radius:9px;border:1px solid transparent;background:transparent;cursor:pointer}
-.duty img{width:22px;height:22px;object-fit:contain;filter:grayscale(1) brightness(.75);opacity:.35;transition:filter .15s ease,opacity .15s ease}
-.duty:hover:not(:disabled) img{opacity:.7}
-.duty[aria-pressed=true]{border-color:rgb(255 205 90 / .65);background:rgb(255 200 80 / .14);box-shadow:0 0 0 1px rgb(255 205 90 / .25),0 0 14px rgb(255 190 60 / .45)}
-.duty[aria-pressed=true] img{filter:drop-shadow(0 0 5px rgb(255 205 90 / .9));opacity:1}
-.duty:disabled{cursor:not-allowed}
+/* Flare and Horn: small word chips that light up when assigned. */
+.duty{display:inline-grid;place-items:center;min-width:54px;height:28px;padding:0 10px !important;min-height:0 !important;border-radius:999px;border:1px solid var(--cc-border);background:transparent;color:var(--cc-muted);font:700 .74rem/1 system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;opacity:.6;transition:color .15s ease,background .15s ease,box-shadow .15s ease,opacity .15s ease}
+.duty:hover:not(:disabled){opacity:.9}
+.duty[aria-pressed=true]{opacity:1;color:#2a1d00;background:#f5c542;border-color:#f5c542;box-shadow:0 0 12px rgb(245 197 66 / .55)}
+.duty:disabled{cursor:not-allowed;opacity:.35}
 span.duty{cursor:default}
 @media(max-width:740px){.slot{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"ship duties remove" "name name name";row-gap:4px}.slotShip{grid-area:ship}.slotName{grid-area:name;padding-left:4px}.slotDuties{grid-area:duties}.slotRemove{grid-area:remove}}
-@media(prefers-reduced-motion:reduce){.duty img{transition:none}}
+@media(prefers-reduced-motion:reduce){.duty{transition:none}}
 .guildGroup+.guildGroup{margin-top:4px}
 .guildGroup .namesHead{display:flex;align-items:center;gap:8px;margin-top:12px}
 .guildGroup:first-of-type .namesHead{margin-top:2px}
 .namesHead>span:last-child{margin-left:auto;font-weight:600}
 .hostTag{font-size:.65rem;padding:2px 6px;border-radius:999px;background:rgb(127 212 155 / .15);color:#7fd49b;border:1px solid rgb(127 212 155 / .35)}
-/* Officers' private player grade: a small coloured tile that is also its own picker. */
-.grade{appearance:none;-webkit-appearance:none;flex:none;width:30px;height:22px;padding:0 !important;min-height:0 !important;border-radius:6px;border:1px solid var(--cc-border);background:transparent;color:var(--cc-muted);font:800 .7rem/20px system-ui,sans-serif;text-align:center;text-align-last:center;cursor:pointer}
-.grade[data-grade="S+"]{background:#f5c542;color:#2a1d00;border-color:#f5c542;box-shadow:0 0 8px rgb(245 197 66 / .5)}
-.grade[data-grade="S"]{background:#f0a83a;color:#2a1600;border-color:#f0a83a}
-.grade[data-grade="A"]{background:#5cc47a;color:#08240f;border-color:#5cc47a}
-.grade[data-grade="B"]{background:#4aa8d8;color:#04202e;border-color:#4aa8d8}
-.grade[data-grade="C"]{background:#8a92a6;color:#11151d;border-color:#8a92a6}
-.grade[data-grade="D"]{background:#c98a4a;color:#241303;border-color:#c98a4a}
-.grade[data-grade="F"]{background:#d9534f;color:#fff;border-color:#d9534f}
-.grade[data-grade="F-"]{background:#8b1e1e;color:#fff;border-color:#8b1e1e}
-.grade option{color:#111;background:#fff}
+/* Officers' private player Rating: a small coloured tile that is also its own picker. */
+.rating{appearance:none;-webkit-appearance:none;flex:none;width:30px;height:22px;padding:0 !important;min-height:0 !important;border-radius:6px;border:1px solid var(--cc-border);background:transparent;color:var(--cc-muted);font:800 .7rem/20px system-ui,sans-serif;text-align:center;text-align-last:center;cursor:pointer}
+.rating[data-rating="S+"]{background:#f5c542;color:#2a1d00;border-color:#f5c542;box-shadow:0 0 8px rgb(245 197 66 / .5)}
+.rating[data-rating="S"]{background:#f0a83a;color:#2a1600;border-color:#f0a83a}
+.rating[data-rating="A"]{background:#5cc47a;color:#08240f;border-color:#5cc47a}
+.rating[data-rating="B"]{background:#4aa8d8;color:#04202e;border-color:#4aa8d8}
+.rating[data-rating="C"]{background:#8a92a6;color:#11151d;border-color:#8a92a6}
+.rating[data-rating="D"]{background:#c98a4a;color:#241303;border-color:#c98a4a}
+.rating[data-rating="F"]{background:#d9534f;color:#fff;border-color:#d9534f}
+.rating[data-rating="F-"]{background:#8b1e1e;color:#fff;border-color:#8b1e1e}
+.rating option{color:#111;background:#fff}
 .slotName{display:flex;align-items:center;gap:8px}
 .slotName>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.experience select.grade{width:30px;min-width:30px;max-width:30px;height:22px;padding:0;border-radius:6px;font:800 .7rem/20px system-ui,sans-serif}
-.experience select.grade:not([data-grade=""]){color:inherit}
-.experience select.grade.grade.grade[data-grade=""]{background:transparent;color:var(--cc-muted)}
-.experience select.grade.grade.grade[data-grade="S+"],.experience select.grade.grade.grade[data-grade="S"]{color:#2a1d00}
-.experience select.grade.grade.grade[data-grade="A"]{color:#08240f}.experience select.grade.grade.grade[data-grade="B"]{color:#04202e}.experience select.grade.grade.grade[data-grade="C"]{color:#11151d}.experience select.grade.grade.grade[data-grade="D"]{color:#241303}
-.experience select.grade.grade.grade[data-grade="F"],.experience select.grade.grade.grade[data-grade="F-"]{color:#fff}
-.experience select.grade.grade.grade[data-grade="S+"]{background:#f5c542}.experience select.grade.grade.grade[data-grade="S"]{background:#f0a83a}.experience select.grade.grade.grade[data-grade="A"]{background:#5cc47a}.experience select.grade.grade.grade[data-grade="B"]{background:#4aa8d8}.experience select.grade.grade.grade[data-grade="C"]{background:#8a92a6}.experience select.grade.grade.grade[data-grade="D"]{background:#c98a4a}.experience select.grade.grade.grade[data-grade="F"]{background:#d9534f}.experience select.grade.grade.grade[data-grade="F-"]{background:#8b1e1e}
+.experience select.rating{width:30px;min-width:30px;max-width:30px;height:22px;padding:0;border-radius:6px;font:800 .7rem/20px system-ui,sans-serif}
+.experience select.rating:not([data-rating=""]){color:inherit}
+.experience select.rating.rating.rating[data-rating=""]{background:transparent;color:var(--cc-muted)}
+.experience select.rating.rating.rating[data-rating="S+"],.experience select.rating.rating.rating[data-rating="S"]{color:#2a1d00}
+.experience select.rating.rating.rating[data-rating="A"]{color:#08240f}.experience select.rating.rating.rating[data-rating="B"]{color:#04202e}.experience select.rating.rating.rating[data-rating="C"]{color:#11151d}.experience select.rating.rating.rating[data-rating="D"]{color:#241303}
+.experience select.rating.rating.rating[data-rating="F"],.experience select.rating.rating.rating[data-rating="F-"]{color:#fff}
+.experience select.rating.rating.rating[data-rating="S+"]{background:#f5c542}.experience select.rating.rating.rating[data-rating="S"]{background:#f0a83a}.experience select.rating.rating.rating[data-rating="A"]{background:#5cc47a}.experience select.rating.rating.rating[data-rating="B"]{background:#4aa8d8}.experience select.rating.rating.rating[data-rating="C"]{background:#8a92a6}.experience select.rating.rating.rating[data-rating="D"]{background:#c98a4a}.experience select.rating.rating.rating[data-rating="F"]{background:#d9534f}.experience select.rating.rating.rating[data-rating="F-"]{background:#8b1e1e}
 
-/* The dashboard theme forces every field's colours with !important (and a long selector), so the grade tiles
+/* The dashboard theme forces every field's colours with !important (and a long selector), so the Rating tiles
    repeat their class to outrank it. */
-.experience select.grade.grade.grade[data-grade=""]{background:transparent!important;color:var(--cc-muted)!important}
-.experience select.grade.grade.grade[data-grade="S+"]{background:#f5c542!important;color:#2a1d00!important;border-color:#f5c542!important}
-.experience select.grade.grade.grade[data-grade="S"]{background:#f0a83a!important;color:#2a1600!important;border-color:#f0a83a!important}
-.experience select.grade.grade.grade[data-grade="A"]{background:#5cc47a!important;color:#08240f!important;border-color:#5cc47a!important}
-.experience select.grade.grade.grade[data-grade="B"]{background:#4aa8d8!important;color:#04202e!important;border-color:#4aa8d8!important}
-.experience select.grade.grade.grade[data-grade="C"]{background:#8a92a6!important;color:#11151d!important;border-color:#8a92a6!important}
-.experience select.grade.grade.grade[data-grade="D"]{background:#c98a4a!important;color:#241303!important;border-color:#c98a4a!important}
-.experience select.grade.grade.grade[data-grade="F"]{background:#d9534f!important;color:#fff!important;border-color:#d9534f!important}
-.experience select.grade.grade.grade[data-grade="F-"]{background:#8b1e1e!important;color:#fff!important;border-color:#8b1e1e!important}
+.experience select.rating.rating.rating[data-rating=""]{background:transparent!important;color:var(--cc-muted)!important}
+.experience select.rating.rating.rating[data-rating="S+"]{background:#f5c542!important;color:#2a1d00!important;border-color:#f5c542!important}
+.experience select.rating.rating.rating[data-rating="S"]{background:#f0a83a!important;color:#2a1600!important;border-color:#f0a83a!important}
+.experience select.rating.rating.rating[data-rating="A"]{background:#5cc47a!important;color:#08240f!important;border-color:#5cc47a!important}
+.experience select.rating.rating.rating[data-rating="B"]{background:#4aa8d8!important;color:#04202e!important;border-color:#4aa8d8!important}
+.experience select.rating.rating.rating[data-rating="C"]{background:#8a92a6!important;color:#11151d!important;border-color:#8a92a6!important}
+.experience select.rating.rating.rating[data-rating="D"]{background:#c98a4a!important;color:#241303!important;border-color:#c98a4a!important}
+.experience select.rating.rating.rating[data-rating="F"]{background:#d9534f!important;color:#fff!important;border-color:#d9534f!important}
+.experience select.rating.rating.rating[data-rating="F-"]{background:#8b1e1e!important;color:#fff!important;border-color:#8b1e1e!important}
