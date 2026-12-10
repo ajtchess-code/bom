@@ -94,7 +94,7 @@ export default function DiplomacyDashboard() {
           </p>
         </div>
         <div className="opsActions">
-          <button
+          <button className="outlineButton"
             disabled={busy}
             onClick={() => {
               if (!dirty || confirm("Discard unsaved changes?")) {
@@ -188,7 +188,7 @@ export default function DiplomacyDashboard() {
                     ))}
                 </select>
               </label>
-              <button
+              <button className="outlineButton"
                 disabled={!guild}
                 onClick={() => {
                   update({ ...data, trackedGuilds: [...data.trackedGuilds, guild] });
@@ -223,7 +223,7 @@ export default function DiplomacyDashboard() {
                         ))}
                       </select>
                     </label>
-                    <button
+                    <button className="dangerButton"
                       onClick={() => {
                         if (
                           confirm(
@@ -250,7 +250,7 @@ export default function DiplomacyDashboard() {
                 Alliance color
                 <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
               </label>
-              <button
+              <button className="goldButton"
                 disabled={!name.trim()}
                 onClick={() => {
                   update({
@@ -295,7 +295,7 @@ export default function DiplomacyDashboard() {
                         }
                       />
                     </label>
-                    <button
+                    <button className="dangerButton"
                       onClick={() => {
                         if (
                           confirm(
@@ -356,7 +356,7 @@ export default function DiplomacyDashboard() {
                 <input type="checkbox" checked={directed} onChange={(e) => setDirected(e.target.checked)} />
                 One-way
               </label>
-              <button
+              <button className="outlineButton"
                 disabled={
                   !options.some((o) => o.value === from) ||
                   !options.some((o) => o.value === to) ||
@@ -406,7 +406,7 @@ export default function DiplomacyDashboard() {
                   <td>{r.directed ? "One-way" : "Mutual"}</td>
                   {state?.canManage && (
                     <td>
-                      <button
+                      <button className="outlineButton"
                         disabled={busy}
                         onClick={() =>
                           update({ ...data, relations: data.relations.filter((_, n) => n !== i) })

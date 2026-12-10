@@ -392,10 +392,10 @@ export default function PlatformAdmin() {
             </span>
           </div>
           <div className="jobActions">
-            <button onClick={() => void queue("HEALTH_SNAPSHOT")}>Run health snapshot</button>
-            <button onClick={() => void queue("WIKI_STALE_SCAN")}>Scan Wiki freshness</button>
-            <button onClick={() => void exportConfig()}>Download configuration</button>
-            <button onClick={() => importRef.current?.click()}>Import configuration</button>
+            <button className="outlineButton" onClick={() => void queue("HEALTH_SNAPSHOT")}>Run health snapshot</button>
+            <button className="outlineButton" onClick={() => void queue("WIKI_STALE_SCAN")}>Scan Wiki freshness</button>
+            <button className="outlineButton" onClick={() => void exportConfig()}>Download configuration</button>
+            <button className="outlineButton" onClick={() => importRef.current?.click()}>Import configuration</button>
             <input
               ref={importRef}
               type="file"

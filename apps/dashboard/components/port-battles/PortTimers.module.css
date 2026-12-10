@@ -39,6 +39,12 @@
 .timers label.check input{width:auto;margin:0}
 .hint{color:var(--cc-muted);font-size:.74rem}
 @media (max-width:900px){.row{grid-template-columns:1fr 1fr}.name{grid-column:1/-1}.timers button.edit{grid-column:1/-1;justify-self:start}}
-.timers .filters button.filter,.timers button.edit{background:transparent!important;border:1px solid var(--cc-border)!important;color:inherit!important;box-shadow:none!important}
+.timers .filters button.filter{background:transparent!important;border:1px solid var(--cc-border)!important;color:inherit!important;box-shadow:none!important}
 .timers .filters button.filter[aria-pressed=true]{border-color:var(--cc-accent,#f5c542)!important;color:var(--cc-accent,#f5c542)!important;background:rgb(245 197 66 / .08)!important}
-.timers button.edit:hover,.timers .filters button.filter:hover{border-color:var(--cc-accent,#f5c542)!important}
+.timers .filters button.filter:hover{border-color:var(--cc-accent,#f5c542)!important}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.sort{display:flex!important;align-items:center;gap:8px;font-size:.85rem;color:var(--cc-muted);margin:0!important}
+.sort select{width:auto!important;min-width:190px}
+.groupHead{list-style:none;margin:10px 0 2px;padding:0 4px;font-size:.8rem;font-weight:700;color:var(--cc-muted)}
+.groupHead:first-child{margin-top:0}
+.attack{color:#e7b04a!important}

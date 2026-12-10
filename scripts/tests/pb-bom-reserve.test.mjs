@@ -27,3 +27,11 @@ test("older signups without a tag count as BOM when tied to a Discord account", 
   assert.equal(isBomSignup({ user_id: null, guest_name: "Guest" }), false);
   assert.equal(isBomSignup({ user_id: "123", guild_tag: "PAL" }), false);
 });
+
+test('the [TAG] in a name decides the guild, so tagged allies never count toward BOM',async()=>{
+  const {isBomSignup}=await import('../../apps/api/src/pbBomReserve.ts');
+  assert.equal(isBomSignup({display_name:'[DED] SaltyBall',guild_tag:'BOM',user_id:'1'}),false);
+  assert.equal(isBomSignup({display_name:'[BOM] Chonk',guild_tag:'ALLY',user_id:'1'}),true);
+  assert.equal(isBomSignup({display_name:'Litefootz',guild_tag:'BOM',user_id:'1'}),true);
+  assert.equal(isBomSignup({display_name:'Guest Captain',guild_tag:'GUEST'}),false);
+});

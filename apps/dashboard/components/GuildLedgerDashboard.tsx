@@ -49,7 +49,7 @@ export default function GuildLedgerDashboard() {
           <h1>Guild Donations & Treasury</h1>
           <p>Fort deposits, chests and gold transactions · Officer-verified records</p>
         </div>
-        <button onClick={() => void perform(load)} disabled={busy}>
+        <button className="outlineButton" onClick={() => void perform(load)} disabled={busy}>
           Refresh
         </button>
       </header>
@@ -101,12 +101,12 @@ export default function GuildLedgerDashboard() {
                   }
                 />
               </label>
-              <button disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>
+              <button className="outlineButton" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>
                 Remove
               </button>
             </div>
           ))}
-          <button
+          <button className="outlineButton"
             disabled={lines.length >= 30}
             onClick={() => setLines([...lines, { key: "", quantity: "1" }])}
           >
@@ -211,7 +211,7 @@ export default function GuildLedgerDashboard() {
               ))}
             </select>
           </label>
-          <button
+          <button className="outlineButton"
             onClick={() =>
               downloadCsv("bom-donations.csv", [
                 ["Date", "Member", "Fort", "Item", "Quantity", "Status", "Reviewed by"],
@@ -272,7 +272,7 @@ export default function GuildLedgerDashboard() {
                         />
                         <div className="opsActions">
                           {["VERIFIED", "DECLINED"].map((status) => (
-                            <button
+                            <button className="outlineButton"
                               key={status}
                               disabled={busy}
                               onClick={() =>
@@ -307,7 +307,7 @@ export default function GuildLedgerDashboard() {
       <section className="opsCard">
         <div className="opsToolbar">
           <h2>Treasury History</h2>
-          <button
+          <button className="outlineButton"
             onClick={() =>
               downloadCsv("bom-treasury.csv", [
                 ["Date", "Type", "Amount", "Reason", "Officer", "Reverses"],
@@ -351,7 +351,7 @@ export default function GuildLedgerDashboard() {
                   {data.canManage && (
                     <td>
                       {r.kind !== "REVERSAL" && !data.treasury.some((x: any) => x.reverses_id === r.id) && (
-                        <button
+                        <button className="outlineButton"
                           disabled={busy}
                           onClick={() => {
                             const explanation = prompt("Reason for reversing this entry:");

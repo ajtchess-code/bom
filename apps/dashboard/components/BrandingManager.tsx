@@ -222,18 +222,18 @@ export default function BrandingManager() {
                   </label>
                 </div>
                 <div className="brandButtons">
-                  <button onClick={() => void save(b.workerId, false)} disabled={Boolean(busy[b.workerId])}>
+                  <button className="outlineButton" onClick={() => void save(b.workerId, false)} disabled={Boolean(busy[b.workerId])}>
                     Save
                   </button>
                   <button
-                    className="applyBrand"
+                    className="goldButton applyBrand"
                     onClick={() => void save(b.workerId, true)}
                     disabled={Boolean(busy[b.workerId])}
                   >
                     {busy[b.workerId] || "Save + Apply"}
                   </button>
                   <button
-                    className="resetBrand"
+                    className="outlineButton resetBrand"
                     onClick={() => void reset(b.workerId)}
                     disabled={Boolean(busy[b.workerId])}
                   >

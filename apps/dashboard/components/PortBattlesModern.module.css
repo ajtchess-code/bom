@@ -18,7 +18,7 @@
 .reserve{font-size:.78rem;font-weight:700;padding:5px 10px;border-radius:999px;border:1px solid #c98b2b;color:#f2c46d;background:rgb(201 139 43 / .12)}
 .reserve[data-full]{border-color:#4f9d6a;color:#8fdcaa;background:rgb(79 157 106 / .12)}
 .lineup{list-style:none;margin:0;padding:0;display:grid;gap:4px}
-.slot{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:6px 8px 6px 6px;border-radius:10px;background:var(--cc-surface-2);border:1px solid var(--cc-border)}
+.slot{display:grid;grid-template-columns:minmax(0,1fr) 190px 124px 30px;align-items:center;gap:12px;padding:6px 8px 6px 6px;border-radius:10px;background:var(--cc-surface-2);border:1px solid var(--cc-border)}
 .slot[draggable=true]{cursor:grab}
 .slotBreak{margin-top:10px}
 .slotShip{font-size:.85rem;font-weight:600;min-width:0}
@@ -35,7 +35,7 @@ span.slotShip{padding:0 6px;color:#9fc0ee}
 .duty[aria-pressed=true]{opacity:1;color:#2a1d00;background:#f5c542;border-color:#f5c542;box-shadow:0 0 12px rgb(245 197 66 / .55)}
 .duty:disabled{cursor:not-allowed;opacity:.35}
 span.duty{cursor:default}
-@media(max-width:740px){.slot{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"ship duties remove" "name name name";row-gap:4px}.slotShip{grid-area:ship}.slotName{grid-area:name;padding-left:4px}.slotDuties{grid-area:duties}.slotRemove{grid-area:remove}}
+@media(max-width:740px){.slot{grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name name name" "ship duties remove";row-gap:4px}.slotShip{grid-area:ship}.slotName{grid-area:name;padding-left:4px}.slotDuties{grid-area:duties}.slotRemove{grid-area:remove}}
 @media(prefers-reduced-motion:reduce){.duty{transition:none}}
 .guildGroup+.guildGroup{margin-top:4px}
 .guildGroup .namesHead{display:flex;align-items:center;gap:8px;margin-top:12px}
@@ -94,3 +94,11 @@ span.duty{cursor:default}
 .experience button.otherPb:not(:disabled):hover{background:rgb(224 160 48 / .25)}
 .names{grid-template-columns:minmax(0,1fr)}
 .names li{min-width:0}
+.slotDuties{justify-content:flex-end}
+/* Pool: a thin divider between guilds */
+.guildDivider{display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:.66rem;font-weight:700;letter-spacing:.04em;color:var(--cc-muted)}
+.guildDivider::after{content:"";flex:1;height:1px;background:var(--cc-border)}
+.guildDivider span{display:flex;align-items:center;gap:5px;order:0}
+.guildDivider em{font-style:normal;font-weight:700;font-size:.6rem;padding:0 5px;border-radius:999px;background:rgb(92 196 122 / .16);color:#74d491}
+.guildDivider b{order:2;font-weight:600}
+.guildGroup:first-child .guildDivider{margin-top:2px}
