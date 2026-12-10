@@ -28,24 +28,13 @@ function rateLabel(n: number) {
 }
 export default function PortBattleAdmin({ initial, catalogue, admin = false }: Props & { admin?: boolean }) {
   const [dutyEmojis, setDutyEmojis] = useState<any>(initial.dutyEmojis ?? {});
-  const [catalog, setCatalog] = useState<any>(() => structuredClone(initial.preferredShipCatalog ?? {})),
-    [guilds, setGuilds] = useState<any[]>(() => structuredClone(initial.guilds ?? [])),
-    [rate, setRate] = useState(1),
+  const [guilds, setGuilds] = useState<any[]>(() => structuredClone(initial.guilds ?? [])),
     [saving, setSaving] = useState(false),
     [gameTimeOffsetMinutes, setGameTimeOffsetMinutes] = useState(Number(initial.gameTimeOffsetMinutes ?? 60));
-  const ships = useMemo(
-    () =>
-      (catalogue.ships ?? [])
-        .filter((s: any) => Number(s.rate ?? s.level) === rate)
-        .sort((a: any, b: any) => a.name.localeCompare(b.name)),
-    [catalogue, rate],
-  );
-  const selected = new Set<string>(catalog[String(rate)] ?? []);
   async function save() {
     setSaving(true);
     try {
       await saveApi({
-        preferredShipCatalog: catalog,
         defaultShipTargets: {},
         guilds: guilds.map((g) => ({
           ...g,
@@ -64,13 +53,6 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
       setSaving(false);
     }
   }
-  function toggleShip(name: string) {
-    setCatalog((old: any) => {
-      const set = new Set<string>(old[String(rate)] ?? []);
-      set.has(name) ? set.delete(name) : set.add(name);
-      return { ...old, [String(rate)]: [...set].sort() };
-    });
-  }
   function updateGuild(i: number, key: string, value: any) {
     setGuilds((rows) => rows.map((g, n) => (n === i ? { ...g, [key]: value } : g)));
   }
@@ -81,7 +63,7 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
           <span className="eyebrow">PORT BATTLE ADMINISTRATION</span>
           <h2>Fleet Configuration</h2>
           <p>
-            Control the ships players can select and the guild catalogue used by the scheduler.
+            Scheduling access, guilds and battle settings. Players sign up by role, so there's no ship list to manage.
           </p>
         </div>
         <button className="goldButton" disabled={saving} onClick={() => void save()}>
@@ -97,41 +79,6 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
         </div>
       </section>
       <PBExperienceSettings/>
-      <section className="panel">
-        <div className="panelHead">
-          <div>
-            <span className="cardKicker">PREFERRED SHIPS</span>
-            <h3>Available Player Fleet</h3>
-            <p>
-              Only these ships appear in Preferred Ships and detailed Port Battle signups. All 73 known ships
-              are available by rate. Battle signups still use the rate assigned to that port.
-            </p>
-          </div>
-        </div>
-        <div className="buildTabs">
-          {[1, 2, 3, 4, 5, 6, 7].map((r) => (
-            <button type="button" className={rate === r ? "active" : ""} key={r} onClick={() => setRate(r)}>
-              {rateLabel(r)}
-            </button>
-          ))}
-        </div>
-        <div className="pbAdminShipGrid">
-          {ships.map((ship: any) => (
-            <label key={ship.name} className={selected.has(ship.name) ? "selected" : ""}>
-              <input
-                type="checkbox"
-                checked={selected.has(ship.name)}
-                onChange={() => toggleShip(ship.name)}
-              />
-              {ship.image && <img src={ship.image} alt="" />}
-              <span>
-                <b>{ship.name}</b>
-                <small>{ship.class ?? ship.type ?? rateLabel(rate)}</small>
-              </span>
-            </label>
-          ))}
-        </div>
-      </section>
       <section className="panel">
         <div className="panelHead">
           <div>
@@ -285,7 +232,7 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
       <div className="uiSaveBar">
         <span>
           <b>Fleet Configuration</b>
-          <small>Changes affect future scheduler choices and Preferred Ships immediately after save.</small>
+          <small>Changes affect future scheduler choices immediately after save.</small>
         </span>
         <button className="goldButton" disabled={saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save Configuration"}

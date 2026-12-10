@@ -6,13 +6,12 @@ import {ensureEventTrophyEmojis} from './eventEmojis.js';
 import {handleEventDonations} from './eventDonations.js';
 import {installDashboardRoleAudit} from './dashboardRoleAudit.js';
 import {installEventTool,notifyEventMessage} from './eventTool.js';
-import {handlePreferredShips,remindPreferredShips} from './preferredShips.js';
 import {musicTrace} from './musicDiagnostics.js';
 import {installDmMuteControls} from './dmDelivery.js';
 import {sendBotDm} from './dmDelivery.js';
 import {deliverBattleCancellations} from './pbCancellation.js';
-import {selectDraftShips,detailedSignupBody} from './pbSignupDraft.js';
-import {buildSignupModal,parseSignupForm,type SignupDefaults} from './pbSignupForm.js';
+import {buildRoleModal,parseRoleForm,roleFormBattles,type RoleFormMine} from './pbRoleForm.js';
+import {cleanPbRoles} from '@bom/shared';
 import {installMisfitAssistant} from './misfitAssistant.js';
 import {correctionStatement,factualCorrection} from './assistantIntent.js';
 import {maintainDeskOrderForChannel,refreshMembershipSurfaces,markHandledMusicMessage,cancelPendingConsoleMove} from './membership.js';
@@ -82,12 +81,7 @@ installDashboardRoleAudit(client,guildId!);
 installEventTool(client,guildId!);
 installMembership(client,{afterDeskMove:async(channelId:string)=>{const rooms=await many<RoomRow>('SELECT * FROM music_rooms WHERE guild_id=$1 AND text_channel_id=$2',[guildId,channelId]);for(const room of rooms)await refreshPanel(room,true);}});
 installCommunity(client);
-installPBInvitations(client,async(interaction,battleId)=>{
- const [detail,prefs,cat,config]=await Promise.all([wosbApi(`/port-battles/${battleId}`,interaction.user.id),wosbApi('/pb-preferences',interaction.user.id),wosbApi('/catalogue',interaction.user.id),wosbApi('/pb-config',interaction.user.id)]);
- const rate=String(detail.battle.rate),profile=prefs?.rates?.[rate]??{},valid=new Set((cat.ships??[]).filter((s:any)=>String(s.rate??s.level)===rate&&(!Array.isArray(config.preferredShipCatalog?.[rate])||config.preferredShipCatalog[rate].includes(s.name))).map((s:any)=>String(s.name))),ships=(profile.ships??[]).filter((s:string)=>valid.has(s)),preferred=(profile.preferred??[]).filter((s:string)=>ships.includes(s));
- if(!ships.length||!preferred.length){await remindPreferredShips(interaction.user,pbDashboardUrl(),Number(rate));throw new Error('preferred_ships_missing');}
- await wosbApi(`/port-battles/${battleId}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify({displayName:interaction.member?.displayName??interaction.user.globalName??interaction.user.username,status:'ATTENDING',onlyIfAbsent:true,ships,preferredShips:preferred,hornCapable:Boolean(prefs.horn_capable&&prefs.horn_requirements_ack),hornPreferred:Boolean(prefs.horn_preferred&&prefs.horn_capable&&prefs.horn_requirements_ack)})});
-});
+installPBInvitations(client,async(interaction,battleId)=>pbOpenForm(interaction,battleId));
 
 installRecruitment(client);
 installBanter(client);
@@ -240,7 +234,6 @@ async function wosbApi(path:string,userId:string,init:RequestInit={}){
   const headers=new Headers(init.headers);headers.set("x-internal-token",process.env.INTERNAL_API_TOKEN??"");headers.set("x-discord-user-id",userId);if(init.body&&!headers.has("content-type"))headers.set("content-type","application/json");
   const r=await fetch(`${base}/v1/wosb${path}`,{...init,headers,signal:AbortSignal.timeout(15_000)});const text=await r.text();let body:any={};try{body=text?JSON.parse(text):{};}catch{body={error:text||`HTTP ${r.status}`};}if(!r.ok)throw Object.assign(new Error(body?.message??body?.error??`WoSB request failed (${r.status})`),{status:r.status,body});return body;
 }
-const pbDraftKey=(battleId:string,userId:string)=>`pb:signup-draft:${guildId}:${battleId}:${userId}`;
 function ordinalRate(r:any){const n=Number(r);return n?`${n}${n===1?'st':n===2?'nd':n===3?'rd':'th'} Rate`:'Rate TBD';}
 function pbDate(v:any){if(!v)return 'Time to be set';const d=new Date(v);return `<t:${Math.floor(d.getTime()/1000)}:F> · <t:${Math.floor(d.getTime()/1000)}:R>`;}
 // A link-button row into the dashboard, or nothing when no public URL is set.
@@ -251,64 +244,43 @@ function pbComponents(detail:any,userId:string){
 }
 async function firstOpenBattle(userId:string){const battles=await wosbApi('/port-battles',userId);const active=(Array.isArray(battles)?battles:[]).filter((b:any)=>b.status==='OPEN').sort((a:any,b:any)=>(Date.parse(a.starts_at||'2999-01-01')-Date.parse(b.starts_at||'2999-01-01')));if(!active.length)return null;return wosbApi(`/port-battles/${active[0].id}`,userId);}
 async function handlePb(interaction:any){await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});try{const detail=await firstOpenBattle(interaction.user.id);if(!detail)return void await editInteractionReply(interaction,{components:[{type:17,accent_color:0x6B7280,components:[{type:10,content:'### Port Battles'},{type:10,content:'There are no open Port Battle signups right now.'}]},...dashboardLinkRow('See all battles','/dashboard/port-battles')] as any});return void await editInteractionReply(interaction,{components:[...pbComponents(detail,interaction.user.id),...dashboardLinkRow('Open in dashboard',`/dashboard/port-battles?battle=${detail?.battle?.id??''}`)]});}catch(err:any){return void await editInteractionReply(interaction,{components:[{type:17,accent_color:0x9F4A3E,components:[{type:10,content:'### Port Battles unavailable'},{type:10,content:String(err?.message??err).slice(0,1800)}]}] as any});}}
-async function pbQuick(interaction:any,battleId:string,status:'ATTENDING'|'LATE'|'WAITLIST'|'TENSIONING',lateMinutes=0){const [detail,prefs]=await Promise.all([wosbApi(`/port-battles/${battleId}`,interaction.user.id),wosbApi('/pb-preferences',interaction.user.id).catch(()=>({rates:{},horn_preferred:false}))]),self=(detail.signups??[]).find((x:any)=>String(x.user_id)===String(interaction.user.id)),profile=prefs?.rates?.[String(detail?.battle?.rate)]??{},ships=self?.ships?.length?self.ships:(profile.ships??[]),preferred=self?.preferred_ships?.length?self.preferred_ships:(profile.preferred??[]);await wosbApi(`/port-battles/${battleId}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify({displayName:interaction.member?.displayName??interaction.user.globalName??interaction.user.username,status,ships,preferredShips:preferred,hornCapable:self?.horn_capable??Boolean(prefs?.horn_capable&&prefs?.horn_requirements_ack),hornPreferred:self?.horn_preferred??Boolean(prefs?.horn_preferred&&prefs?.horn_capable&&prefs?.horn_requirements_ack),flareCapabilities:self?.flare_capabilities??[],lateMinutes})});const detailAfter=await wosbApi(`/port-battles/${battleId}`,interaction.user.id);void syncPortBattleDiscord(true).catch(error=>console.warn('[port-battle] signup refresh failed',error));return detailAfter;}
+// Quick status buttons (running late, standby, tensioning) keep the roles already on your signup for this battle.
+async function pbQuick(interaction:any,battleId:string,status:'ATTENDING'|'LATE'|'WAITLIST'|'TENSIONING',lateMinutes=0){const detail=await wosbApi(`/port-battles/${battleId}`,interaction.user.id),self=(detail.signups??[]).find((x:any)=>String(x.user_id)===String(interaction.user.id)),roles=cleanPbRoles(self?.ships);if(!roles.length&&(status==='ATTENDING'||status==='LATE'))throw new Error('Choose your roles first: press Sign up on this battle.');await wosbApi(`/port-battles/${battleId}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify({displayName:interaction.member?.displayName??interaction.user.globalName??interaction.user.username,status,roles,hornCapable:self?.horn_capable??false,hornPreferred:false,flareCapabilities:self?.flare_capabilities??[],lateMinutes})});const detailAfter=await wosbApi(`/port-battles/${battleId}`,interaction.user.id);void syncPortBattleDiscord(true).catch(error=>console.warn('[port-battle] signup refresh failed',error));return detailAfter;}
 
-// ---- Signup form (Discord modal with radio buttons and checkboxes) ----
-async function pbFormData(userId:string,battleId:string){
- const [detail,cat,prefs,config]=await Promise.all([wosbApi(`/port-battles/${battleId}`,userId),wosbApi('/catalogue',userId),wosbApi('/pb-preferences',userId).catch(()=>({rates:{}})),wosbApi('/pb-config',userId).catch(()=>({}))]);
- const b=detail.battle,rate=String(b.rate),allowed=Array.isArray(config?.preferredShipCatalog?.[rate])?new Set(config.preferredShipCatalog[rate]):null;
- const ships=[...new Set<string>((cat.ships??[]).filter((s:any)=>String(s.rate??s.level)===rate&&(!allowed||allowed.has(s.name))).map((s:any)=>String(s.name)))];
- const self=(detail.signups??[]).find((x:any)=>String(x.user_id)===String(userId)),profile=prefs?.rates?.[rate]??{};
- const defaults:SignupDefaults=self?{status:self.signup_status,lateMinutes:self.late_minutes,ships:self.ships??[],preferred:self.preferred_ships??[],hornCapable:Boolean(self.horn_capable),hornPreferred:Boolean(self.horn_preferred),flares:self.flare_capabilities??[]}
-  :{status:'ATTENDING',ships:profile.ships??[],preferred:profile.preferred??[],hornCapable:Boolean(prefs?.horn_capable&&prefs?.horn_requirements_ack),hornPreferred:Boolean(prefs?.horn_preferred&&prefs?.horn_capable),flares:[]};
- return {battle:b,ships,defaults,prefs};
+// ---- Role signup pop-up: one dropdown per open battle (up to four), plus Horn / Gold Flare ----
+const pbStartsIn=(iso?:string|null)=>{if(!iso)return '';const mins=Math.round((new Date(iso).getTime()-Date.now())/60000);if(mins<=0)return 'started';if(mins<90)return `in ${mins} min`;const h=Math.round(mins/60);return h<48?`in ${h}h`:`in ${Math.round(h/24)} days`;};
+async function pbRoleFormData(userId:string,focusId:string){
+ const list=await wosbApi('/port-battles',userId);
+ const open=(Array.isArray(list)?list:[]).filter((b:any)=>b.status==='OPEN'),battles=roleFormBattles(open,focusId);
+ const details=await Promise.all(battles.map(b=>wosbApi(`/port-battles/${b.id}`,userId).catch(()=>null)));
+ const mine:Record<string,RoleFormMine&{status?:string,late?:number}>={};let horn=false,flare=false;
+ battles.forEach((b,i)=>{const self=(details[i]?.signups??[]).find((x:any)=>String(x.user_id)===String(userId));if(self?.horn_capable)horn=true;if((self?.flare_capabilities??[]).includes('Gold Flare'))flare=true;mine[b.id]={roles:cleanPbRoles(self?.ships),signedUp:Boolean(self),status:self?.signup_status,late:Number(self?.late_minutes??0)};});
+ return {open,battles,mine,horn,flare};
 }
 async function pbOpenForm(interaction:any,battleId:string){
- const {battle,ships,defaults}=await pbFormData(interaction.user.id,battleId);
- if(battle.status!=='OPEN')return void await interaction.reply({content:'Signups for this battle are closed.',flags:MessageFlags.Ephemeral});
- if(!ships.length)return void await interaction.reply({content:'No ship list is configured for this battle rate yet. Ask an officer to set it up.',flags:MessageFlags.Ephemeral});
- const modal=buildSignupModal(battle,ships,defaults);
- if(!modal)return void await pbDetailed(interaction,battleId); // more than 20 ships: fall back to dropdowns
- await interaction.showModal(modal);
+ const {battles,mine,horn,flare}=await pbRoleFormData(interaction.user.id,battleId);
+ if(!battles.some(b=>b.id===battleId))return void await interaction.reply({content:'Signups for this battle are closed.',flags:MessageFlags.Ephemeral});
+ await interaction.showModal(buildRoleModal(battles,mine,{horn,flare},pbStartsIn));
 }
-async function pbSubmitForm(interaction:any,battleId:string){
+async function pbSubmitRoles(interaction:any,focusId:string){
  await deferInteractionReply(interaction,{flags:MessageFlags.Ephemeral});
- const {battle,ships,prefs}=await pbFormData(interaction.user.id,battleId);
- const name=interaction.member?.displayName??interaction.user.globalName??interaction.user.username;
- const parsed=parseSignupForm(interaction.fields,ships,name);
- const retry=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`pb:form:${battleId}`).setLabel(parsed.error?'Try again':'Edit my signup').setStyle(parsed.error?ButtonStyle.Primary:ButtonStyle.Secondary));
- if(parsed.error)return void await editInteractionReply(interaction,{content:parsed.error,components:[retry]});
- try{await wosbApi(`/port-battles/${battleId}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify(parsed.body)});}
- catch(err:any){return void await editInteractionReply(interaction,{content:/signup_closed/.test(String(err?.message))?'Signups for this battle are closed.':`Couldn't save your signup: ${String(err?.message??err).slice(0,200)}`,components:[]});}
- // Remember these ships as this member's default for the rate, so next time 1-Click just works.
- if(parsed.body.ships.length){
-  const rates={...(prefs?.rates??{})};rates[String(battle.rate)]={...(rates[String(battle.rate)]??{}),ships:parsed.body.ships,preferred:parsed.body.preferredShips};
-  await wosbApi('/pb-preferences',interaction.user.id,{method:'PUT',body:JSON.stringify({rates,hornCapable:parsed.body.hornCapable,hornPreferred:parsed.body.hornPreferred,hornRequirementsAck:parsed.body.hornCapable})}).catch((e:any)=>console.warn('[port-battle] saving signup defaults failed',e?.message??e));
+ const {open,mine}=await pbRoleFormData(interaction.user.id,focusId),known=await Promise.all(open.map(async(b:any)=>{if(mine[b.id])return [b.id,mine[b.id]] as const;const d=await wosbApi(`/port-battles/${b.id}`,interaction.user.id).catch(()=>null),self=(d?.signups??[]).find((x:any)=>String(x.user_id)===String(interaction.user.id));return [b.id,{roles:cleanPbRoles(self?.ships),signedUp:Boolean(self),status:self?.signup_status,late:Number(self?.late_minutes??0)}] as const;}));
+ const was=new Map<string,any>(known),{picks,horn,flare}=parseRoleForm(interaction.fields,open.map((b:any)=>b.id));
+ const name=interaction.member?.displayName??interaction.user.globalName??interaction.user.username,lines:string[]=[];
+ const focusEmpty=picks[focusId]&&!picks[focusId].length&&!was.get(focusId)?.signedUp;
+ for(const b of open){const roles=picks[b.id];if(!roles)continue;const before=was.get(b.id);
+  try{
+   if(roles.length){const status=before?.signedUp&&before.status!=='TENSIONING'?before.status:'ATTENDING';await wosbApi(`/port-battles/${b.id}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify({displayName:name,status,lateMinutes:status==='LATE'?before?.late||15:0,roles,hornCapable:horn,hornPreferred:false,flareCapabilities:flare?['Gold Flare']:[]})});lines.push(`**${b.port_name}**: ${roles.join(', ')}`);}
+   else if(before?.signedUp){await wosbApi(`/port-battles/${b.id}/signup`,interaction.user.id,{method:'DELETE'});lines.push(`**${b.port_name}**: left this battle`);}
+  }catch(err:any){lines.push(`**${b.port_name}**: ${/signup_closed/.test(String(err?.body?.error??err?.message))?'signups are closed':`couldn't save (${String(err?.message??err).slice(0,120)})`}`);}
  }
- void syncPortBattleDiscord(true).catch((error)=>console.warn('[port-battle] form signup refresh failed',error));
- const p=parsed.body,parts=[`**${parsed.attendanceLabel}** · Battle of ${battle.port_name}`];
- if(p.ships.length)parts.push(`Ships: ${p.ships.join(', ')}`);
- if(p.preferredShips.length)parts.push(`Preferred: ${p.preferredShips.join(', ')}`);
- const duties=[p.hornCapable?(p.hornPreferred?'Horn (preferred)':'Horn'):'',...p.flareCapabilities].filter(Boolean);
- if(duties.length)parts.push(`Duties: ${duties.join(', ')}`);
- if(p.ships.length)parts.push('-# Saved as your default ships for this rate, so 1-Click Signup works next time.');
- return void await editInteractionReply(interaction,{content:parts.join('\n'),components:[retry]});
+ void syncPortBattleDiscord(true).catch((error)=>console.warn('[port-battle] role signup refresh failed',error));
+ const again=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`pb:form:${focusId}`).setLabel(focusEmpty&&!lines.length?'Choose my roles':'Edit my signups').setStyle(focusEmpty&&!lines.length?ButtonStyle.Primary:ButtonStyle.Secondary));
+ if(!lines.length)return void await editInteractionReply(interaction,{content:focusEmpty?'Pick at least one role to sign up.':'No changes.',components:[again]});
+ const duties=[horn?'Horn':'',flare?'Gold Flare':''].filter(Boolean);
+ return void await editInteractionReply(interaction,{content:[...lines,...(duties.length?[`Duties: ${duties.join(', ')}`]:[])].join('\n'),components:[again]});
 }
 function pbLateModal(battleId:string){const input=new TextInputBuilder().setCustomId('minutes').setLabel('How many minutes late?').setStyle(TextInputStyle.Short).setRequired(true).setMinLength(1).setMaxLength(4).setPlaceholder('15');return new ModalBuilder().setCustomId(`pb:latemodal:${battleId}`).setTitle('Running Late').addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));}
-async function pbDetailed(interaction:any,battleId:string){await deferInteractionReply(interaction,{flags:MessageFlags.Ephemeral});const [detail,cat,prefs]=await Promise.all([wosbApi(`/port-battles/${battleId}`,interaction.user.id),wosbApi('/catalogue',interaction.user.id),wosbApi('/pb-preferences',interaction.user.id).catch(()=>({rates:{}}))]);const b=detail.battle,ships=(cat.ships??[]).filter((s:any)=>Number(s.rate??s.level)===Number(b.rate)).map((s:any)=>String(s.name)).sort().slice(0,25),self=(detail.signups??[]).find((x:any)=>String(x.user_id)===String(interaction.user.id)),profile=prefs?.rates?.[String(b.rate)]??{},selected=(self?.ships?.length?self.ships:(profile.ships??[])).filter((x:string)=>ships.includes(x)),preferred=self?.preferred_ships?.length?self.preferred_ships:(profile.preferred??[]).filter((x:string)=>selected.includes(x));if(!ships.length)return void await editInteractionReply(interaction,{content:'No ship catalogue is configured for this battle rate yet.'});await redis.set(pbDraftKey(battleId,interaction.user.id),JSON.stringify({ships:selected,preferred,status:self?.signup_status??'ATTENDING',lateMinutes:self?.late_minutes??0,hornPreferred:self?.horn_preferred??false}),'EX',900);const menu=new StringSelectMenuBuilder().setCustomId(`pb:ships:${battleId}`).setPlaceholder('Select all ships you can play').setMinValues(1).setMaxValues(ships.length).addOptions(ships.map((name:string)=>({label:name,value:name,default:selected.includes(name)})));return void await editInteractionReply(interaction,{content:`**Battle of ${b.port_name} — Detailed Signup**\nSelect every ship you can play. Saved Preferred Ships are preselected when available.`,components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu)]});}
-async function pbPreferredPrompt(interaction:any,battleId:string,ships:string[]){await interaction.deferUpdate();const raw=await redis.get(pbDraftKey(battleId,interaction.user.id));if(!raw)return void await editInteractionReply(interaction,{content:'Your signup session expired. Press Detailed Signup again.',components:[]});await redis.set(pbDraftKey(battleId,interaction.user.id),JSON.stringify(selectDraftShips(JSON.parse(raw),ships)),'EX',900);const menu=new StringSelectMenuBuilder().setCustomId(`pb:preferred:${battleId}`).setPlaceholder('Preferred ships — choose up to two').setMinValues(1).setMaxValues(Math.min(2,ships.length)).addOptions(ships.map(name=>({label:name,value:name})));const skip=new ButtonBuilder().setCustomId(`pb:nopref:${battleId}`).setLabel('No preferred ships').setStyle(ButtonStyle.Secondary);return editInteractionReply(interaction,{content:'Now mark up to **two preferred ships**, or choose **No preferred ships**.',components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu),new ActionRowBuilder<ButtonBuilder>().addComponents(skip)]});}
-async function pbHornPrompt(interaction:any,battleId:string,preferred:string[]){await interaction.deferUpdate();const raw=await redis.get(pbDraftKey(battleId,interaction.user.id));if(!raw)return void await editInteractionReply(interaction,{content:'Your signup session expired. Press Detailed Signup again.',components:[]});const draft=JSON.parse(raw);draft.preferred=preferred;await redis.set(pbDraftKey(battleId,interaction.user.id),JSON.stringify(draft),'EX',900);const yes=new ButtonBuilder().setCustomId(`pb:hornyes:${battleId}`).setLabel('I can play Horn').setStyle(ButtonStyle.Success),no=new ButtonBuilder().setCustomId(`pb:hornno:${battleId}`).setLabel('I cannot play Horn').setStyle(ButtonStyle.Secondary);return editInteractionReply(interaction,{content:'Last step: **Can you play Horn?**',components:[new ActionRowBuilder<ButtonBuilder>().addComponents(yes,no)]});}
-async function pbFlarePrompt(interaction:any,battleId:string,hornCapable:boolean){
- await interaction.deferUpdate();const raw=await redis.get(pbDraftKey(battleId,interaction.user.id));if(!raw)return void await editInteractionReply(interaction,{content:'Your signup session expired. Press Detailed Signup again.',components:[]});const draft=JSON.parse(raw);draft.hornCapable=hornCapable;await redis.set(pbDraftKey(battleId,interaction.user.id),JSON.stringify(draft),'EX',900);
- const select=new StringSelectMenuBuilder().setCustomId(`pb:flares:${battleId}`).setPlaceholder('Can you carry the gold flare?').setMinValues(1).setMaxValues(1).addOptions([{label:'Yes, I can carry the Gold Flare',value:'Gold Flare'}]);
- const skip=new ButtonBuilder().setCustomId(`pb:noflares:${battleId}`).setLabel('No gold flare').setStyle(ButtonStyle.Secondary);
- return void await editInteractionReply(interaction,{content:'**Gold Flare:** Can you carry the gold flare? Officers make the final assignment.',components:[new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select),new ActionRowBuilder<ButtonBuilder>().addComponents(skip)]});
-}
-async function pbFinishDetailed(interaction:any,battleId:string,flareCapabilities:string[]){
- await interaction.deferUpdate();const raw=await redis.get(pbDraftKey(battleId,interaction.user.id));if(!raw)return void await editInteractionReply(interaction,{content:'This detailed signup expired. Press **Detailed Signup** again.',components:[]});const draft=JSON.parse(raw),flares=flareCapabilities.filter(x=>x==='Gold Flare');
- await wosbApi(`/port-battles/${battleId}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify(detailedSignupBody(draft,flares,interaction.member?.displayName??interaction.user.globalName??interaction.user.username))});
- await redis.del(pbDraftKey(battleId,interaction.user.id));void syncPortBattleDiscord(true).catch(error=>console.warn('[port-battle] detailed signup refresh failed',error));return void await editInteractionReply(interaction,{content:`Signup saved for **${(draft.ships??[]).join(', ')}**${(draft.preferred??[]).length?` · Preferred: ${(draft.preferred??[]).join(', ')}`:''} · Horn: **${draft.hornCapable?'Yes':'No'}** · Flares: **${flares.join(', ')||'None'}**.`,components:[]});
-}
 
 
 type PbDiscordSettings={guild_catalog?:any;schedule_message_ids?:any;duty_emojis?:any;guild_id:string;signup_channel_id:string|null;roster_channel_id:string|null;schedule_channel_id:string|null;manager_role_id:string|null;signup_role_id:string|null;schedule_message_id:string|null;signup_landing_message_id:string|null;signup_index_message_id:string|null;roster_landing_message_id:string|null;roster_index_message_id:string|null;enabled:boolean};
@@ -468,7 +440,7 @@ const pbCleanedRosterChannels=new Set<string>();
 let pbSyncPromise:Promise<void>|null=null;
 let pbResyncRequested=false;
 function pbLegacyOptions(page=0){const base=pbDashboardUrl();return {base,guildId:guildId!,page,thumbnail:base?`${base}/wosb/pb/bom-logo.png`:null};}
-function pbSignupRows(b:any){if(b.status!=='OPEN')return [];return [pbRow(pbButton('1-Click Signup',`pb:auto:${b.id}`,3),pbButton('Sign up with options',`pb:form:${b.id}`,1)),pbRow(pbButton('Running Late',`pb:late:${b.id}`),pbButton('Waitlist',`pb:waitlist:${b.id}`),pbButton('Tensioning (not in PB)',`pb:tension:${b.id}`)),pbRow(pbButton('I can no longer attend',`pb:leave:${b.id}`,4),pbButton('View My Signup',`pb:mine:${b.id}`))];}
+function pbSignupRows(b:any){if(b.status!=='OPEN')return [];return [pbRow(pbButton('Sign up',`pb:form:${b.id}`,3)),pbRow(pbButton('Running Late',`pb:late:${b.id}`),pbButton('Standby',`pb:waitlist:${b.id}`),pbButton('Tensioning (not in PB)',`pb:tension:${b.id}`)),pbRow(pbButton('I can no longer attend',`pb:leave:${b.id}`,4),pbButton('View My Signup',`pb:mine:${b.id}`))];}
 async function pbManagerAllowed(i:any){if(hasDashboardAdmin(i))return true;const cfg=await pbSettings();const roles=Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys?.()??[])];return Boolean(cfg?.manager_role_id&&roles.includes(String(cfg.manager_role_id)));}
 async function pbPanelForUser(kind:string,id:string,page:number,uid:string){const o=pbLegacyOptions(page);if(['signup','roster'].includes(kind)){const detail=await wosbApi(`/port-battles/${id}`,uid),cfg=await pbSettings(),guilds=typeof cfg?.guild_catalog==='string'?JSON.parse(cfg.guild_catalog):cfg?.guild_catalog??[];const art=await ensureBattleArtwork(detail.battle,guilds,o.base);detail.signups=await pbLiveNames(detail.signups??[]);return kind==='signup'?signupPanel(detail.battle,detail.signups,{...o,banner:art,rows:pbSignupRows(detail.battle)}):rosterPanel(detail.battle,detail.signups,{...o,banner:art});}const all=await wosbApi('/port-battles',uid),active=(Array.isArray(all)?all:[]).filter((b:any)=>['OPEN','CLOSED'].includes(b.status));return kind==='schedule'?schedulePanel(active,{...o,banner:pbStaticArt('schedule')}):indexPanel(active,{...o,banner:kind==='index'?pbStaticArt('signup'):null},kind==='rosterindex'?'roster':'signup');}
 // Display current guild identity and membership rather than stale signup snapshots.
@@ -1045,7 +1017,10 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
 client.on("interactionCreate",async interaction=>{
   try{
     if(await pbOperations.interaction(interaction))return;
-    if(await handlePreferredShips(interaction,wosbApi))return;
+    // Signing up is always by role in one pop-up. 1-Click (old posts) and "Sign Up for ALL" open it straight away;
+    // the old preferred-ships buttons just explain the change.
+    if(interaction.isButton()&&/^pb:(auto|all):/.test(interaction.customId)){const [,action,id]=interaction.customId.split(':');let focus=id;if(action==='all'){const list=await wosbApi('/port-battles',interaction.user.id).catch(()=>[]);focus=(Array.isArray(list)?list:[]).filter((b:any)=>b.status==='OPEN').sort((a:any,b:any)=>String(a.starts_at??'').localeCompare(String(b.starts_at??'')))[0]?.id;if(!focus)return void await interaction.reply({content:'There are no open port battles right now.',flags:MessageFlags.Ephemeral});}return void await pbOpenForm(interaction,focus!);}
+    if(interaction.isRepliable()&&'customId' in interaction&&String((interaction as any).customId).startsWith('pbprefs'))return void await interaction.reply({content:'Saved ships per rate are gone. You now choose your roles each time you sign up: press **Sign up** on a battle.',flags:MessageFlags.Ephemeral}).catch(()=>{});
     if(interaction.guildId!==guildId)return;
     if(await handleEventDonationRequests(interaction))return;
     if(await handleEventDonations(interaction,redis))return;
@@ -1075,19 +1050,17 @@ client.on("interactionCreate",async interaction=>{
     if(await handleFeedbackInteraction(interaction))return;
     if(await handleMembershipInteraction(interaction))return;
     if(await handleRecruitmentInteraction(interaction))return;
-        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:formsubmit:"))return void await pbSubmitForm(interaction,interaction.customId.split(":").at(-1)!);
+        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:formsubmit:"))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
+        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:rolesubmit:"))return void await pbSubmitRoles(interaction,interaction.customId.split(":").at(-1)!);
         if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:latemodal:")){const battleId=interaction.customId.split(":").at(-1)!;const value=interaction.fields.getTextInputValue("minutes").trim();const minutes=Number(value);await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});if(!Number.isInteger(minutes)||minutes<5||minutes>60)return void await editInteractionReply(interaction,{content:'Enter a whole number from 5 to 60 minutes.'});const detail=await pbQuick(interaction,battleId,'LATE',minutes);return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
-    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("pb:ships:")){const battleId=interaction.customId.split(":").at(-1)!;return void await pbPreferredPrompt(interaction,battleId,[...interaction.values]);}
-    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("pb:preferred:")){const battleId=interaction.customId.split(":").at(-1)!;return void await pbHornPrompt(interaction,battleId,[...interaction.values]);}
-    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith('pb:flares:')){const battleId=interaction.customId.split(':').at(-1)!;return void await pbFinishDetailed(interaction,battleId,[...interaction.values]);}
+    if(interaction.isStringSelectMenu()&&/^pb:(ships|preferred):/.test(interaction.customId))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
+    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith('pb:flares:'))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
     if(interaction.isButton()&&interaction.customId.startsWith("pb:")){
       const [,action,battleId]=interaction.customId.split(":");if(!battleId)return;
       if(action==='late')return void await interaction.showModal(pbLateModal(battleId));
       if(action==='form'||action==='detailed')return void await pbOpenForm(interaction,battleId);
       if(action==='tension'){await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});const detail=await pbQuick(interaction,battleId,'TENSIONING');return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
-      if(action==='nopref')return void await pbHornPrompt(interaction,battleId,[]);
-      if(action==='hornyes'||action==='hornno')return void await pbFlarePrompt(interaction,battleId,action==='hornyes');
-      if(action==='noflares')return void await pbFinishDetailed(interaction,battleId,[]);
+      if(['nopref','hornyes','hornno','noflares'].includes(action))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
       if(action==='attending'||action==='waitlist'){await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});const detail=await pbQuick(interaction,battleId,action==='waitlist'?'WAITLIST':'ATTENDING');return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
     }
     if(interaction.isModalSubmit()&&interaction.customId.startsWith("wiki:correctmodal:")){const answerId=interaction.customId.split(":").at(-1)!;const suggestion=interaction.fields.getTextInputValue("suggestion").trim();await deferInteractionReply(interaction,{flags:MessageFlags.Ephemeral});try{const x=await wikiApi("/feedback",interaction.user.id,{method:"POST",body:JSON.stringify({answerId,suggestion,surface:"discord-modal",sourceMessageId:String(interaction.message?.id??""),sourceChannelId:String(interaction.channelId??"")})});return void await editInteractionReply(interaction,{content:x.message??"Thanks — that correction is queued for moderator review."});}catch(err:any){console.warn("[wiki] correction queue failed",err);return void await editInteractionReply(interaction,{content:"I couldn’t queue that Wiki correction just now. Please try again in a moment."});}}

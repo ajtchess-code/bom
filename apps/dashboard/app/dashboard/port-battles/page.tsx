@@ -14,14 +14,13 @@ export default async function PortBattlesPage({
   searchParams: Promise<{ battle?: string }>;
 }) {
   const requested = (await searchParams).battle;
-  const [battles, map, catalogue, builds, access, pbAccess, prefs, session, pbConfig] = await Promise.all([
+  const [battles, map, catalogue, builds, access, pbAccess, session, pbConfig] = await Promise.all([
     get("/v1/wosb/port-battles"),
     get("/v1/wosb/map"),
     get("/v1/wosb/catalogue"),
     get("/v1/wosb/builds"),
     get("/v1/access"),
     get("/v1/wosb/pb-access"),
-    get("/v1/wosb/pb-preferences"),
     getSession(),
     get("/v1/wosb/pb-config"),
   ]);
@@ -46,7 +45,6 @@ export default async function PortBattlesPage({
         id: String(session?.id ?? ""),
         name: String(session?.globalName ?? session?.username ?? "Captain"),
       }}
-      initialPreferences={prefs}
       initialConfig={pbConfig}
     />
   );

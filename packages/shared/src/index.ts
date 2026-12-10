@@ -193,6 +193,7 @@ export * from './eventPresentation.js';
 export * from './eventRanks.js';
 
 export * from './pbPresentation.js';
+export * from './pbRoles.js';
 export * from './wikiVisuals.js';
 export * from './wikiPlanning.js';
 

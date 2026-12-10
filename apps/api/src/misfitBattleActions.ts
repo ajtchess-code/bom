@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {pool} from '@bom/db';
 import {discordAccess} from './authz.js';
 import {checkedAssignment} from './pbAssignmentValidation.js';
+import {isPbRole} from '@bom/shared';
 
 /** Atomic adapter for conversational signup. Existing permission and assignment rules remain authoritative. */
 export function registerMisfitBattleActions(app:any,opts:any){
@@ -10,7 +11,7 @@ export function registerMisfitBattleActions(app:any,opts:any){
   const access=await requireMember(req,reply);if(!access?.member)return;
   await ensure();const actor=userId(req),b=req.body??{};
   const fail=(message:string,status=409)=>{throw Object.assign(new Error(message),{statusCode:status});};
-  if(!/^\d{15,22}$/.test(String(b.playerId??''))||!/^\d{15,22}$/.test(String(b.sourceMessageId??''))||typeof b.ship!=='string'||b.ship.length>150)fail('A resolved member, ship and source message are required.',400);
+  if(!/^\d{15,22}$/.test(String(b.playerId??''))||!/^\d{15,22}$/.test(String(b.sourceMessageId??''))||typeof b.ship!=='string'||b.ship.length>150)fail('A resolved member, role and source message are required.',400);
   const manager=b.playerId!==actor||b.confirm===true||b.hornDuty!=null||b.commanderDuty!=null;
   if(manager&&!await pbManager(req,reply))return;
   if(!manager){const cfg=await opts.signupConfig();if(cfg?.signup_role_id&&!(access.roleIds??access.roles??[]).map(String).includes(String(cfg.signup_role_id)))fail('The signup role is required.',403);}
@@ -24,24 +25,18 @@ export function registerMisfitBattleActions(app:any,opts:any){
    if(receipt){if(receipt.actor_id!==actor)fail('Receipt owner mismatch.',403);await tx.query('COMMIT');committed=true;return receipt.result;}
    const battle=(await tx.query('SELECT * FROM pb_battles WHERE guild_id=$1 AND id=$2 FOR UPDATE',[guildId,String(req.params.id)])).rows[0];
    if(!battle||battle.status!=='OPEN'||battle.starts_at&&new Date(battle.starts_at)<=new Date())fail('This battle is no longer open for signup.');
-   const cat=await catalogue();const ship=(cat.ships??[]).find((s:any)=>s.name===b.ship&&Number(s.rate??s.level)===Number(battle.rate));
-   if(!ship)fail('That ship is not eligible for this battle.',400);
-   const config=await opts.signupConfig();let allowedShips=config?.preferred_ship_catalog??{};if(typeof allowedShips==='string')allowedShips=JSON.parse(allowedShips);const configured=allowedShips[String(battle.rate)];if(Array.isArray(configured)&&!configured.includes(b.ship))fail('That ship is not enabled in the officer catalogue for this battle rate.',400);
+   // Signups are by role now: the assistant signs a captain up for (or places them as) one of the six roles.
+   if(!isPbRole(b.ship))fail('Choose a role: Heavy, Combat, Siege, Flanker, Barrels or Huracan.',400);
    const old=(await tx.query('SELECT * FROM pb_signups WHERE guild_id=$1 AND battle_id=$2 AND user_id=$3',[guildId,battle.id,b.playerId])).rows[0];
    const parse=(v:any)=>typeof v==='string'?JSON.parse(v):v;
    let ships=old?parse(old.ships)??[]:[];
-   if(b.playerId!==actor){
-    const pref=(await tx.query('SELECT * FROM pb_preferred_profiles WHERE guild_id=$1 AND user_id=$2',[guildId,b.playerId])).rows[0];
-    const rates=parse(pref?.rates)??{};const available=[...ships,...(rates[String(battle.rate)]?.ships??[])];
-    if(!available.includes(b.ship))fail('This captain has not selected that ship as playable. Ask them to save Preferred Ships first.');
-   }
    ships=[...new Set([...ships,b.ship])];
    if((b.hornDuty||b.commanderDuty)&&!old?.confirmed_ship&&b.confirm!==true)return reply.code(409).send({error:'confirmation_required',message:'Horn and commander duties require a confirmed roster position. Reply “confirm” to confirm this captain and apply those duties. No changes were made.'});
-   if(old?.confirmed_ship&&old.confirmed_ship!==b.ship&&b.confirm!==true)fail('This captain already has a different confirmed ship. Explicitly confirm the new ship to reassign them.');
+   if(old?.confirmed_ship&&old.confirmed_ship!==b.ship&&b.confirm!==true)fail('This captain is already placed in a different role. Explicitly confirm the new role to reassign them.');
    const confirmed=b.confirm===true?b.ship:old?.confirmed_ship??null;
    const proposed={...(old??{}),ships,signup_status:old?.signup_status??'ATTENDING'};
    const assigned=checkedAssignment(proposed,{confirmedShip:confirmed,status:'ATTENDING',hornDuty:b.hornDuty,commanderDuty:b.commanderDuty});
-   if(assigned.horn&&old?.horn_capable!==true){const pref=(await tx.query('SELECT horn_capable,horn_requirements_ack FROM pb_preferred_profiles WHERE guild_id=$1 AND user_id=$2',[guildId,b.playerId])).rows[0];if(!pref?.horn_capable||!pref?.horn_requirements_ack)fail('This captain has not acknowledged the Horn requirements.');}
+   if(assigned.horn&&old?.horn_capable!==true)fail('This captain has not said they can play Horn on their signup.');
    const conflicts=(await tx.query('SELECT * FROM pb_signups WHERE battle_id=$1 AND user_id IS DISTINCT FROM $2 AND (($3::text IS NOT NULL AND horn_duty=$3) OR ($4::text IS NOT NULL AND commander_duty=$4))',[battle.id,b.playerId,assigned.horn,assigned.commander])).rows;
    if(conflicts.length)fail(`${conflicts.map((r:any)=>r.display_name).join(', ')} already holds a requested duty. Reassign it in Manage Port Battle; nobody was displaced.`);
    if(confirmed&&!old?.confirmed_ship){const count=Number((await tx.query('SELECT COUNT(*) AS n FROM pb_signups WHERE battle_id=$1 AND confirmed_ship IS NOT NULL',[battle.id])).rows[0].n);if(count>=battle.team_size)fail('The confirmed roster is full.');}

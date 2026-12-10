@@ -7,8 +7,7 @@ export function allianceApiAllowed(path:string,method:string){
  if(method==='GET'&&['/v1/access','/v1/event-tool','/v1/event-tool/summary','/v1/community/diplomacy','/v1/community/diplomacy/chart','/v1/wosb/map','/v1/wosb/catalogue','/v1/wosb/builds','/v1/wosb/pb-config','/v1/wosb/pb-access','/v1/wosb/port-battles','/v1/wosb/port-battles/events','/v1/wosb/port-battle-templates'].includes(path))return true;
  if(method==='GET'&&/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}$/i.test(path))return true;
  if(/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}\/signup$/i.test(path))return ['POST','DELETE'].includes(method);
- if(path==='/v1/wosb/pb-preferences'||/^\/v1\/wosb\/pb-preferences\/rates\/[1-7]$/.test(path))return ['GET','PUT'].includes(method);
- if(/^\/v1\/event-tool\/(items|quests)\/[^/]+$/.test(path)||['/v1/event-tool/reminders','/v1/event-tool/earnings'].includes(path))return method==='PUT';
+  if(/^\/v1\/event-tool\/(items|quests)\/[^/]+$/.test(path)||['/v1/event-tool/reminders','/v1/event-tool/earnings'].includes(path))return method==='PUT';
  if(method==='GET'&&['summary','features','source-capabilities','history/search','community','stats','achievements','profile','preferences','recommendations','events'].some(s=>path==='/v1/music/'+s))return true;
  if(method==='GET'&&/^\/v1\/music\/room\/[a-f0-9-]{36}\/live$/i.test(path))return true;
  if(method==='POST'&&['/v1/music/actions','/v1/music/feedback','/v1/music/favorites','/v1/music/queue/reorder'].includes(path))return true;

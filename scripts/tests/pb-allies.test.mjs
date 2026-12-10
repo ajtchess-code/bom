@@ -9,8 +9,8 @@ test('allied membership, ownership and direct API requests are scoped',async()=>
  const ids=['11111111-1111-4111-8111-111111111111','22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333'];for(const [i,tag]of ['FAT','BOM','FAT'].entries())await query(`INSERT INTO pb_battles(id,guild_id,port_key,port_name,rate,team_size,signup_guild,created_by) VALUES($1,'guild','aruba','Aruba',3,10,$2,$3)`,[ids[i],tag,i===2?other:uid]);
  const list=await app.inject('/v1/wosb/port-battles');assert.equal(list.statusCode,200);assert.equal(list.json().length,2);
  assert.equal((await app.inject('/v1/wosb/port-battles/'+ids[1])).statusCode,404);
- const denied=await app.inject({method:'POST',url:'/v1/wosb/port-battles/'+ids[2]+'/guests',payload:{name:'Guest',ships:['Anson']}});assert.equal(denied.statusCode,403);
- const allowed=await app.inject({method:'POST',url:'/v1/wosb/port-battles/'+ids[0]+'/guests',payload:{name:'Guest',ships:['Anson']}});assert.equal(allowed.statusCode,200,allowed.body);assert.equal((await app.inject({method:'PATCH',url:'/v1/wosb/port-battles/'+ids[0],payload:{signupGuild:'BOM'}})).statusCode,403);
+ const denied=await app.inject({method:'POST',url:'/v1/wosb/port-battles/'+ids[2]+'/guests',payload:{name:'Guest',roles:['Heavy']}});assert.equal(denied.statusCode,403);
+ const allowed=await app.inject({method:'POST',url:'/v1/wosb/port-battles/'+ids[0]+'/guests',payload:{name:'Guest',roles:['Heavy']}});assert.equal(allowed.statusCode,200,allowed.body);assert.equal((await app.inject({method:'PATCH',url:'/v1/wosb/port-battles/'+ids[0],payload:{signupGuild:'BOM'}})).statusCode,403);
  assert.equal((await app.inject({method:'POST',url:'/v1/wosb/port-battles',payload:{signupGuild:'BOM',portName:'Aruba'}})).statusCode,403);
  const created=await app.inject({method:'POST',url:'/v1/wosb/port-battles',payload:{signupGuild:'FAT',portName:'Aruba',attacker:'FAT',defender:'DED'}});assert.equal(created.statusCode,200,created.body);const saved=await query('SELECT signup_guild,created_by FROM pb_battles WHERE id=$1',[created.json().id]);assert.equal(saved.rows[0].signup_guild,'FAT');assert.equal(saved.rows[0].created_by,uid);
  await query(`INSERT INTO pb_discord_settings(guild_id,guild_catalog) VALUES('guild',$1::jsonb) ON CONFLICT(guild_id) DO UPDATE SET guild_catalog=EXCLUDED.guild_catalog`,[JSON.stringify([{tag:'FAT',allied:true}])]);
@@ -20,14 +20,14 @@ test('allied membership, ownership and direct API requests are scoped',async()=>
  assert.equal((await app.inject({method:'PATCH',url:'/v1/wosb/port-battles/'+ids[0],payload:{reviewNotes:'',issueTags:[]}})).statusCode,200);review=(await query('SELECT * FROM pb_battle_reviews WHERE battle_id=$1',[ids[0]])).rows[0];assert.equal(review.notes,null);assert.deepEqual(review.issue_tags,[]);assert.equal(review.result,'WIN');
  const selfUrl='/v1/wosb/port-battles/'+ids[0]+'/signup';
  await query("UPDATE pb_battles SET rate=3,starts_at=now()-interval '1 hour' WHERE id=$1",[ids[0]]);
- {const response=await app.inject({method:'POST',url:selfUrl,payload:{ships:['Anson']}});assert.equal(response.statusCode,200,response.body);}
- await query("UPDATE pb_signups SET confirmed_ship='Anson',horn_duty='Primary Horn',formation='Mainline',commander_duty='Fleet Commander',flare_duty='Red Flare' WHERE battle_id=$1 AND user_id=$2",[ids[0],uid]);
- assert.equal((await app.inject({method:'POST',url:selfUrl,payload:{status:'WAITLIST',ships:['Anson']}})).statusCode,200);
+ {assert.equal((await app.inject({method:'POST',url:selfUrl,payload:{ships:['Anson']}})).statusCode,400);const response=await app.inject({method:'POST',url:selfUrl,payload:{roles:['Heavy']}});assert.equal(response.statusCode,200,response.body);}
+ await query("UPDATE pb_signups SET confirmed_ship='Heavy',horn_duty='Primary Horn',formation='Mainline',commander_duty='Fleet Commander',flare_duty='Red Flare' WHERE battle_id=$1 AND user_id=$2",[ids[0],uid]);
+ assert.equal((await app.inject({method:'POST',url:selfUrl,payload:{status:'WAITLIST',roles:['Heavy']}})).statusCode,200);
  const self=(await query('SELECT * FROM pb_signups WHERE battle_id=$1 AND user_id=$2',[ids[0],uid])).rows[0];for(const field of ['confirmed_ship','horn_duty','formation','commander_duty','flare_duty','build_id'])assert.equal(self[field],null,field);
  const signup=(await query('SELECT * FROM pb_signups WHERE battle_id=$1 AND guest_name IS NOT NULL',[ids[0]])).rows[0];
  const assignUrl='/v1/wosb/port-battles/'+ids[0]+'/assignments/'+signup.id;
  assert.equal((await app.inject({method:'PUT',url:assignUrl,payload:{confirmedShip:'Victory',assignmentVersion:signup.assignment_version}})).statusCode,400);
- const assigned=await app.inject({method:'PUT',url:assignUrl,payload:{confirmedShip:'Anson',assignmentVersion:signup.assignment_version}});assert.equal(assigned.statusCode,200,assigned.body);
+ const assigned=await app.inject({method:'PUT',url:assignUrl,payload:{confirmedShip:'Heavy',assignmentVersion:signup.assignment_version}});assert.equal(assigned.statusCode,200,assigned.body);
  assert.equal((await app.inject({method:'PUT',url:assignUrl,payload:{confirmedShip:null,assignmentVersion:signup.assignment_version}})).statusCode,409);
  await query("UPDATE pb_signups SET formation='Mainline',assignment_version=assignment_version+1 WHERE id=$1",[signup.id]);
  assert.equal((await app.inject({method:'POST',url:'/v1/wosb/port-battles/'+ids[0]+'/undo-last-assignment'})).statusCode,409);
