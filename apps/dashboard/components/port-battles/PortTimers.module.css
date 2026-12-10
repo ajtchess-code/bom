@@ -48,3 +48,6 @@
 .groupHead{list-style:none;margin:10px 0 2px;padding:0 4px;font-size:.8rem;font-weight:700;color:var(--cc-muted)}
 .groupHead:first-child{margin-top:0}
 .attack{color:#e7b04a!important}
+.fieldLabel{display:block;font-size:.8rem;color:var(--cc-muted);margin-bottom:4px}
+.timers button.clear{all:unset;cursor:pointer;color:var(--cc-accent);text-decoration:underline;font-size:.74rem}
+.group .wide{grid-column:1/-1}

@@ -110,8 +110,8 @@ function PortNow({ port }: { port: NonNullable<PortState> }) {
         </div>
         {port.windowHour != null && (
           <div>
-            <dt>Battle hour</dt>
-            <dd>{String(port.windowHour).padStart(2, "0")}:00 game time</dd>
+            <dt>Battle time</dt>
+            <dd>{String(port.windowHour).padStart(2, "0")}:00 in-game</dd>
           </div>
         )}
         <div>

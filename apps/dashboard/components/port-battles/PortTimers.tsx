@@ -3,6 +3,7 @@
 // Officers edit a port in place: owner, battle hour, start or clear protection, and mark a guild liberated (10 days).
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, gameSelectionToIso, shiftedLocalDate } from "./helpers";
+import BattleHourButtons from "../BattleHourButtons";
 import styles from "./PortTimers.module.css";
 
 type Liberation = { id: string; tag: string; liberatedAt: string; expiresAt: string };
@@ -237,12 +238,12 @@ export default function PortTimers({
                   <span className={styles.owner}>{p.ownerTag ?? "Unknown"}</span>
                 </div>
                 <div className={styles.cell}>
-                  <span className={styles.label}>Battle hour</span>
+                  <span className={styles.label}>Battle Time · In-Game</span>
                   {p.windowHour == null ? (
                     <span className={styles.muted}>Not set</span>
                   ) : (
                     <span>
-                      {pad(p.windowHour)}:00 game time
+                      {pad(p.windowHour)}:00 in-game
                       {next && (
                         <small>
                           {new Date(next).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} your time · in{" "}
@@ -381,17 +382,22 @@ function PortEditor({
           Owner
           <input list="pt-guilds" value={owner} maxLength={12} placeholder="Guild tag" onChange={(e) => setOwner(e.target.value.toUpperCase())} />
         </label>
-        <label>
-          Battle hour (game time)
-          <select value={hour} onChange={(e) => setHour(e.target.value)}>
-            <option value="">Not set</option>
-            {Array.from({ length: 24 }, (_, h) => (
-              <option key={h} value={h}>
-                {pad(h)}:00
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className={styles.wide}>
+          <span className={styles.fieldLabel}>Battle Time · In-Game</span>
+          <BattleHourButtons label="Battle Time · In-Game" value={hour === "" ? null : Number(hour)} onChange={(h) => setHour(String(h))} allowOtherHours />
+          <small className={styles.hint}>
+            Choose the hour exactly as it appears in-game, the same as when scheduling a battle. BOM applies the clock
+            offset and shows everyone their own time.
+            {hour !== "" && (
+              <>
+                {" "}
+                <button type="button" className={styles.clear} onClick={() => setHour("")}>
+                  Clear
+                </button>
+              </>
+            )}
+          </small>
+        </div>
         <label className={styles.wide}>
           Notes
           <input value={notes} maxLength={500} placeholder="Optional" onChange={(e) => setNotes(e.target.value)} />
