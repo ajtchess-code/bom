@@ -24,21 +24,6 @@ export const ARTWORK = {
     size: "1536×1024, landscape",
     describe: "Soft, faded Clash-style pirate harbor at golden hour, no characters. Sits behind the clan name and stats.",
   },
-  robRunBanner: {
-    file: "robrun-banner",
-    size: "1536×1024, landscape",
-    describe: "Rob Run style gritty painted concept art: a speedboat with a skull flag escaping a neon-lit desert-coast marina at dusk, police lights behind. Keep the right third calm.",
-  },
-  robRunBannerTall: {
-    file: "robrun-banner-tall",
-    size: "1024×1536, portrait",
-    describe: "Phone version of the Rob Run banner: a lone figure on a pier with a loot bag, the getaway boat waiting. Top 20% open sky for text.",
-  },
-  robRunCrew: {
-    file: "robrun-crew",
-    size: "1536×1024, transparent PNG",
-    describe: "Rob Run style character lineup: five original pirate-themed heist crew members, waist up, on a transparent background.",
-  },
 } as const;
 export type ArtKey = keyof typeof ARTWORK;
 
