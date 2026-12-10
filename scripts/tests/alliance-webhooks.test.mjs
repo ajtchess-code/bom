@@ -16,6 +16,7 @@ async function setup() {
   const pg = new PGlite();
   await pg.exec(`CREATE TABLE pb_battles(id uuid PRIMARY KEY,guild_id text,port_name text,attacker text,defender text,starts_at timestamptz,rate int,team_size int,signup_guild text,status text,created_at timestamptz DEFAULT now());CREATE TABLE pb_signups(id uuid PRIMARY KEY,battle_id uuid,confirmed_ship text);`);
   await pg.exec(await readFile(new URL("packages/db/migrations/130_alliance_schedule_webhooks.sql", root), "utf8"));
+  await pg.exec(await readFile(new URL("packages/db/migrations/131_alliance_webhook_identity.sql", root), "utf8"));
   const query = async (sql, a = []) => { const r = await pg.query(sql, a.map((v) => (Object.prototype.toString.call(v) === "[object Date]" ? v.toISOString() : v))); return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length }; };
   const dbx = { db: { query }, many: async (...a) => (await query(...a)).rows, oneOrNone: async (...a) => (await query(...a)).rows[0] ?? null, encryptCredential, decryptCredential };
   const context = vm.createContext({ console, process, URL, URLSearchParams, AbortSignal, setTimeout, fetch() { throw new Error("no network in tests"); } });
@@ -38,7 +39,7 @@ function discord() {
     if (method === "POST") { const m = String(++d.n); d.messages.set(m, body); return res(200, { id: m }); }
     if (!d.messages.has(id)) return res(404, { code: 10008 });
     if (method === "DELETE") { d.messages.delete(id); return res(204); }
-    d.messages.set(id, body); return res(200, { id });
+    d.messages.set(id, { ...d.messages.get(id), ...body }); return res(200, { id }); // an edit keeps the sender
   };
   d.count = (m) => d.calls.filter((c) => c.method === m).length;
   return d;
@@ -55,8 +56,9 @@ test("only real Discord webhook addresses are accepted", async () => {
 test("one message is posted once, then edited only when the schedule changes", async () => {
   const { pg, query, api } = await setup(), d = discord();
   let officer = false, uid = "ally", tags = ["FAT"], allied = ["FAT", "DED"];
+  let guilds = [{ tag: "FAT", name: "Plus Sized Pirates", logoUrl: "https://cdn.example/fat.png", allied: true }];
   const app = Fastify();
-  const engine = api.registerAllianceWebhooks(app, { guildId: "g", requireMember: async () => ({ member: true }), userId: () => uid, isOfficer: async () => officer, allyTags: async () => tags, alliedTags: async () => allied, fetcher: d.fetch });
+  const engine = api.registerAllianceWebhooks(app, { guildId: "g", requireMember: async () => ({ member: true }), userId: () => uid, isOfficer: async () => officer, allyTags: async () => tags, alliedTags: async () => allied, alliedGuilds: async () => guilds, fetcher: d.fetch });
   const call = (method, url = "", payload) => app.inject({ method, url: "/v1/wosb/alliance-webhooks" + url, ...(payload ? { payload } : {}) });
   try {
     assert.equal((await call("POST", "", { tag: "DED", url: URL_ })).statusCode, 400, "only for their own guild");
@@ -67,6 +69,8 @@ test("one message is posted once, then edited only when the schedule changes", a
     const stored = (await query("SELECT * FROM pb_alliance_webhooks")).rows[0];
     assert.ok(!JSON.stringify(stored).includes(TOKEN)); assert.ok(!(await call("GET")).body.includes(TOKEN));
     assert.equal(d.calls.find((c) => c.method === "POST").body.flags, 4096, "posted without a notification");
+    assert.equal(d.messages.get("1").username, "Plus Sized Pirates", "posted under the allied guild's own name");
+    assert.equal(d.messages.get("1").avatar_url, "https://cdn.example/fat.png");
     assert.match(d.messages.get("1").embeds[0].description, /No port battles/);
 
     for (let i = 0; i < 5; i++) await engine.sync();
@@ -107,5 +111,27 @@ test("one message is posted once, then edited only when the schedule changes", a
     assert.equal(d.calls.length, n, "a deleted webhook is left alone"); assert.equal((await call("GET")).json().connections[0].status, "DISCONNECTED");
     d.alive = true; assert.equal((await call("DELETE", "/" + id)).statusCode, 200); assert.equal((await query("SELECT * FROM pb_alliance_webhooks")).rows.length, 0);
     officer = false; tags = []; assert.equal((await call("GET")).statusCode, 403);
+  } finally { await app.close(); await pg.close(); }
+});
+
+test("each allied server sees the schedule from its own guild, and a rename replaces the message once", async () => {
+  const { pg, api } = await setup(), d = discord();
+  let guilds = [{ tag: "PAL", name: "PALADINS", allied: true }];
+  const app = Fastify();
+  const engine = api.registerAllianceWebhooks(app, { guildId: "g", requireMember: async () => ({ member: true }), userId: () => "officer", isOfficer: async () => true, allyTags: async () => [], alliedTags: async () => ["PAL"], alliedGuilds: async () => guilds, fetcher: d.fetch });
+  try {
+    assert.equal((await app.inject({ method: "POST", url: "/v1/wosb/alliance-webhooks", payload: { tag: "PAL", url: URL_ } })).statusCode, 200);
+    assert.equal(d.messages.get("1").username, "PALADINS"); assert.equal(d.messages.get("1").avatar_url, undefined, "no logo set");
+
+    guilds = [{ tag: "PAL", name: "Paladins", logoUrl: "https://cdn.example/pal.png", allied: true }];
+    await engine.sync(); await engine.sync(); await engine.sync(undefined, "refresh");
+    assert.equal(d.count("DELETE"), 1); assert.equal(d.count("POST"), 2); assert.equal(d.messages.size, 1);
+    const [msg] = [...d.messages.values()];
+    assert.equal(msg.username, "Paladins"); assert.equal(msg.avatar_url, "https://cdn.example/pal.png");
+
+    guilds = [{ tag: "PAL", name: "Discord Paladins", allied: true }];
+    await engine.sync();
+    assert.equal([...d.messages.values()][0].username, "PAL", "names Discord rejects fall back to the tag");
+    assert.equal(d.messages.size, 1);
   } finally { await app.close(); await pg.close(); }
 });
