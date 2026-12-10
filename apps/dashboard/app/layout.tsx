@@ -5,7 +5,14 @@ import { seasonFor } from "@bom/shared";
 
 export const metadata: Metadata = {
   title: { default: "Band of Misfits", template: "%s · Band of Misfits" },
-  icons: { icon: "/branding/defaults/crest-small.webp" },
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "64x64" },
+      { url: "/branding/defaults/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/branding/defaults/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/branding/defaults/apple-touch-icon.png",
+  },
   description:
     "Band of Misfits member portal for World of Sea Battles, Port Battles, the WoSB Wiki, music and server tools.",
 };

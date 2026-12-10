@@ -305,7 +305,9 @@ async function handlePbAdmin(interaction:any){
   await syncPortBattleDiscord(true);
   return void await editInteractionReply(interaction,'Port Battle schedule, signup cards and rosters refreshed.');
 }
-function pbStaticArt(kind:'signup'|'schedule'|'officers'='signup'){const base=pbDashboardUrl();if(!base)return null;const file=kind==='schedule'?'pb-schedule-banner.png':kind==='officers'?'pb-officers-banner.png':'pb-signups-banner.png';return `${base}/wosb/pb/${file}`;}
+/** Bump when the port battle banners or crest change, so Discord fetches the new pictures instead of its cached copies. */
+const PB_ART_VERSION='crest-2026-12';
+function pbStaticArt(kind:'signup'|'schedule'|'officers'='signup'){const base=pbDashboardUrl();if(!base)return null;const file=kind==='schedule'?'pb-schedule-banner.png':kind==='officers'?'pb-officers-banner.png':'pb-signups-banner.png';return `${base}/wosb/pb/${file}?v=${PB_ART_VERSION}`;}
 function pbMessageUrl(channelId:string,messageId:string){return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;}
 async function pbTextChannel(id:string|null){if(!id)return null;const ch=await client.channels.fetch(id).catch(()=>null);return ch?.isTextBased()&&'messages' in ch?ch as any:null;}
 const pbFetchMessage=fetchPBMessage;
@@ -443,7 +445,7 @@ async function processPbEmergencyReset(){
 const pbCleanedRosterChannels=new Set<string>();
 let pbSyncPromise:Promise<void>|null=null;
 let pbResyncRequested=false;
-function pbLegacyOptions(page=0){const base=pbDashboardUrl();return {base,guildId:guildId!,page,thumbnail:base?`${base}/wosb/pb/bom-logo.png`:null};}
+function pbLegacyOptions(page=0){const base=pbDashboardUrl();return {base,guildId:guildId!,page,thumbnail:base?`${base}/wosb/pb/bom-logo.png?v=${PB_ART_VERSION}`:null};}
 function pbSignupRows(b:any){if(b.status!=='OPEN')return [];return [pbRow(pbButton('Sign up',`pb:form:${b.id}`,3)),pbRow(pbButton('Running Late',`pb:late:${b.id}`),pbButton('Standby',`pb:waitlist:${b.id}`),pbButton('Tensioning (not in PB)',`pb:tension:${b.id}`)),pbRow(pbButton('I can no longer attend',`pb:leave:${b.id}`,4),pbButton('View My Signup',`pb:mine:${b.id}`))];}
 async function pbManagerAllowed(i:any){if(hasDashboardAdmin(i))return true;const cfg=await pbSettings();const roles=Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys?.()??[])];return Boolean(cfg?.manager_role_id&&roles.includes(String(cfg.manager_role_id)));}
 async function pbPanelForUser(kind:string,id:string,page:number,uid:string){const o=pbLegacyOptions(page);if(['signup','roster'].includes(kind)){const detail=await wosbApi(`/port-battles/${id}`,uid),cfg=await pbSettings(),guilds=typeof cfg?.guild_catalog==='string'?JSON.parse(cfg.guild_catalog):cfg?.guild_catalog??[];const art=await ensureBattleArtwork(detail.battle,guilds,o.base);detail.signups=await pbLiveNames(detail.signups??[]);return kind==='signup'?signupPanel(detail.battle,detail.signups,{...o,banner:art,rows:pbSignupRows(detail.battle)}):rosterPanel(detail.battle,detail.signups,{...o,banner:art});}const all=await wosbApi('/port-battles',uid),active=(Array.isArray(all)?all:[]).filter((b:any)=>['OPEN','CLOSED'].includes(b.status));return kind==='schedule'?schedulePanel(active,{...o,banner:pbStaticArt('schedule')}):indexPanel(active,{...o,banner:kind==='index'?pbStaticArt('signup'):null},kind==='rosterindex'?'roster':'signup');}

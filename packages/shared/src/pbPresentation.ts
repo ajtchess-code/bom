@@ -54,7 +54,7 @@ export function schedulePanels(active:any[],o:PanelOptions){
  for(const [tag,battles] of groups){const g=guilds.get(tag)??{tag};const emoji=g.emoji||o.dutyEmojis?.bom||'⚓';const header=`## ${emoji} ${text(g.tag??tag)}`;
  const lines=battles.map(b=>`**Battle of ${text(b.port_name)}**\n${text(b.attacker)} vs. ${text(b.defender)}\n${pbTimestamp(b.starts_at)}\n${pbRate(b.rate)} · ${Number(b.team_size)||20}v${Number(b.team_size)||20} · Confirmed **${Number(b.confirmed_count)||0}/${Number(b.team_size)||20}**${b.discord_signup_message_id&&b.discord_signup_channel_id?`\n[Open signup](https://discord.com/channels/${o.guildId}/${b.discord_signup_channel_id}/${b.discord_signup_message_id})`:''}`);
  const sections:string[]=[];let body=header;for(const line of lines){if(body.length+line.length>2700){sections.push(body);body=header+' · Continued';}body+='\n\n'+line;}sections.push(body+(lines.length?'':'\nNo port battles scheduled.'));
- const raw=g.logoUrl||'/wosb/pb/bom-logo.png',logo=raw.startsWith('/')?o.base+raw:raw;
+ const raw=g.logoUrl||'/wosb/pb/bom-logo.png?v=crest-2026-12',logo=raw.startsWith('/')?o.base+raw:raw;
  for(const content of sections)blocks.push(o.base||!raw.startsWith('/')?{type:9,components:[{type:10,content}],accessory:{type:11,media:{url:logo}}}:{type:10,content});
  }
  if(!blocks.length)blocks.push({type:10,content:'No port battles scheduled.'});
