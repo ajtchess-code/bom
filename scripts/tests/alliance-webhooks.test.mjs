@@ -1,7 +1,9 @@
 // Allied servers get one schedule message through their webhook, edited in place.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import vm from "node:vm";
 import { PGlite } from "@electric-sql/pglite";
 import Fastify from "fastify";
@@ -31,7 +33,7 @@ function discord() {
   const d = { calls: [], messages: new Map(), n: 0, alive: true, fail: null };
   d.fetch = async (url, init = {}) => {
     const u = new URL(url), method = init.method ?? "GET", body = init.body ? JSON.parse(init.body) : null, res = (s, b) => new Response(s === 204 ? null : JSON.stringify(b), { status: s });
-    assert.equal(u.origin, "https://discord.com"); d.calls.push({ method, body, path: u.pathname });
+    assert.equal(u.origin, "https://discord.com"); d.calls.push({ method, body, path: u.pathname, query: u.searchParams });
     if (d.fail) return res(...d.fail);
     if (!d.alive) return res(404, { code: 10015 });
     const id = u.pathname.split("/messages/")[1];
@@ -53,12 +55,19 @@ test("only real Discord webhook addresses are accepted", async () => {
   await pg.close();
 });
 
+/** Every text block in a Components v2 message. */
+const texts = (m) => JSON.stringify(m.components).match(/"content":"(?:[^"\\]|\\.)*"/g).map((x) => JSON.parse(x.slice(10))).join("\n");
+const { battleArtworkKey, battleArtworkRecords } = await import("../../packages/shared/dist/battleArtwork.js");
+const artDir = await mkdtemp(join(tmpdir(), "pb-art-"));
+const arubaKey = battleArtworkKey({ port_name: "Aruba" }, battleArtworkRecords({ attacker: "@everyone", defender: "DED" }, []));
+await writeFile(join(artDir, `${arubaKey}.png`), "png");
+
 test("one message is posted once, then edited only when the schedule changes", async () => {
   const { pg, query, api } = await setup(), d = discord();
   let officer = false, uid = "ally", tags = ["FAT"], allied = ["FAT", "DED"];
   let guilds = [{ tag: "FAT", name: "Plus Sized Pirates", logoUrl: "https://cdn.example/fat.png", allied: true }];
   const app = Fastify();
-  const engine = api.registerAllianceWebhooks(app, { guildId: "g", requireMember: async () => ({ member: true }), userId: () => uid, isOfficer: async () => officer, allyTags: async () => tags, alliedTags: async () => allied, alliedGuilds: async () => guilds, fetcher: d.fetch });
+  const engine = api.registerAllianceWebhooks(app, { guildId: "g", requireMember: async () => ({ member: true }), userId: () => uid, isOfficer: async () => officer, allyTags: async () => tags, alliedTags: async () => allied, alliedGuilds: async () => guilds, catalogue: async () => ({ saved: [] }), artDir, dashboard: "https://bom.test", fetcher: d.fetch });
   const call = (method, url = "", payload) => app.inject({ method, url: "/v1/wosb/alliance-webhooks" + url, ...(payload ? { payload } : {}) });
   try {
     assert.equal((await call("POST", "", { tag: "DED", url: URL_ })).statusCode, 400, "only for their own guild");
@@ -68,10 +77,13 @@ test("one message is posted once, then edited only when the schedule changes", a
     assert.equal((await call("POST", "", { tag: "FAT", url: URL_ })).statusCode, 409);
     const stored = (await query("SELECT * FROM pb_alliance_webhooks")).rows[0];
     assert.ok(!JSON.stringify(stored).includes(TOKEN)); assert.ok(!(await call("GET")).body.includes(TOKEN));
-    assert.equal(d.calls.find((c) => c.method === "POST").body.flags, 4096, "posted without a notification");
+    const firstPost = d.calls.find((c) => c.method === "POST");
+    assert.equal(firstPost.body.flags, (1 << 15) | (1 << 12), "Components v2, posted without a notification");
+    assert.equal(firstPost.query.get("with_components"), "true", "webhooks only send components when asked to");
+    assert.equal(firstPost.body.embeds, undefined); assert.equal(firstPost.body.content, undefined);
     assert.equal(d.messages.get("1").username, "Plus Sized Pirates", "posted under the allied guild's own name");
     assert.equal(d.messages.get("1").avatar_url, "https://cdn.example/fat.png");
-    assert.match(d.messages.get("1").embeds[0].description, /No port battles/);
+    assert.match(texts(d.messages.get("1")), /No port battles/);
 
     for (let i = 0; i < 5; i++) await engine.sync();
     assert.equal(d.count("PATCH"), 0, "nothing changed, nothing sent");
@@ -79,8 +91,12 @@ test("one message is posted once, then edited only when the schedule changes", a
     await query(`INSERT INTO pb_battles(id,guild_id,port_name,attacker,defender,starts_at,rate,team_size,signup_guild,status) VALUES($1,'g','Aruba','@everyone','DED',now()+interval '1 day',3,10,'BOM','OPEN')`, [b]);
     await Promise.all([engine.sync(), engine.sync()]);
     assert.equal(d.count("POST"), 1); assert.equal(d.count("PATCH"), 1); assert.equal(d.messages.size, 1);
-    const embed = d.messages.get("1").embeds[0];
-    assert.match(embed.fields[0].name, /^Aruba: everyone vs DED$/); assert.match(embed.fields[0].value, /<t:\d+:F>/); assert.deepEqual(d.messages.get("1").allowed_mentions, { parse: [] });
+    const msg = d.messages.get("1"), all = texts(msg);
+    assert.match(all, /### Aruba\n\*\*everyone\*\* vs \*\*DED\*\*/); assert.match(all, /<t:\d+:F>/); assert.deepEqual(msg.allowed_mentions, { parse: [] });
+    assert.equal(d.calls.find((c) => c.method === "PATCH").query.get("with_components"), "true");
+    const parts = msg.components[0].components;
+    assert.equal(parts.find((p) => p.type === 12).items[0].media.url, `https://bom.test/pb-art/${arubaKey}.png`, "the battle's banner is shown");
+    assert.equal(parts.find((p) => p.type === 9 && p.accessory.label === "Sign up").accessory.url, `https://bom.test/dashboard/port-battles?battle=${b}`);
 
     // Someone deletes the message: exactly one replacement.
     d.messages.clear(); await query("INSERT INTO pb_signups VALUES(gen_random_uuid(),$1,'Anson')", [b]);

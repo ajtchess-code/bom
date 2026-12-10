@@ -188,7 +188,8 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
   const alliedTags=async()=>{const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return schedulerTags({allianceScheduler:{role:true,tags:[]}},pbGuildCatalogue(cfg?.guild_catalog));};
   /** Allied guilds' names and logos, so each server's schedule is posted under its own guild name. */
   const alliedGuilds=async()=>{const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return pbGuildCatalogue(cfg?.guild_catalog).filter((g:any)=>g.allied===true);};
-  const webhooks=registerAllianceWebhooks(app,{guildId,requireMember,userId,allyTags,alliedTags,alliedGuilds,isOfficer:async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid)});
+  const savedGuildCatalogue=async()=>{const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return {saved:json(cfg?.guild_catalog,[]),defaults:DEFAULT_PB_GUILDS};};
+  const webhooks=registerAllianceWebhooks(app,{guildId,requireMember,userId,allyTags,alliedTags,alliedGuilds,catalogue:savedGuildCatalogue,isOfficer:async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid)});
   registerPBInvitations(app,{guildId,userId,pbManager});
   registerMisfitBattleActions(app,{guildId,requireMember,userId,pbManager,catalogue,ensure:ensureMisfitActions,signupConfig:()=>oneOrNone('SELECT signup_role_id,preferred_ship_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId])});
   app.get('/v1/wosb/catalogue',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;return catalogue();});
