@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {mergeGuildCatalogue,resolveCatalogueGuild} from './guildCatalogue.js';
 
 /** Bump when the banner design changes, so every banner is redrawn. */
-export const BATTLE_ARTWORK_VERSION='cinematic-factions-v10-clean-labels';
+export const BATTLE_ARTWORK_VERSION='cinematic-factions-v11-centred-names';
 
 /** The attacker and defender as the banner sees them. `saved` is the Guild Catalogue as stored. */
 export function battleArtworkRecords(b:{attacker?:string,defender?:string},saved:any[],defaults?:any[]){
