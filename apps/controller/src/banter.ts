@@ -1,4 +1,5 @@
 import {BANTER_VOICE,gazetteContext,seasonalVoice} from './banterKnowledge.js';
+import {wikiFactsContext} from './wikiFacts.js';
 import {MessageFlags,SlashCommandBuilder,PermissionFlagsBits,type Client,type Message,type ChatInputCommandInteraction} from 'discord.js';
 import {oneOrNone,db} from '@bom/db';
 import {banterTone,banterToneInstructions,seriousMoment,type BanterMode} from '@bom/shared';
@@ -98,9 +99,9 @@ async function contextFor(message:Message,limit:number,s:BanterSettings){
   return lines.slice(-Math.max(3,limit+1)).join('\n')+`\nReply to this message from ${(message.member?.displayName??message.author.username).slice(0,45)}: ${message.content.slice(0,600)}`;
 }
 
-async function generate(settings:BanterSettings,mode:BanterMode,input:string,triggeringText:string,sensitivity:'public'|'private'='private'){
+async function generate(settings:BanterSettings,mode:BanterMode,input:string,triggeringText:string,sensitivity:'public'|'private'='private',askerId=''){
   if(Date.now()<apiCoolingDownUntil)return null;
-  const knowledge=await gazetteContext(input);
+  const knowledge=await gazetteContext(input)+(askerId?await wikiFactsContext(triggeringText??'',askerId):'');
   const res=await openAIResponse({feature:'banter',sensitivity,model,instructions:BANTER_VOICE+seasonalVoice()+banterToneInstructions(mode,triggeringText,settings.aggression,settings.custom_instructions),input:input+knowledge,maxOutputTokens:320,timeoutMs:11_000});
   if(!res){apiCoolingDownUntil=Date.now()+15_000;return null;}
   return cleanOutput(res.text);
@@ -126,7 +127,7 @@ async function replyToMessage(message:Message,kind:Trigger,s:BanterSettings){
     const isPublic=Boolean(message.inGuild()&&(message.channel as any).permissionsFor?.(message.guild?.roles.everyone)?.has?.(PermissionFlagsBits.ViewChannel));
     const botId=message.client.user?.id;
     const triggeringText=botId?message.content.replaceAll(`<@${botId}>`,'').replaceAll(`<@!${botId}>`,''):message.content;
-    const output=await generate(s,kind==='spontaneous'?'spontaneous':'direct',history,triggeringText,isPublic?'public':'private');
+    const output=await generate(s,kind==='spontaneous'?'spontaneous':'direct',history,triggeringText,isPublic?'public':'private',String(message.author.id));
     if(!output){diag('ai_unavailable_or_skipped',{kind,channelId});if(kind!=='spontaneous')await message.reply({content:`Banter cannot generate a reply right now. ${aiFailureMessage('banter')}`,allowedMentions:{parse:[],repliedUser:false}}).catch(()=>{});return;}
     const sent=await message.reply({content:output,allowedMentions:{parse:[],repliedUser:false}});delivered=true;
     await rememberConversationReply(sent.id,'banter').catch(()=>{});await counted(kind,channelId,userId);

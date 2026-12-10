@@ -201,6 +201,15 @@ export function parseWikiPage(path: string, html: string, category = ""): WikiPa
   }
   const skip = new Set<Node>([...(h1 ? [h1] : []), ...(crumbsEl ? [crumbsEl] : []), ...(infoEl ? [infoEl] : [])]);
   const firstP = findAll(main, (e) => e.tag === "p").find((p) => !skip.has(p) && oneLine(textOf(p)).length > 20);
+  // Every heading gets an id, so the dashboard can list and link to sections.
+  const used = new Set<string>();
+  for (const h of findAll(main, (e) => /^h[2-4]$/.test(e.tag))) {
+    let id = h.attrs.id && /^[\w-]{1,80}$/.test(h.attrs.id) ? h.attrs.id : normalizeQuery(textOf(h)).replace(/ /g, "-").slice(0, 60) || "section";
+    let n = 2;
+    while (used.has(id)) id = `${id.replace(/-\d+$/, "")}-${n++}`;
+    used.add(id);
+    h.attrs.id = id;
+  }
   const headings = findAll(main, (e) => /^h[2-4]$/.test(e.tag)).map((h) => ({ level: Number(h.tag[1]), id: h.attrs.id && /^[\w-]{1,80}$/.test(h.attrs.id) ? h.attrs.id : "", text: oneLine(textOf(h)) }));
   // Tables for answering questions, each tagged with the heading it sits under.
   const tables: WikiTable[] = [];

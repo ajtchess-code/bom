@@ -1,5 +1,6 @@
 import {createPBOperations} from './pbOperations.js';
 import {syncAarPosts} from './pbAarPost.js';
+import {wikiQuestionish,wikiTopic} from './wikiFacts.js';
 import {handleEventDonationRequests} from './eventDonationRequests.js';
 import {compendiumCommands,compendiumCommandNames,handleCompendiumAutocomplete,handleCompendiumCommand} from "./compendium.js";
 import {secretSantaCommands,installSecretSanta,handleSecretSantaInteraction} from "./secretSanta.js";
@@ -159,6 +160,8 @@ registerConversationMatcher('wiki',250,async message=>{
  if(askChannelCache.channel===message.channelId)return false;
  if(mention&&/\b(?:custom roles?|guild rules?|server rules?|trade rules?|trade access|apply to bom|join bom|request a role)\b/i.test(raw))return false;
  if(mention&&(banterShouldDeferToWiki(raw,botId)||!await banterOwnsMention(message)))return true;
+ // A question about something the wiki covers goes to the wiki, however it's typed ("ansn armour?").
+ if(mention&&wikiQuestionish(raw)&&await wikiTopic(raw,String(message.author?.id??'')))return true;
  if(mention)return false;
  const s=await wikiConversationSettings();return s.enabled&&s.channels.includes(String(message.channelId))&&wikiQuestionCandidate(raw);
 });
