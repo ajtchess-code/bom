@@ -36,8 +36,8 @@ test('expired drafts cannot create empty signups at any step',async()=>{
  }
 });
 test('final submit preserves late minutes and acknowledged horn preference',async()=>{
- const h=harness({ships:['Anson'],preferred:['Anson'],status:'LATE',lateMinutes:35,hornCapable:true,hornPreferred:true});await h.f.pbFinishDetailed(h.i,'battle',['Red Flare']);
- const body=h.calls.find(x=>x[0]==='api')[1];assert.equal(body.status,'LATE');assert.equal(body.lateMinutes,35);assert.equal(body.hornPreferred,true);assert.deepEqual(body.flareCapabilities,['Red Flare']);assert.equal(h.saved,null);
+ const h=harness({ships:['Anson'],preferred:['Anson'],status:'LATE',lateMinutes:35,hornCapable:true,hornPreferred:true});await h.f.pbFinishDetailed(h.i,'battle',['Gold Flare','Red Flare']);
+ const body=h.calls.find(x=>x[0]==='api')[1];assert.equal(body.status,'LATE');assert.equal(body.lateMinutes,35);assert.equal(body.hornPreferred,true);assert.deepEqual(body.flareCapabilities,['Gold Flare'],'the retired red flare is dropped');assert.equal(h.saved,null);
 });
 test('invalid empty draft fails before saving',()=>{assert.throws(()=>draft.detailedSignupBody({ships:[]},[],'Captain'),/expired/)});
 test('controller TypeScript remains syntactically valid',()=>{assert.ok(stripTypeScriptTypes(source).length>0)});

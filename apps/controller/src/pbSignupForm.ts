@@ -28,7 +28,6 @@ export const ATTENDANCE = [
 export const DUTIES = [
   { value: "HORN", label: "I can play Horn", description: "I have the Horn loadout and stock" },
   { value: "HORN_PREF", label: "I'd like to play Horn" },
-  { value: "Red Flare", label: "Red flare" },
   { value: "Gold Flare", label: "Gold flare" },
 ] as const;
 
@@ -189,7 +188,7 @@ export function parseSignupForm(fields: Fields, ships: string[], displayName: st
       preferredShips: preferred,
       hornCapable,
       hornPreferred: duties.has("HORN_PREF"),
-      flareCapabilities: ["Red Flare", "Gold Flare"].filter((f) => duties.has(f)),
+      flareCapabilities: ["Gold Flare"].filter((f) => duties.has(f)),
     },
     attendanceLabel: attendance.label,
   };

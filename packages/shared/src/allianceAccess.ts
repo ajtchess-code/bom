@@ -31,7 +31,7 @@ export function allianceSchedulerApiAllowed(path:string,method:string){
  if(action===null)return method==='PATCH';
  if(method==='GET')return action==='/cancellation-status';
  if(method==='POST')return ['/cancel','/reschedule','/guests','/manager-signup','/undo-last-assignment','/result'].includes(action);
- return method==='PUT'&&(action==='/targets'||/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
+ return method==='PUT'&&(/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
 }
 export function allianceOnlyRole(roles:string[],cfg:any,admin=false){const members=[cfg?.member_role_id,cfg?.bom2_member_role_id,cfg?.afk_role_id,cfg?.bom2_afk_role_id,...(cfg?.leave_member_role_ids??[])].filter(Boolean);return !admin&&Boolean(cfg?.alliance_role_id&&roles.includes(cfg.alliance_role_id))&&!members.some(id=>roles.includes(id));}
 export function dashboardRoleScope(roles:string[],cfg:any,admin=false):'MEMBER'|'ALLIANCE'|'GUEST'{

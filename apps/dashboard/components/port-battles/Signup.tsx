@@ -156,13 +156,10 @@ export function DetailedSignup({
           )}
         </div>
         <fieldset className="pbFlareSignup">
-          <legend>Signal Flare Duties · Volunteer</legend>
-          <p>
-            Choose every signal flare color you can handle. Admiralty assigns a single flare duty when
-            confirming the fleet.
-          </p>
+          <legend>Gold Flare · Volunteer</legend>
+          <p>Tick this if you can carry the gold flare. Officers assign it when confirming the fleet.</p>
           <div className="pbFlareChoices">
-            {["Red Flare", "Gold Flare"].map((color) => (
+            {["Gold Flare"].map((color) => (
               <label key={color}>
                 <input
                   type="checkbox"
@@ -193,166 +190,6 @@ export function DetailedSignup({
         </div>
       </form>
     </div>
-  );
-}
-export function TargetsButton({
-  ships,
-  current,
-  teamSize,
-  rate,
-  onSave,
-}: {
-  ships: string[];
-  current: any;
-  teamSize: number;
-  rate: number;
-  onSave: (v: any) => Promise<void>;
-}) {
-  const [open, setOpen] = useState(false),
-    [values, setValues] = useState<Record<string, number>>({ ...current }),
-    [templates, setTemplates] = useState<any[]>([]);
-  const [saving, setSaving] = useState(false),
-    [error, setError] = useState("");
-  const key = `bom:pb-target-templates:${rate}:${teamSize}`;
-  useEffect(() => {
-    if (!open) return;
-    try {
-      setTemplates(JSON.parse(localStorage.getItem(key) || "[]"));
-    } catch {
-      setTemplates([]);
-    }
-  }, [open, key]);
-  function saveTemplate() {
-    const name = prompt("Template name", `${rateLabel(rate)} ${teamSize}v${teamSize}`)?.trim();
-    if (!name) return;
-    const next = [{ name, values: { ...values } }, ...templates.filter((x: any) => x.name !== name)].slice(
-      0,
-      8,
-    );
-    setTemplates(next);
-    localStorage.setItem(key, JSON.stringify(next));
-  }
-  function removeTemplate(name: string) {
-    const next = templates.filter((x: any) => x.name !== name);
-    setTemplates(next);
-    localStorage.setItem(key, JSON.stringify(next));
-  }
-  return (
-    <>
-      <button
-        className="outlineButton"
-        onClick={() => {
-          setValues({ ...current });
-          setError("");
-          setOpen(true);
-        }}
-      >
-        Ship Targets
-      </button>
-      {open &&
-        createPortal(
-          <div className="modalBackdrop">
-            <form
-              className="panel pbModal"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                if (saving) return;
-                setSaving(true);
-                setError("");
-                try {
-                  await onSave(values);
-                  setOpen(false);
-                } catch (e: any) {
-                  setError(e.message || "Could not save targets.");
-                } finally {
-                  setSaving(false);
-                }
-              }}
-            >
-              {error && <p role="alert">{error}</p>}
-              <fieldset disabled={saving} className="uiBareFieldset">
-                <div className="panelHead">
-                  <div>
-                    <h2>Ship Targets</h2>
-                    <span>
-                      Total {Object.values(values).reduce<number>((a, b) => a + Number(b || 0), 0)}/{teamSize}
-                    </span>
-                  </div>
-                  <button type="button" onClick={() => setOpen(false)}>
-                    ×
-                  </button>
-                </div>
-                {templates.length > 0 && (
-                  <div className="pbTargetTemplates">
-                    <span>Saved templates</span>
-                    {templates.map((t: any) => (
-                      <div key={t.name}>
-                        <button type="button" onClick={() => setValues({ ...t.values })}>
-                          {t.name}
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Delete ${t.name}`}
-                          onClick={() => removeTemplate(t.name)}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="controlRow pbTargetQuick">
-                  <button type="button" className="tinyButton" onClick={saveTemplate}>
-                    Save current as template
-                  </button>
-                  <button type="button" className="tinyButton" onClick={() => setValues({})}>
-                    Clear targets
-                  </button>
-                </div>
-                <div className="pbTargetGrid">
-                  {ships.map((s) => (
-                    <label key={s}>
-                      <span>{s}</span>
-                      <span className="pbTargetStepper">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setValues((v) => ({
-                              ...v,
-                              [s]: Math.max(0, Number(v[s] ?? 0) - 1),
-                            }))
-                          }
-                        >
-                          −1
-                        </button>
-                        <output>{values[s] ?? 0}</output>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setValues((v) => ({
-                              ...v,
-                              [s]: Math.min(teamSize, Number(v[s] ?? 0) + 1),
-                            }))
-                          }
-                        >
-                          +1
-                        </button>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-                <button
-                  className="goldButton"
-                  disabled={Object.values(values).reduce<number>((a, b) => a + Number(b || 0), 0) > teamSize}
-                >
-                  Save Targets
-                </button>
-              </fieldset>
-            </form>
-          </div>,
-          document.body,
-        )}
-    </>
   );
 }
 export function PreferredShipsModal({
@@ -666,7 +503,7 @@ export function GuestSignupModal({
         <fieldset className="pbFlareSignup">
           <legend>Signal Flare volunteering</legend>
           <div className="pbFlareChoices">
-            {["Red Flare", "Gold Flare"].map((color) => (
+            {["Gold Flare"].map((color) => (
               <label key={color}>
                 <input
                   type="checkbox"

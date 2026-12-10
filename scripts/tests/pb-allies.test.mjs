@@ -13,9 +13,6 @@ test('allied membership, ownership and direct API requests are scoped',async()=>
  const allowed=await app.inject({method:'POST',url:'/v1/wosb/port-battles/'+ids[0]+'/guests',payload:{name:'Guest',ships:['Anson']}});assert.equal(allowed.statusCode,200,allowed.body);assert.equal((await app.inject({method:'PATCH',url:'/v1/wosb/port-battles/'+ids[0],payload:{signupGuild:'BOM'}})).statusCode,403);
  assert.equal((await app.inject({method:'POST',url:'/v1/wosb/port-battles',payload:{signupGuild:'BOM',portName:'Aruba'}})).statusCode,403);
  const created=await app.inject({method:'POST',url:'/v1/wosb/port-battles',payload:{signupGuild:'FAT',portName:'Aruba',attacker:'FAT',defender:'DED'}});assert.equal(created.statusCode,200,created.body);const saved=await query('SELECT signup_guild,created_by FROM pb_battles WHERE id=$1',[created.json().id]);assert.equal(saved.rows[0].signup_guild,'FAT');assert.equal(saved.rows[0].created_by,uid);
- const targetUrl='/v1/wosb/port-battles/'+ids[0]+'/targets';
- for(const shipTargets of [{Anson:-1},{Anson:1.5},{Anson:'2'},[],{Anson:11}])assert.equal((await app.inject({method:'PUT',url:targetUrl,payload:{shipTargets}})).statusCode,400);
- assert.equal((await app.inject({method:'PUT',url:targetUrl,payload:{shipTargets:{Anson:2}}})).statusCode,200);
  await query(`INSERT INTO pb_discord_settings(guild_id,guild_catalog) VALUES('guild',$1::jsonb) ON CONFLICT(guild_id) DO UPDATE SET guild_catalog=EXCLUDED.guild_catalog`,[JSON.stringify([{tag:'FAT',allied:true}])]);
  await query(`INSERT INTO pb_battle_reviews(battle_id,guild_id,result,issue_tags,notes,recorded_by) VALUES($1,'guild','WIN','["Good comms"]'::jsonb,'Original notes',$2)`,[ids[0],uid]);
  const reviewPatch=await app.inject({method:'PATCH',url:'/v1/wosb/port-battles/'+ids[0],payload:{reviewNotes:'Updated notes'}});assert.equal(reviewPatch.statusCode,200,reviewPatch.body);
