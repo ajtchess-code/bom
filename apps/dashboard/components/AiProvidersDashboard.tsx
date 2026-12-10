@@ -202,6 +202,7 @@ export default function AiProvidersDashboard({ initial }: { initial: Initial }) 
             </small>
             <button
               type="button"
+              className="outlineButton"
               onClick={() => void testProvider(p)}
               disabled={testing !== null || !providers[p]?.configured}
             >

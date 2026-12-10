@@ -773,7 +773,7 @@ export default function MusicPlatformAdmin() {
                 />{" "}
                 Enabled
               </label>
-              <button onClick={() => void saveAchievement(a)}>Save</button>
+              <button className="outlineButton" onClick={() => void saveAchievement(a)}>Save</button>
             </article>
           ))}
         </div>

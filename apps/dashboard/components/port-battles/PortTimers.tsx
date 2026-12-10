@@ -1,7 +1,7 @@
 "use client";
 // Port Timers: every port with its owner, daily battle hour, protection and liberated guilds, with live countdowns.
 // Officers edit a port in place: owner, battle hour, start or clear protection, and mark a guild liberated (10 days).
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, gameSelectionToIso, shiftedLocalDate } from "./helpers";
 import styles from "./PortTimers.module.css";
 
@@ -19,6 +19,7 @@ type Port = {
   liberations: Liberation[];
 };
 type Filter = "all" | "protected" | "available" | "liberated";
+type Sort = "name" | "alliance" | "next";
 
 const rate = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"} rate`;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -36,17 +37,34 @@ export default function PortTimers({
   initial,
   officer,
   guilds,
+  alliance,
   gameTimeOffsetMinutes,
 }: {
   initial: { ports: Port[]; liberationDays: number };
   officer: boolean;
   guilds: string[];
+  /** BOM plus the guilds marked allied in Admin › Port Battles. */
+  alliance: string[];
   gameTimeOffsetMinutes: number;
 }) {
   const [ports, setPorts] = useState<Port[]>(initial.ports);
   const [now, setNow] = useState(() => Date.now());
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
+  const [sort, setSortState] = useState<Sort>(() => {
+    try {
+      const v = localStorage.getItem("bom:port-timers:sort");
+      return v === "alliance" || v === "next" ? v : "name";
+    } catch {
+      return "name";
+    }
+  });
+  const setSort = (v: Sort) => {
+    setSortState(v);
+    try {
+      localStorage.setItem("bom:port-timers:sort", v);
+    } catch {}
+  };
   const [editing, setEditing] = useState<string | null>(null);
   const [error, setError] = useState("");
 
@@ -60,13 +78,35 @@ export default function PortTimers({
     };
   }, []);
 
-  /** Next time the port's daily battle hour comes round, in the viewer's own time. */
-  const nextWindow = (hour: number) => {
-    for (const day of [0, 1]) {
+  /** Next time the port's daily battle hour comes round after `from` (now by default), in the viewer's own time. */
+  const nextWindow = (hour: number, from = now) => {
+    for (let day = -1; day <= 35; day++) {
       const at = new Date(gameSelectionToIso(shiftedLocalDate(day), hour, gameTimeOffsetMinutes)).getTime();
-      if (at > now) return at;
+      if (at > from) return at;
     }
     return null;
+  };
+  const ours = new Set(alliance.map((t) => t.toUpperCase()));
+  const side = (p: Port) => (!p.ownerTag ? "unknown" : p.ownerTag.toUpperCase() === "BOM" ? "bom" : ours.has(p.ownerTag.toUpperCase()) ? "ally" : "other");
+  /**
+   * When BOM can next attack the port: its next battle hour once protection has ended and once any liberation that
+   * bars BOM from it has run out. Null when the battle hour isn't recorded.
+   */
+  const attackWindow = (p: Port) => {
+    if (p.windowHour == null) return null;
+    let from = now,
+      reason = "";
+    if (p.protectionUntil && new Date(p.protectionUntil).getTime() > from) {
+      from = new Date(p.protectionUntil).getTime();
+      reason = "after protection";
+    }
+    const barred = p.liberations.find((l) => l.tag.toUpperCase() === "BOM" && new Date(l.expiresAt).getTime() > now);
+    if (barred && new Date(barred.expiresAt).getTime() > from) {
+      from = new Date(barred.expiresAt).getTime();
+      reason = "after BOM's liberation";
+    }
+    const at = nextWindow(p.windowHour, from);
+    return at ? { at, reason } : null;
   };
   const protectedNow = (p: Port) => Boolean(p.protectionUntil && new Date(p.protectionUntil).getTime() > now);
   const liberatedNow = (p: Port) => p.liberations.filter((l) => new Date(l.expiresAt).getTime() > now);
@@ -83,10 +123,33 @@ export default function PortTimers({
               : filter === "liberated"
                 ? liberatedNow(p).length > 0
                 : true,
-        ),
+        )
+        .sort((a, b) => {
+          if (sort === "alliance") {
+            const order = { bom: 0, ally: 1, other: 2, unknown: 3 };
+            return order[side(a)] - order[side(b)] || String(a.ownerTag ?? "").localeCompare(String(b.ownerTag ?? "")) || a.name.localeCompare(b.name);
+          }
+          if (sort === "next") {
+            // Targets first, soonest window first; ports we or our allies hold, and unknown hours, at the end.
+            const rank = (p: Port) => (side(p) === "bom" || side(p) === "ally" ? 2 : attackWindow(p) ? 0 : 1);
+            return rank(a) - rank(b) || (attackWindow(a)?.at ?? Infinity) - (attackWindow(b)?.at ?? Infinity) || a.name.localeCompare(b.name);
+          }
+          return a.name.localeCompare(b.name);
+        }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [ports, filter, query, now],
+    [ports, filter, query, now, sort],
   );
+  /** Group headings for the alliance sort, and for the targets / ours split in the next-window sort. */
+  const groupOf = (p: Port) =>
+    sort === "alliance"
+      ? { bom: "Held by BOM", ally: "Held by our allies", other: "Held by other guilds", unknown: "Owner not recorded" }[side(p)]
+      : sort === "next"
+        ? side(p) === "bom" || side(p) === "ally"
+          ? "Held by BOM and allies"
+          : attackWindow(p)
+            ? "Next attack windows"
+            : "Battle hour not recorded"
+        : null;
   const counts = {
     protected: ports.filter(protectedNow).length,
     available: ports.filter((p) => !protectedNow(p) && !p.protectionUsed).length,
@@ -120,6 +183,15 @@ export default function PortTimers({
           onChange={(e) => setQuery(e.target.value)}
         />
       </header>
+      <div className={styles.toolbar}>
+      <label className={styles.sort}>
+        Sort
+        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+          <option value="name">Port name</option>
+          <option value="alliance">Our alliance first</option>
+          <option value="next">Next attack window</option>
+        </select>
+      </label>
       <nav className={styles.filters} aria-label="Filter ports">
         {(
           [
@@ -134,19 +206,25 @@ export default function PortTimers({
           </button>
         ))}
       </nav>
+      </div>
       {error && (
         <p className={styles.error} role="alert">
           {error}
         </p>
       )}
       <ol className={styles.list}>
-        {shown.map((p) => {
+        {shown.map((p, index) => {
+          const group = groupOf(p),
+            newGroup = group && (index === 0 || groupOf(shown[index - 1]) !== group),
+            attack = side(p) === "bom" || side(p) === "ally" ? null : attackWindow(p);
           const prot = protectedNow(p),
             libs = liberatedNow(p),
             next = p.windowHour == null ? null : nextWindow(p.windowHour),
             open = editing === p.key;
           return (
-            <li key={p.key} className={styles.port} data-open={open || undefined}>
+            <Fragment key={p.key}>
+            {newGroup && <li className={styles.groupHead} aria-hidden>{group}</li>}
+            <li className={styles.port} data-open={open || undefined}>
               <div className={styles.row}>
                 <div className={styles.name}>
                   <strong>{p.name}</strong>
@@ -169,6 +247,11 @@ export default function PortTimers({
                         <small>
                           {new Date(next).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} your time · in{" "}
                           {left(next - now)}
+                        </small>
+                      )}
+                      {attack && (attack.reason || attack.at !== next) && (
+                        <small className={styles.attack}>
+                          Next attack {new Date(attack.at).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })} · in {left(attack.at - now)} ({attack.reason})
                         </small>
                       )}
                     </span>
@@ -221,7 +304,7 @@ export default function PortTimers({
                   )}
                 </div>
                 {officer && (
-                  <button className={styles.edit} aria-expanded={open} onClick={() => setEditing(open ? null : p.key)}>
+                  <button className={`outlineButton ${styles.edit}`} aria-expanded={open} onClick={() => setEditing(open ? null : p.key)}>
                     {open ? "Done" : "Edit"}
                   </button>
                 )}
@@ -240,6 +323,7 @@ export default function PortTimers({
                 />
               )}
             </li>
+            </Fragment>
           );
         })}
       </ol>
@@ -312,7 +396,7 @@ function PortEditor({
           Notes
           <input value={notes} maxLength={500} placeholder="Optional" onChange={(e) => setNotes(e.target.value)} />
         </label>
-        <button disabled={busy}>Save port</button>
+        <button className="goldButton" disabled={busy}>Save port</button>
         {owner && owner !== (port.ownerTag ?? "") && (
           <small className={styles.hint}>A new owner starts with protection available again.</small>
         )}
@@ -346,9 +430,9 @@ function PortEditor({
           ))}
         </div>
         <div className={styles.actions}>
-          <button disabled={busy || !protectionSet}>{protectedNow ? "Update protection" : "Start protection"}</button>
+          <button className="goldButton" disabled={busy || !protectionSet}>{protectedNow ? "Update protection" : "Start protection"}</button>
           {protectedNow && (
-            <button type="button" disabled={busy} onClick={() => void run(() => onSave({ protection: null }))}>
+            <button className="outlineButton" type="button" disabled={busy} onClick={() => void run(() => onSave({ protection: null }))}>
               End protection
             </button>
           )}
@@ -380,7 +464,7 @@ function PortEditor({
           Guild liberated from {port.name}
           <input list="pt-guilds" value={freed} maxLength={12} placeholder="Guild tag" onChange={(e) => setFreed(e.target.value.toUpperCase())} />
         </label>
-        <button disabled={busy || !freed.trim()}>Mark liberated · {days} days</button>
+        <button className="goldButton" disabled={busy || !freed.trim()}>Mark liberated · {days} days</button>
         <small className={styles.hint}>Marking a guild again restarts its {days} days.</small>
       </form>
     </div>

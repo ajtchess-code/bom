@@ -25,6 +25,7 @@ export default async function PortTimersPage() {
       initial={timers}
       officer={officer}
       guilds={[...new Set<string>(["BOM", ...guilds])].sort()}
+      alliance={["BOM", ...(config.guilds ?? []).filter((g: any) => g.allied === true).map((g: any) => String(g.tag ?? "").toUpperCase()).filter(Boolean)]}
       gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes ?? 60)}
     />
   );

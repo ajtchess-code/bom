@@ -106,8 +106,8 @@ export default function PortBattlesDashboard(p:Props){
  function slot(s:any,i:number){
   const ship=s.confirmed_ship||'',newGroup=i===0||(lineup[i-1].confirmed_ship||'')!==ship,hornLabel=s.horn_duty?`${s.horn_duty} (click to remove)`:'Give the horn';
   return <li key={s.id} className={`${styles.slot} ${newGroup&&i>0?styles.slotBreak:''}`} draggable={!!editable&&!busy} onDragStart={e=>{setDrag({id:s.id,from:'fleet'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
-   {editable?<select className={styles.slotShip} aria-label={`Role for ${s.display_name}`} disabled={busy} value={ship} onChange={e=>void setShip(s,e.target.value)}><option value="">{AWAITING}…</option>{ships.map(v=><option key={v}>{v}</option>)}</select>:<span className={styles.slotShip}>{ship||AWAITING}</span>}
    <span className={styles.slotName}>{ratingBadge(s)}<span>{s.display_name}</span>{s.late_minutes?<small> +{s.late_minutes}m</small>:null}{otherChip(s)}</span>
+   {editable?<select className={styles.slotShip} aria-label={`Role for ${s.display_name}`} disabled={busy} value={ship} onChange={e=>void setShip(s,e.target.value)}><option value="">{AWAITING}…</option>{ships.map(v=><option key={v}>{v}</option>)}</select>:<span className={styles.slotShip}>{ship||AWAITING}</span>}
    <span className={styles.slotDuties}>
     {editable?<>
      <button className={styles.duty} aria-pressed={Boolean(s.flare_duty)} disabled={busy||!ship} title={s.flare_duty?'Gold flare (click to remove)':ship?'Give the gold flare':'Choose a role first'} aria-label={`Gold flare for ${s.display_name}`} onClick={()=>void toggleFlare(s)}>Flare</button>
@@ -128,9 +128,9 @@ export default function PortBattlesDashboard(p:Props){
   {!b?<section className={styles.empty}><h2>No active Port Battles</h2><p>Scheduled battles will appear here.</p></section>:<>
    <section className={styles.summary}><div><h2>{b.port_name}</h2><p>{b.attacker} <span>vs</span> {b.defender} · {rateLabel(b.rate)} · {fmt(b.starts_at)}</p><small>Signups remain available after start time until the battle is closed.</small></div><div className={styles.count}><b>{fleet.length}</b><span>confirmed / {b.team_size}</span></div></section>
    <div className={styles.toolbar}>
-    {p.signupAllowed&&b.status==='OPEN'&&<><button onClick={()=>setSignup(true)}>{self?'Edit my signups':'Sign up'}</button>{self&&<button disabled={busy} onClick={()=>void perform(async()=>{await api(`/port-battles/${b.id}/signup`,{method:'DELETE'});await load();setNotice('Your signup was removed.');})}>I can no longer attend</button>}</>}
-    {editable&&<><button onClick={()=>setGuest(true)}>{officer?'Add Guest / Discord member':'Add a captain'}</button><button onClick={()=>setManage(true)}>Manage Battle / AAR</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}
-    <button disabled={busy} onClick={()=>void perform(()=>load())}>Refresh</button>
+    {p.signupAllowed&&b.status==='OPEN'&&<><button className="goldButton" onClick={()=>setSignup(true)}>{self?'Edit my signups':'Sign up'}</button>{self&&<button className="outlineButton" disabled={busy} onClick={()=>void perform(async()=>{await api(`/port-battles/${b.id}/signup`,{method:'DELETE'});await load();setNotice('Your signup was removed.');})}>I can no longer attend</button>}</>}
+    {editable&&<><button className="outlineButton" onClick={()=>setGuest(true)}>{officer?'Add Guest / Discord member':'Add a captain'}</button><button className="outlineButton" onClick={()=>setManage(true)}>Manage Battle / AAR</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}
+    <button className="outlineButton" disabled={busy} onClick={()=>void perform(()=>load())}>Refresh</button>
    </div>
    {detail&&<div className={styles.board}>
     <aside className={styles.pool} onDragOver={e=>{if(editable&&drag?.from==='fleet')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('list');}}>
@@ -143,7 +143,7 @@ export default function PortBattlesDashboard(p:Props){
     </aside>
     <section className={styles.fleet} onDragOver={e=>{if(editable&&drag?.from==='list')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('fleet');}}>
      <header><h3>Confirmed Fleet <span className={styles.fleetCount}>{fleet.length} / {b.team_size}</span></h3>
-      {reserved>0&&<span className={styles.reserve} data-full={bomInFleet>=reserved||undefined} title="BOM is defending this 20v20, so 10 of the 20 places are kept for BOM captains.">BOM {Math.min(bomInFleet,reserved)} / {reserved} kept places</span>}
+      {reserved>0&&<span className={styles.reserve} data-full={bomInFleet>=reserved||undefined} title="BOM is defending this 20v20, so 10 of the 20 places are kept for BOM captains.">BOM {Math.min(bomInFleet,reserved)} / {reserved}</span>}
      </header>
      {lineup.length?<ol className={styles.lineup}>{lineup.map(slot)}</ol>:<p className={styles.dropzone}>{editable?'Drag names here, or press + next to a name.':'No captains confirmed yet.'}</p>}
     </section>

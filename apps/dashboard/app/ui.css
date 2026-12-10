@@ -397,7 +397,7 @@ body:before { display: none !important; }
 /* ==========================================================================
  * Buttons: primary, secondary, danger, small. Every legacy class maps here.
  * ======================================================================== */
-.commandDeck :is(.goldButton, .primaryAction, .outlineButton, .secondaryAction, .textButton, .dangerAction, .dangerButton, .uiButton) {
+.commandDeck :is(.goldButton, .primaryAction, button.primary, .outlineButton, .secondaryAction, .textButton, .dangerAction, .dangerButton, .uiButton) {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -415,12 +415,12 @@ body:before { display: none !important; }
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease !important;
 }
-.commandDeck :is(.goldButton, .primaryAction, .uiButton.primary) {
+.commandDeck :is(.goldButton, .primaryAction, button.primary, .uiButton.primary) {
   border: 1px solid transparent !important;
   background: var(--cc-accent) !important;
   color: var(--cc-on-accent) !important;
 }
-.commandDeck :is(.goldButton, .primaryAction, .uiButton.primary):hover:not(:disabled) { background: var(--cc-accent-hover) !important; }
+.commandDeck :is(.goldButton, .primaryAction, button.primary, .uiButton.primary):hover:not(:disabled) { background: var(--cc-accent-hover) !important; }
 .commandDeck :is(.outlineButton, .secondaryAction, .uiButton:not(.primary)) {
   border: 1px solid var(--cc-border-strong) !important;
   background: var(--cc-surface) !important;
@@ -434,16 +434,27 @@ body:before { display: none !important; }
   color: var(--cc-danger) !important;
 }
 .commandDeck :is(.dangerAction, .dangerButton):hover:not(:disabled) { background: color-mix(in srgb, var(--cc-danger) 12%, transparent) !important; }
-.commandDeck :is(.tinyButton, .miniButton, .compactButton) {
-  min-height: 28px !important;
-  padding: 4px 10px !important;
+/* Small buttons are the secondary button, just shorter: same type, weight, corners and colours. */
+.commandDeck :is(.tinyButton, .miniButton, .compactButton, .settingResetButton) {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  min-height: 32px !important;
+  padding: 5px 12px !important;
   border: 1px solid var(--cc-border-strong) !important;
-  border-radius: var(--cc-radius-sm) !important;
+  border-radius: var(--cc-radius) !important;
   background: var(--cc-surface) !important;
   color: var(--cc-text) !important;
-  font-size: 0.74rem !important;
-  font-weight: 600 !important;
+  font-family: var(--cc-font) !important;
+  font-size: 0.8rem !important;
+  font-weight: 650 !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0 !important;
+  text-transform: none !important;
+  box-shadow: none !important;
 }
+.commandDeck :is(.tinyButton, .miniButton, .compactButton, .settingResetButton):hover:not(:disabled) { border-color: var(--cc-accent) !important; background: var(--cc-surface-2) !important; }
 .commandDeck :is(.goldButton, .primaryAction, .outlineButton, .secondaryAction, .textButton, .dangerAction, .dangerButton, .uiButton, .tinyButton, .miniButton, .compactButton):disabled {
   opacity: 0.5 !important;
   cursor: not-allowed !important;
