@@ -14,8 +14,8 @@ const onMainDomain = async () => configuredPublicHosts().rootHosts.includes(requ
 export async function generateMetadata(): Promise<Metadata> {
   if (!(await onMainDomain())) return { title: { absolute: "Sign in to Band of Misfits" } };
   const { rootHosts } = configuredPublicHosts();
-  const title = "Band of Misfits: one crew, three games";
-  const description = "A gaming guild for World of Sea Battle port battles, Clash of Clans wars and Rob Run jobs. See what we play and apply to join.";
+  const title = "Band of Misfits: one crew, two games";
+  const description = "A gaming guild for World of Sea Battle port battles and Clash of Clans wars. See what we play and apply to join.";
   const base = `https://${rootHosts[0]}`;
   return {
     metadataBase: new URL(base),

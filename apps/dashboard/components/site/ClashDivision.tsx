@@ -133,7 +133,7 @@ export default function ClashDivision({ data, art }: { data: ClashData | null; a
                 <tbody>
                   {cwl.standings.map((s) => (
                     <tr key={s.rank} className={s.us ? styles.us : undefined}>
-                      <td className={styles.num}>{s.rank}</td>
+                      <td><span className={styles.rank} data-rank={s.rank}>{s.rank}</span></td>
                       <td><Clan badge={s.badge} name={s.name} /></td>
                       <td className={styles.num}>{s.stars}</td>
                       <td className={styles.num}>{pct(s.destruction)}</td>
@@ -301,7 +301,7 @@ export default function ClashDivision({ data, art }: { data: ClashData | null; a
 
         {c ? (
           <>
-            <dl className={styles.plank}>
+            <dl className={styles.strip}>
               <div><dt>Clan points</dt><dd>{short(c.points)}</dd></div>
               <div><dt>War record</dt><dd>{c.record ? [c.record.wins, c.record.ties, c.record.losses].filter((v) => v != null).join("-") : "Private"}</dd>{c.record?.winRate != null && <span>{c.record.winRate}% wins</span>}</div>
               <div><dt>Win streak</dt><dd>{c.warWinStreak ?? "–"}</dd></div>

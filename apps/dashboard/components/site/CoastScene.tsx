@@ -1,5 +1,4 @@
-// Original artwork: one night coastline shared by the guild's three divisions. The sea, the walled village and the
-// city are a single drawing, and each division's section shows its own stretch of the same shore.
+// Original artwork: one night coastline. The fleet at sea and the walled village on the headland are one drawing.
 import { useId } from "react";
 
 const SEA = "#12324a";
@@ -78,9 +77,6 @@ function Tower({ x, y, h, snow }: { x: number; y: number; h: number; snow: boole
   );
 }
 
-const BUILDINGS = [
-  [1168, 108, 58], [1218, 176, 52], [1266, 138, 46], [1306, 236, 60], [1360, 184, 50], [1402, 276, 54], [1452, 206, 58], [1506, 246, 50], [1550, 164, 62],
-];
 
 export default function CoastScene({ view = "0 0 1600 560", snow = false, className, label }: { view?: string; snow?: boolean; className?: string; label?: string }) {
   const id = useId().replaceAll(":", "");
@@ -121,36 +117,11 @@ export default function CoastScene({ view = "0 0 1600 560", snow = false, classN
       <path fill="#2a180e" d="M950 420v-22a18 18 0 0 1 36 0v22z" /><path stroke="#8a5a30" strokeWidth="3" d="M959 420v-32M968 420v-39M977 420v-32M951 402h34" />
       <Tower x={828} y={422} h={86} snow={snow} /><Tower x={1112} y={422} h={98} snow={snow} />
 
-      {/* The city, the shore road and the getaway */}
-      {BUILDINGS.map(([bx, h, w], b) => (
-        <g key={b}>
-          <rect x={bx} y={420 - h} width={w} height={h + 10} fill={b % 2 ? "#182a42" : "#20344f"} />
-          {snow && <rect x={bx - 2} y={416 - h} width={w + 4} height="6" rx="3" fill="#eef4fb" />}
-          {Array.from({ length: Math.floor(h / 19) * 3 }, (_, i) => {
-            const lit = rand(b * 60 + i);
-            return lit > 0.42 ? <rect key={i} x={num(bx + 8 + (i % 3) * ((w - 14) / 3))} y={num(430 - h + Math.floor(i / 3) * 19)} width="8" height="10" fill={lit > 0.93 ? "#7fb4ff" : "#ffc765"} opacity={num(0.45 + lit * 0.5)} /> : null;
-          })}
-        </g>
-      ))}
-      <path stroke="#20344f" strokeWidth="4" d="M1429 144V104" /><circle cx="1429" cy="102" r="4" fill="#ff5a4d" />
-      <path fill="#1b262f" d="M700 560Q712 478 742 446Q800 428 880 428Q1010 426 1140 434Q1180 420 1230 422H1600V560Z" /><path fill="#1b2636" d="M1070 486Q1110 440 1190 438H1600V486Z" />
-      {snow && <path fill="#dbe6f1" d="M1168 434q20 -3 40 -3h392v8h-432z" />}
-      <path stroke="#e8c15a" strokeWidth="3" strokeDasharray="26 20" d="M1130 463H1600" />
-      {[1196, 1346, 1496].map((lx) => <g key={lx}><path stroke="#3a4a60" strokeWidth="4" fill="none" d={`M${lx} 440V372q0 -10 14 -10h8`} /><circle cx={lx + 24} cy="364" r="5" fill="#ffd98a" /><path fill="#ffb54a" opacity=".13" d={`M${lx + 20} 366h8l34 74h-76z`} /></g>)}
-      <g transform="translate(1268 470)">
-        <path fill="#ffe09a" opacity=".28" d="M-12 -12L-118 -2V20L-12 -4Z" />
-        <path fill="#b3272d" d="M-14 2V-10Q-12 -17 4 -18L26 -20L44 -38Q48 -41 54 -41H92Q98 -41 102 -36L116 -19Q128 -17 128 -8V2Z" /><path fill="#7d181d" d="M-14 -3H128V4H-14Z" />
-        <path fill="#15243a" d="M34 -20L48 -34Q50 -36 54 -36H68V-20ZM73 -20V-36H92L106 -20Z" />
-        <circle cx="16" cy="4" r="13" fill="#0b121c" /><circle cx="16" cy="4" r="6" fill="#8c98a8" /><circle cx="98" cy="4" r="13" fill="#0b121c" /><circle cx="98" cy="4" r="6" fill="#8c98a8" />
-        <rect x="-15" y="-12" width="7" height="6" rx="2" fill="#fff2c8" />
-        <path fill="#c9a15a" d="M104 -38q2 -16 14 -16q13 0 15 17q1 14 -14 16q-12 0 -15 -17z" /><path fill="#8b6a32" d="M112 -54h13l-3 -8h-8z" />
-      </g>
-      <g transform="translate(1474 470)">
-        <circle cx="48" cy="-44" r="46" fill="#3f78ff" opacity=".3" /><circle cx="72" cy="-44" r="40" fill="#ff4a4a" opacity=".25" />
-        <path fill="#e8edf4" d="M-8 2V-12L24 -18L40 -36H84L102 -18L118 -14V2Z" /><path fill="#16273f" d="M-8 2V-9H118V2Z" /><path fill="#15243a" d="M32 -18L44 -32H60V-18ZM65 -18V-32H82L94 -18Z" />
-        <rect x="46" y="-43" width="14" height="7" rx="2" fill="#5b90ff" /><rect x="62" y="-43" width="14" height="7" rx="2" fill="#ff5a5a" />
-        <circle cx="20" cy="4" r="12" fill="#0b121c" /><circle cx="20" cy="4" r="5" fill="#8c98a8" /><circle cx="92" cy="4" r="12" fill="#0b121c" /><circle cx="92" cy="4" r="5" fill="#8c98a8" />
-      </g>
+      {/* The headland runs down into open water, with more of the fleet out past it */}
+      <path fill="#1b262f" d="M700 560Q712 478 742 446Q800 428 880 428Q1010 426 1140 434Q1220 440 1280 470Q1330 500 1380 560Z" />
+      <Ship x={1330} y={432} s={0.3} far />
+      <Ship x={1470} y={420} s={0.22} far />
+      <path stroke="#6fa3b8" strokeWidth="2.5" opacity=".35" fill="none" d="M1240 520q24 -9 48 0t48 0M1420 492q24 -9 48 0t48 0M1500 530q20 -8 40 0t40 0" />
 
       <path fill="#0a1c2e" d="M0 540q60 -10 120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0t120 0V560H0Z" />
     </svg>
