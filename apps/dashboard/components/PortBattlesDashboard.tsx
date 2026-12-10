@@ -92,7 +92,7 @@ export default function PortBattlesDashboard(p:Props){
  const waitlist=signedUp.filter((s:any)=>s.signup_status==='WAITLIST').sort(byName),tensioning=signedUp.filter((s:any)=>s.signup_status==='TENSIONING').sort(byName);
  // The fleet, one column, grouped by role in a fixed order: Heavy, Heavy, Heavy, then Combat… unplaced captains last.
  const lineup=[...fleet].sort((a:any,c:any)=>(a.confirmed_ship?pbRoleOrder(a.confirmed_ship):99)-(c.confirmed_ship?pbRoleOrder(c.confirmed_ship):99)||String(a.confirmed_ship??'').localeCompare(String(c.confirmed_ship??''))||byName(a,c));
- // In Another PB: in the fleet of a battle starting within an hour of this one. Clicking it (BOM officers) moves them
+ // In Another PB: in the fleet of a battle starting within 2 hours of this one. Clicking it (BOM officers) moves them
  // here and leaves them signed up on the other battle's Standby list.
  const otherChip=(s:any)=>s.in_other_pb?<button type="button" className={styles.otherPb} disabled={!officer||busy||!editable} title={officer&&editable?`In the ${s.in_other_pb.portName} fleet. Click to move them to this battle.`:`In the ${s.in_other_pb.portName} fleet`} onClick={()=>{if(window.confirm(`Move ${s.display_name} to ${b.port_name}?\n\nThey'll leave the ${s.in_other_pb.portName} fleet and stay signed up there on Standby.`))void perform(async()=>{await api(`/port-battles/${b.id}/claim/${s.id}`,{method:'POST'});await load();setNotice(`${s.display_name} moved here from ${s.in_other_pb.portName}.`);});}}>In Another PB</button>:null;
  const roleHint=(s:any)=>(s.ships??[]).filter((r:string)=>ships.includes(r)).length?<small className={styles.roleHint}>{(s.ships??[]).filter((r:string)=>ships.includes(r)).join(' · ')}</small>:null;
@@ -134,7 +134,7 @@ export default function PortBattlesDashboard(p:Props){
    </div>
    {detail&&<div className={styles.board}>
     <aside className={styles.pool} onDragOver={e=>{if(editable&&drag?.from==='fleet')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('list');}}>
-     <header><h3>Signed up</h3><span>{rows.length}</span></header>
+     <header><h3>Available for Fleet</h3><span>{rows.length}</span></header>
      {rows.length>8&&<input type="search" aria-label="Find a captain" placeholder="Find a captain…" value={query} onChange={e=>setQuery(e.target.value)}/>}
      {groups.length>1?groups.map(g=>{const list=available.filter((s:any)=>guildOf(s)===g);return <section key={g} className={styles.guildGroup}><h4 className={styles.namesHead}>{guildLabel(g)}{g===host&&<span className={styles.hostTag}>Host</span>}<span>{list.length}</span></h4><ol className={styles.names}>{list.map(nameItem)}</ol></section>;}):<ol className={styles.names}>{available.map(nameItem)}</ol>}
      {waitlist.length>0&&<><h4 className={styles.namesHead}>Standby</h4><ol className={styles.names}>{waitlist.map(nameItem)}</ol></>}
@@ -142,7 +142,7 @@ export default function PortBattlesDashboard(p:Props){
      {!rows.length&&<p className={styles.hint}>No one has signed up yet.</p>}
     </aside>
     <section className={styles.fleet} onDragOver={e=>{if(editable&&drag?.from==='list')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('fleet');}}>
-     <header><h3>Confirmed Fleet <span className={styles.fleetCount}>{fleet.length} / {b.team_size}</span></h3>
+     <header><h3>Fleet <span className={styles.fleetCount}>{fleet.length} / {b.team_size}</span></h3>
       {reserved>0&&<span className={styles.reserve} data-full={bomInFleet>=reserved||undefined} title="BOM is defending this 20v20, so 10 of the 20 places are kept for BOM captains.">BOM {Math.min(bomInFleet,reserved)} / {reserved}</span>}
      </header>
      {lineup.length?<ol className={styles.lineup}>{lineup.map(slot)}</ol>:<p className={styles.dropzone}>{editable?'Drag names here, or press + next to a name.':'No captains confirmed yet.'}</p>}
