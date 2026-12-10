@@ -19,7 +19,8 @@ type Port = {
   notes: string;
   liberations: Liberation[];
 };
-type Filter = "all" | "today" | "upcoming" | "protected" | "available" | "liberated";
+type Filter =
+  "all" | "today" | "upcoming" | "defToday" | "defUpcoming" | "protected" | "available" | "liberated";
 type Sort = "name" | "alliance" | "next";
 
 const rate = (n: number) => `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"} rate`;
@@ -106,7 +107,9 @@ export default function PortTimers({
    * When BOM can next attack the port: its next battle hour once protection has ended and once any liberation that
    * bars BOM from it has run out. Null when the battle hour isn't recorded.
    */
-  const attackWindow = (p: Port) => {
+  // defense: the next window an enemy could attack a port we or our allies hold. BOM's own liberation timers don't
+  // stop other guilds, so only protection pushes it back.
+  const attackWindow = (p: Port, defense = false) => {
     if (p.windowHour == null) return null;
     let from = now,
       reason = "";
@@ -114,9 +117,9 @@ export default function PortTimers({
       from = new Date(p.protectionUntil).getTime();
       reason = "after protection";
     }
-    const barred = p.liberations.find(
-      (l) => l.tag.toUpperCase() === "BOM" && new Date(l.expiresAt).getTime() > now,
-    );
+    const barred = defense
+      ? null
+      : p.liberations.find((l) => l.tag.toUpperCase() === "BOM" && new Date(l.expiresAt).getTime() > now);
     if (barred && new Date(barred.expiresAt).getTime() > from) {
       from = new Date(barred.expiresAt).getTime();
       reason = "after BOM's liberation";
@@ -135,6 +138,13 @@ export default function PortTimers({
   const target = (p: Port) => side(p) !== "bom" && side(p) !== "ally";
   const upcoming = (p: Port) => target(p) && attackWindow(p) != null;
   const today = (p: Port) => target(p) && (attackWindow(p)?.at ?? Infinity) < endOfGameDay;
+  const ourPort = (p: Port) => side(p) === "bom" || side(p) === "ally";
+  const defUpcoming = (p: Port) => ourPort(p) && attackWindow(p, true) != null;
+  const defToday = (p: Port) => ourPort(p) && (attackWindow(p, true)?.at ?? Infinity) < endOfGameDay;
+  const timed =
+    filter === "today" || filter === "upcoming" || filter === "defToday" || filter === "defUpcoming";
+  const windowAt = (p: Port) =>
+    attackWindow(p, filter === "defToday" || filter === "defUpcoming")?.at ?? Infinity;
   const protectedNow = (p: Port) => Boolean(p.protectionUntil && new Date(p.protectionUntil).getTime() > now);
   const liberatedNow = (p: Port) => p.liberations.filter((l) => new Date(l.expiresAt).getTime() > now);
 
@@ -147,18 +157,21 @@ export default function PortTimers({
             ? today(p)
             : filter === "upcoming"
               ? upcoming(p)
-              : filter === "protected"
-                ? protectedNow(p)
-                : filter === "available"
-                  ? !protectedNow(p) && !p.protectionUsed
-                  : filter === "liberated"
-                    ? liberatedNow(p).length > 0
-                    : true,
+              : filter === "defToday"
+                ? defToday(p)
+                : filter === "defUpcoming"
+                  ? defUpcoming(p)
+                  : filter === "protected"
+                    ? protectedNow(p)
+                    : filter === "available"
+                      ? !protectedNow(p) && !p.protectionUsed
+                      : filter === "liberated"
+                        ? liberatedNow(p).length > 0
+                        : true,
         )
         .sort((a, b) => {
-          // The two attack-window views always run soonest first.
-          if (filter === "today" || filter === "upcoming")
-            return attackWindow(a)!.at - attackWindow(b)!.at || a.name.localeCompare(b.name);
+          // The attack and defense window views always run soonest first.
+          if (timed) return windowAt(a) - windowAt(b) || a.name.localeCompare(b.name);
           if (sort === "alliance") {
             const order = { bom: 0, ally: 1, other: 2, unknown: 3 };
             return (
@@ -183,8 +196,8 @@ export default function PortTimers({
   );
   /** Group headings for the alliance sort, and for the targets / ours split in the next-window sort. */
   const groupOf = (p: Port) =>
-    filter === "today" || filter === "upcoming"
-      ? filter === "today" || (attackWindow(p)?.at ?? 0) < endOfGameDay
+    timed
+      ? windowAt(p) < endOfGameDay
         ? "Today (in-game)"
         : "Later days"
       : sort === "alliance"
@@ -204,6 +217,8 @@ export default function PortTimers({
   const counts = {
     today: ports.filter(today).length,
     upcoming: ports.filter(upcoming).length,
+    defToday: ports.filter(defToday).length,
+    defUpcoming: ports.filter(defUpcoming).length,
     protected: ports.filter(protectedNow).length,
     available: ports.filter((p) => !protectedNow(p) && !p.protectionUsed).length,
     liberated: ports.filter((p) => liberatedNow(p).length).length,
@@ -250,7 +265,9 @@ export default function PortTimers({
             [
               ["all", `All ports · ${ports.length}`],
               ["today", `Attack today · ${counts.today}`],
-              ["upcoming", `Today + future · ${counts.upcoming}`],
+              ["upcoming", `Attacks today + future · ${counts.upcoming}`],
+              ["defToday", `Defense today · ${counts.defToday}`],
+              ["defUpcoming", `Defense today + future · ${counts.defUpcoming}`],
               ["protected", `On protection · ${counts.protected}`],
               ["available", `Protection available · ${counts.available}`],
               ["liberated", `Liberations running · ${counts.liberated}`],
@@ -276,7 +293,8 @@ export default function PortTimers({
         {shown.map((p, index) => {
           const group = groupOf(p),
             newGroup = group && (index === 0 || groupOf(shown[index - 1]) !== group),
-            attack = side(p) === "bom" || side(p) === "ally" ? null : attackWindow(p);
+            // Our ports show when they can next be attacked (after protection); targets show when we can attack.
+            attack = side(p) === "bom" || side(p) === "ally" ? attackWindow(p, true) : attackWindow(p);
           const prot = protectedNow(p),
             libs = liberatedNow(p),
             next = p.windowHour == null ? null : nextWindow(p.windowHour),
@@ -419,10 +437,14 @@ export default function PortTimers({
       {!shown.length && (
         <p className={styles.muted}>
           {filter === "today" && !query
-            ? "No target ports can be attacked before the in-game day ends. Try Today + future."
+            ? "No target ports can be attacked before the in-game day ends. Try Attacks today + future."
             : filter === "upcoming" && !query
               ? "No target ports have a battle hour recorded yet."
-              : "No ports match."}
+              : filter === "defToday" && !query
+                ? "None of our or our allies' ports can be attacked before the in-game day ends."
+                : filter === "defUpcoming" && !query
+                  ? "None of our or our allies' ports have a battle hour recorded yet."
+                  : "No ports match."}
         </p>
       )}
       <datalist id="pt-guilds">
