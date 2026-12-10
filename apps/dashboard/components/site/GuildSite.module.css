@@ -48,12 +48,6 @@
 .darkLine:hover { background: var(--navy); color: var(--bone) !important; }
 .sea a:focus-visible { outline-color: var(--red); }
 
-.divisions { display: grid; grid-template-columns: 1fr 1fr; background: var(--ink); }
-.division { display: grid; grid-template-rows: auto 1fr; }
-.divisionArt { display: block; width: 100%; aspect-ratio: 42 / 25; }
-.division > div { padding: clamp(28px, 4vw, 52px) var(--gutter) clamp(44px, 6vw, 84px); }
-.site .division h2 { font-size: clamp(2.4rem, 3.8vw, 3.5rem); }
-.division p { margin: 14px 0 0; max-width: 32em; }
 
 .join { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: clamp(28px, 6vw, 96px); padding: clamp(48px, 8vw, 112px) var(--gutter); background: var(--red); }
 .join img { width: clamp(180px, 24vw, 330px); height: auto; }
@@ -85,7 +79,7 @@
   .brand span { font-size: 1.35rem; }
   .hero { min-height: 640px; }
   .coast { width: 900px; max-width: none; left: -96px; }
-  .divisions, .join { grid-template-columns: 1fr; }
+  .join { grid-template-columns: 1fr; }
   .footer { grid-template-columns: 1fr; }
   .footer nav { justify-content: flex-start; }
 }
