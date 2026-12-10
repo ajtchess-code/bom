@@ -1,4 +1,4 @@
-import {registerPBExperience} from './pbExperience.js';
+import {registerPBExperience,closePBResult} from './pbExperience.js';
 import {registerCasino} from './casino.js';
 import {registerAllianceWebhooks} from './allianceWebhooks.js';
 import {registerBuildLibrary} from './buildLibrary.js';
@@ -23,6 +23,7 @@ import {fileURLToPath} from "node:url";
 import {db,many,oneOrNone,pool,cancelPortBattle} from "@bom/db";
 import {redis} from "@bom/redis";
 import {registerPortTimers} from './pbPortTimers.js';
+import {registerAar} from './pbAar.js';
 import {discordContext,hasDashboardAdminAccess} from "./authz.js";
 
 const here=dirname(fileURLToPath(import.meta.url));
@@ -206,6 +207,7 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
   registerBuildLibrary(app,{guildId,requireMember,userId,catalogue});
   registerPBExperience(app,{guildId,requireMember,requireAdmin,pbManager,userId,catalogue});
   registerPortTimers(app,{guildId,requireMember,pbManager,userId,ports:PB_PORTS});
+  registerAar(app,{guildId,requireMember,pbManager,userId,closePBResult});
   registerCasino(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess,ports:PB_PORTS.map(p=>p.name)});
 
   app.get('/v1/wosb/pb-access',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;await ensure();const cfg=await oneOrNone<any>(`SELECT manager_role_id,signup_role_id,enabled FROM pb_discord_settings WHERE guild_id=$1`,[guildId]);return {pbOnly:Boolean(access.pbOnly),allianceOnly:Boolean(access.allianceOnly),alliedPB:access.alliedPB??null,schedulerTags:await allyTags(access),manager:await pbManagerAccess(access,userId(req)),signupAllowed:access.allianceOnly||access.pbOnly||!cfg?.signup_role_id||accessRoles(access).includes(String(cfg.signup_role_id)),configured:Boolean(cfg),managerRoleId:cfg?.manager_role_id??null,signupRoleId:cfg?.signup_role_id??null};});
@@ -253,7 +255,7 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
     await db.query(`INSERT INTO pb_battles(id,guild_id,port_key,port_name,rate,team_size,attacker,defender,starts_at,ship_targets,commander_slots,created_by,signup_guild) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,$13)`,[id,guildId,slug(port.name),port.name,port.rate,port.size,String(b.attacker??''),String(b.defender??''),starts,JSON.stringify(targets),JSON.stringify(b.commanderSlots??{}),userId(req),String(b.signupGuild??'BOM').trim()]);return {ok:true,id};});
   registerBattleCoordination(app,{guildId,requireMember,userId,pbManager});
   registerRosterHistory(app,{guildId,userId,pbManager});
-  app.put('/v1/wosb/port-battles/:id/attendance/:userId',async(req:any,reply:any)=>{if(!await pbManager(req,reply))return;await ensure();const battleId=String(req.params.id),uid=String(req.params.userId),b=req.body??{};if(!/^[0-9a-f-]{36}$/i.test(battleId)||!/^\d{15,22}$/.test(uid))return reply.code(400).send({error:'invalid_attendance_reference'});if(!await oneOrNone('SELECT id FROM pb_battles WHERE guild_id=$1 AND id=$2',[guildId,battleId]))return reply.code(404).send({error:'battle_not_found'});if(!Number.isFinite(Number(b.minutesLate??0)))return reply.code(400).send({error:'invalid_minutes'});const allowed=['ATTENDED','LATE','CANCELLED','NO_SHOW','WAITLIST','UNKNOWN'],outcome=String(b.outcome);if(!allowed.includes(outcome))return reply.code(400).send({error:'invalid_outcome'});await db.query(`INSERT INTO pb_attendance_outcomes(battle_id,guild_id,user_id,outcome,minutes_late,note,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(battle_id,user_id) DO UPDATE SET outcome=EXCLUDED.outcome,minutes_late=EXCLUDED.minutes_late,note=EXCLUDED.note,recorded_by=EXCLUDED.recorded_by,recorded_at=CURRENT_TIMESTAMP`,[battleId,guildId,uid,outcome,Math.max(0,Math.min(240,Number(b.minutesLate??0))),String(b.note??'').slice(0,1000)||null,userId(req)]);return {ok:true};});
+  // Attendance is no longer edited by hand: it follows the fleet when the AAR is saved (see pbAar.ts).
   // Officers' private player Ratings (S+ … F-). Dashboard admins only: allied coordinators never see them.
   const RATINGS=['S+','S','A','B','C','D','F','F-'];
   app.get('/v1/wosb/player-ratings',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const rows=await many<any>('SELECT player_key,rating FROM pb_player_ratings WHERE guild_id=$1',[guildId]);return Object.fromEntries(rows.map(r=>[r.player_key,r.rating]));});
