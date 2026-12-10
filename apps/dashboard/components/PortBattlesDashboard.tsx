@@ -19,11 +19,17 @@ type Props={mapData?:any;initialBattles:any[];ports:any[];catalogue:any;builds:a
 
 const tagKey=(v:any)=>String(v??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
 const inFleet=(s:any)=>Boolean(s.confirmed_ship||s.fleet_pending);
-/** Mirrors the API: older signups without a guild tag count as BOM when tied to a Discord account. */
-const isBom=(s:any)=>s.guild_tag?tagKey(s.guild_tag)==='BOM':Boolean(s.user_id);
+/** Mirrors the API: the tag in the name decides; older signups without a guild tag count as BOM when tied to a Discord account. */
+const isBom=(s:any)=>{const t=tagKey(String(s.display_name??'').match(/^\s*[\[(【]\s*([A-Za-z0-9]{2,6})\s*[\])】]/)?.[1]);return t?t==='BOM':s.guild_tag?tagKey(s.guild_tag)==='BOM':Boolean(s.user_id);};
 const byName=(a:any,b:any)=>String(a.display_name).localeCompare(String(b.display_name));
-/** The guild a captain flies for, for grouping: their recorded tag, else BOM for Discord members, else a guest. */
-const guildOf=(s:any)=>s.guild_tag?tagKey(s.guild_tag):s.user_id?'BOM':'GUEST';
+/** "[DED] SaltyBall" → DED. The tag in a captain's name is the guild they actually fly for. */
+const TAG_PREFIX=/^\s*[\[(【]\s*([A-Za-z0-9]{2,6})\s*[\])】]\s*/;
+const nameTag=(s:any)=>tagKey(String(s.display_name??'').match(TAG_PREFIX)?.[1]);
+const bareName=(s:any)=>String(s.display_name??'').replace(TAG_PREFIX,'').trim()||String(s.display_name??'');
+/** The guild a captain flies for: the tag in their name, else their signup's guild, else BOM for Discord members, else a guest. */
+const guildOf=(s:any)=>nameTag(s)||(s.guild_tag&&tagKey(s.guild_tag)!=='ALLY'?tagKey(s.guild_tag):'')||(tagKey(s.guild_tag)==='ALLY'?'ALLY':s.user_id?'BOM':'GUEST');
+/** Every captain shown the same way, "[TAG] Name" (guests and unknown allies without a tag). */
+const shownName=(s:any)=>{const g=guildOf(s);return g==='GUEST'||g==='ALLY'?bareName(s):`[${g}] ${bareName(s)}`;};
 const guildLabel=(tag:string)=>tag==='GUEST'?'Guests':tag==='ALLY'?'Allies':tag;
 const AWAITING='Awaiting role';
 const RATINGS=['S+','S','A','B','C','D','F','F-'];
@@ -99,14 +105,14 @@ export default function PortBattlesDashboard(p:Props){
  const reserved=Number(b?.team_size)===20&&tagKey(b?.defender)==='BOM'?10:0,bomInFleet=fleet.filter(isBom).length;
 
  const nameItem=(s:any)=>{const confirmed=inFleet(s);return <li key={s.id} className={confirmed?styles.nameConfirmed:undefined} draggable={!!editable&&!busy&&!confirmed} onDragStart={e=>{setDrag({id:s.id,from:'list'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
-  {ratingBadge(s)}<span className={styles.nameText}>{s.display_name}{roleHint(s)}</span>{otherChip(s)}
+  {ratingBadge(s)}<span className={styles.nameText}>{shownName(s)}{roleHint(s)}</span>{otherChip(s)}
   {confirmed?<span className={styles.nameMark} aria-label="In the confirmed fleet">✓</span>:editable&&!['WAITLIST','TENSIONING'].includes(s.signup_status)&&<button className={styles.nameAdd} disabled={busy} aria-label={`Add ${s.display_name} to the confirmed fleet`} title="Add to the confirmed fleet" onClick={()=>void addToFleet(s)}>+</button>}
  </li>;};
 
  function slot(s:any,i:number){
   const ship=s.confirmed_ship||'',newGroup=i===0||(lineup[i-1].confirmed_ship||'')!==ship,hornLabel=s.horn_duty?`${s.horn_duty} (click to remove)`:'Give the horn';
   return <li key={s.id} className={`${styles.slot} ${newGroup&&i>0?styles.slotBreak:''}`} draggable={!!editable&&!busy} onDragStart={e=>{setDrag({id:s.id,from:'fleet'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
-   <span className={styles.slotName}>{ratingBadge(s)}<span>{s.display_name}</span>{s.late_minutes?<small> +{s.late_minutes}m</small>:null}{otherChip(s)}</span>
+   <span className={styles.slotName}>{ratingBadge(s)}<span>{shownName(s)}</span>{s.late_minutes?<small> +{s.late_minutes}m</small>:null}{otherChip(s)}</span>
    {editable?<select className={styles.slotShip} aria-label={`Role for ${s.display_name}`} disabled={busy} value={ship} onChange={e=>void setShip(s,e.target.value)}><option value="">{AWAITING}…</option>{ships.map(v=><option key={v}>{v}</option>)}</select>:<span className={styles.slotShip}>{ship||AWAITING}</span>}
    <span className={styles.slotDuties}>
     {editable?<>
@@ -136,7 +142,8 @@ export default function PortBattlesDashboard(p:Props){
     <aside className={styles.pool} onDragOver={e=>{if(editable&&drag?.from==='fleet')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('list');}}>
      <header><h3>Available for Fleet</h3><span>{rows.length}</span></header>
      {rows.length>8&&<input type="search" aria-label="Find a captain" placeholder="Find a captain…" value={query} onChange={e=>setQuery(e.target.value)}/>}
-     {groups.length>1?groups.map(g=>{const list=available.filter((s:any)=>guildOf(s)===g);return <section key={g} className={styles.guildGroup}><h4 className={styles.namesHead}>{guildLabel(g)}{g===host&&<span className={styles.hostTag}>Host</span>}<span>{list.length}</span></h4><ol className={styles.names}>{list.map(nameItem)}</ol></section>;}):<ol className={styles.names}>{available.map(nameItem)}</ol>}
+     {/* One group per guild, host first, each behind a thin divider with its tag and count. */}
+     {groups.map(g=>{const list=available.filter((s:any)=>guildOf(s)===g);return <section key={g} className={styles.guildGroup}><div className={styles.guildDivider}><span>{guildLabel(g)}{g===host&&<em>Host</em>}</span><b>{list.length}</b></div><ol className={styles.names}>{list.map(nameItem)}</ol></section>;})}
      {waitlist.length>0&&<><h4 className={styles.namesHead}>Standby</h4><ol className={styles.names}>{waitlist.map(nameItem)}</ol></>}
      {tensioning.length>0&&<><h4 className={styles.namesHead}>Tensioning</h4><ol className={styles.names}>{tensioning.map(nameItem)}</ol></>}
      {!rows.length&&<p className={styles.hint}>No one has signed up yet.</p>}

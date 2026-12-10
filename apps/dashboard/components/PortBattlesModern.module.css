@@ -95,3 +95,10 @@ span.duty{cursor:default}
 .names{grid-template-columns:minmax(0,1fr)}
 .names li{min-width:0}
 .slotDuties{justify-content:flex-end}
+/* Pool: a thin divider between guilds */
+.guildDivider{display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:.66rem;font-weight:700;letter-spacing:.04em;color:var(--cc-muted)}
+.guildDivider::after{content:"";flex:1;height:1px;background:var(--cc-border)}
+.guildDivider span{display:flex;align-items:center;gap:5px;order:0}
+.guildDivider em{font-style:normal;font-weight:700;font-size:.6rem;padding:0 5px;border-radius:999px;background:rgb(92 196 122 / .16);color:#74d491}
+.guildDivider b{order:2;font-weight:600}
+.guildGroup:first-child .guildDivider{margin-top:2px}
