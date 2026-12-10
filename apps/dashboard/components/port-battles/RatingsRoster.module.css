@@ -1,0 +1,28 @@
+.roster{display:grid;gap:14px;margin-top:20px;padding:20px;border:1px solid var(--cc-border);border-radius:16px;background:var(--cc-surface)}
+.head{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+.head h2{margin:0}
+.head p{margin:4px 0 0;color:var(--cc-muted);max-width:62ch}
+.roster input.search{width:min(280px,100%)}
+.filters{display:flex;flex-wrap:wrap;gap:8px}
+.filters button{border-radius:999px;padding:6px 14px;font-size:.85rem}
+.error{color:#e5605b;margin:0}
+.muted{color:var(--cc-muted);margin:0}
+.group{display:grid;gap:4px}
+.divider{display:flex;align-items:center;gap:8px;font-size:.75rem;font-weight:700;color:var(--cc-muted);margin-top:6px}
+.divider::after{content:"";flex:1;height:1px;background:var(--cc-border)}
+.divider b{font-weight:500;order:2}
+.list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 12px}
+.list li{display:flex;align-items:center;gap:10px;min-height:34px;padding:3px 6px;border-radius:8px}
+.list li:hover{background:var(--cc-surface-2)}
+.name{min-width:0;overflow-wrap:anywhere;font-size:.88rem}
+.name small{margin-left:6px;color:var(--cc-muted);font-size:.72rem}
+.rating{appearance:none;flex:none;width:34px;height:24px;padding:0;border-radius:6px;border:1px solid var(--cc-border);background:transparent;color:var(--cc-muted);font:800 .72rem/22px system-ui,sans-serif;text-align:center;cursor:pointer}
+.rating:focus-visible{outline:2px solid var(--cc-accent);outline-offset:2px}
+.rating[data-rating="S+"]{background:#f5c542;color:#2a1d00;border-color:#f5c542}
+.rating[data-rating="S"]{background:#f0a83a;color:#2a1600;border-color:#f0a83a}
+.rating[data-rating="A"]{background:#5cc47a;color:#08240f;border-color:#5cc47a}
+.rating[data-rating="B"]{background:#4aa8d8;color:#04202e;border-color:#4aa8d8}
+.rating[data-rating="C"]{background:#8a92a6;color:#11151d;border-color:#8a92a6}
+.rating[data-rating="D"]{background:#c98a4a;color:#241303;border-color:#c98a4a}
+.rating[data-rating="F"]{background:#d9534f;color:#fff;border-color:#d9534f}
+.rating[data-rating="F-"]{background:#8b1e1e;color:#fff;border-color:#8b1e1e}

@@ -105,7 +105,7 @@ export async function answerFromWikiCopy(question:string,opts:{lastPath?:string|
     const name=page.title.replace(/^Port\s+/i,''),st=await opts.portStatus(name).catch(()=>null);
     const left=(iso:string)=>{const m=Math.max(0,Math.round((new Date(iso).getTime()-Date.now())/60000));const d=Math.floor(m/1440),h=Math.floor(m%1440/60);return d?`${d}d ${h}h`:h?`${h}h ${m%60}m`:`${m%60}m`;};
     if(st){const bits=[st.owner?`${name} is held by ${st.owner}.`:`Port Timers has no owner recorded for ${name}.`];
-      if(st.windowHour!=null)bits.push(`Battle hour ${String(st.windowHour).padStart(2,'0')}:00 game time.`);
+      if(st.windowHour!=null)bits.push(`Battle time ${String(st.windowHour).padStart(2,'0')}:00 in-game.`);
       if(st.protectionUntil&&new Date(st.protectionUntil).getTime()>Date.now())bits.push(`Protected for another ${left(st.protectionUntil)}.`);else bits.push(st.protectionUsed?'Its protection has been used.':'Protection is available.');
       const libs=st.liberations.filter(l=>new Date(l.expiresAt).getTime()>Date.now());if(libs.length)bits.push(`Liberated: ${libs.map(l=>`${l.tag} (${left(l.expiresAt)} left)`).join(', ')}.`);
       return {answer:bits.join(' '),intent:'port.status',confidence:'confirmed',sources:[{id:'port-timers',name:'Port Timers',ref:'port-timers',href:'/dashboard/port-battles/timers'},source(page)],data:{path:page.path,subject:page.title,entityKey:null},suggestions:[`Tell me about ${page.title}`]};}

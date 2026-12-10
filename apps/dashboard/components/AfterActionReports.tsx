@@ -1,6 +1,363 @@
 "use client";
-import {useEffect,useState} from 'react';
-import {useSearchParams} from 'next/navigation';
-import {api,fmt} from './port-battles/helpers';
-import PBReportEditor from './PBReportEditor';
-export default function AfterActionReports({manager}:{manager:boolean}){const params=useSearchParams(),[rows,setRows]=useState<any[]>([]),[detail,setDetail]=useState<any>(null),[query,setQuery]=useState(''),[error,setError]=useState('');async function load(){const [active,archive]=await Promise.all([api('/port-battles'),api('/port-battle-archive')]);setRows([...active,...archive]);}async function select(id:string){try{setDetail(await api(`/port-battles/${id}`));}catch(e:any){setError(e.message);}}useEffect(()=>{void load().catch(e=>setError(e.message));if(params.get('battle'))void select(params.get('battle')!);},[]);return <div className="aarExperience"><header className="experienceHero compactHero"><div><span className="eyebrow">Fleet review</span><h1>After Action Reports</h1><p>Results, battle reports, attendance and corrections in one place.</p></div></header>{error&&<p role="alert">{error}</p>}<input type="search" value={query} placeholder="Find a port or guild…" aria-label="Find report" onChange={e=>setQuery(e.target.value)}/><div className="aarGrid"><aside className="panel pbBattleList">{rows.filter(b=>`${b.port_name} ${b.attacker} ${b.defender}`.toLowerCase().includes(query.toLowerCase())).map(b=><button className="outlineButton" key={b.id} onClick={()=>void select(b.id)}><strong>{b.port_name}</strong><span>{b.result??b.status} · {fmt(b.starts_at)}</span></button>)}</aside><section className="panel uiPadLg">{detail?<><h2>{detail.battle.port_name}</h2><p>{detail.battle.attacker} vs {detail.battle.defender} · {fmt(detail.battle.starts_at)}</p>{manager?<PBReportEditor key={detail.battle.id} battleId={detail.battle.id} onChanged={()=>void load()}/>:<><p>{detail.review?.result??detail.battle.status}</p><p>{detail.review?.notes??'Report pending.'}</p>{(detail.signups??[]).map((s:any)=><p key={s.id}>{s.display_name} · {s.confirmed_ship??'Unassigned'}</p>)}</>}</>:<h2>Select a battle</h2>}</section></div></div>;}
+// Battle Reports: every After Action Report in one place. Each report has a link to share, a link to its Discord
+// post, and (for Port Battle Officers) a button to send a copy to any channel. Opening one shows the full report;
+// officers get the editor there.
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { api, fmt, rateLabel } from "./port-battles/helpers";
+import PBReportEditor from "./PBReportEditor";
+import styles from "./AfterActionReports.module.css";
+
+type Report = {
+  id: string;
+  port: string;
+  attacker: string;
+  defender: string;
+  startsAt: string;
+  rate: number;
+  teamSize: number;
+  result: string | null;
+  summary: string;
+  written: boolean;
+  images: number;
+  fleet: number;
+  cover: string | null;
+  post: { channelId: string; messageId: string; at: string } | null;
+  postError: string | null;
+  pending: boolean;
+};
+type Channel = { id: string; name: string; category: string | null };
+const RESULT: Record<string, string> = { WIN: "Victory", LOSS: "Defeat", DRAW: "Draw" };
+type Show = "all" | "WIN" | "LOSS" | "DRAW" | "unwritten";
+
+const reportLink = (id: string) => `${typeof window === "undefined" ? "" : window.location.origin}/dashboard/after-action-reports?battle=${id}`;
+const discordLink = (guildId: string, p: { channelId: string; messageId: string }) => `https://discord.com/channels/${guildId}/${p.channelId}/${p.messageId}`;
+
+export default function AfterActionReports({ manager }: { manager: boolean }) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const open = params.get("battle");
+  const [data, setData] = useState<{ officer: boolean; guildId: string; reports: Report[] } | null>(null);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [show, setShow] = useState<Show>("all");
+  const [sending, setSending] = useState<Report | null>(null);
+  const [notice, setNotice] = useState("");
+
+  const load = useCallback(
+    () =>
+      api("/aar-reports")
+        .then((d) => {
+          setData(d);
+          setError("");
+        })
+        .catch((e) => setError(e.message)),
+    [],
+  );
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const officer = Boolean(data?.officer ?? manager);
+  const reports = data?.reports ?? [];
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return reports.filter(
+      (r) =>
+        (!q || `${r.port} ${r.attacker} ${r.defender}`.toLowerCase().includes(q)) &&
+        (show === "all" ? r.written : show === "unwritten" ? !r.written : r.written && r.result === show),
+    );
+  }, [reports, query, show]);
+  const count = (s: Show) => reports.filter((r) => (s === "all" ? r.written : s === "unwritten" ? !r.written : r.written && r.result === s)).length;
+
+  async function copy(id: string) {
+    try {
+      await navigator.clipboard.writeText(reportLink(id));
+      setNotice("Link copied.");
+    } catch {
+      setNotice(reportLink(id));
+    }
+  }
+
+  if (open)
+    return (
+      <div className={styles.page}>
+        <ReportView
+          id={open}
+          onBack={() => {
+            router.push("/dashboard/after-action-reports");
+            void load();
+          }}
+          onCopy={() => void copy(open)}
+          onSend={(r) => setSending(r)}
+          notice={notice}
+        />
+        {sending && <SendDialog report={sending} onClose={() => setSending(null)} onSent={(m) => { setSending(null); setNotice(m); }} />}
+      </div>
+    );
+
+  return (
+    <div className={styles.page}>
+      <header className={styles.head}>
+        <div>
+          <h1>Battle Reports</h1>
+          <p>Every After Action Report, newest first. Open one to read it in full{officer ? ", edit it, or send it to a channel" : ""}.</p>
+        </div>
+        <input type="search" className={styles.search} placeholder="Find a port or guild" aria-label="Find a port or guild" value={query} onChange={(e) => setQuery(e.target.value)} />
+      </header>
+      <div className={styles.filters} role="group" aria-label="Show">
+        {(
+          [
+            ["all", "All reports"],
+            ["WIN", "Victories"],
+            ["LOSS", "Defeats"],
+            ["DRAW", "Draws"],
+            ...(officer ? [["unwritten", "Not written yet"]] : []),
+          ] as [Show, string][]
+        ).map(([v, label]) => (
+          <button key={v} type="button" className={show === v ? "goldButton" : "outlineButton"} aria-pressed={show === v} onClick={() => setShow(v)}>
+            {label} · {count(v)}
+          </button>
+        ))}
+      </div>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
+      {!data && !error ? (
+        <p className={styles.muted}>Loading reports…</p>
+      ) : !shown.length ? (
+        <p className={styles.empty}>
+          {show === "unwritten" ? "Every finished battle has a report." : reports.some((r) => r.written) ? "No reports match." : "No reports yet. Officers write one from Manage Battle / AAR after a battle."}
+        </p>
+      ) : (
+        <ul className={styles.grid}>
+          {shown.map((r) => (
+            <li key={r.id} className={styles.card} data-result={r.written ? r.result ?? "" : "unwritten"}>
+              <Link href={`/dashboard/after-action-reports?battle=${r.id}`} className={styles.cover} aria-label={`Open the ${r.port} report`}>
+                {r.cover ? <img src={r.cover} alt="" loading="lazy" /> : <span className={styles.noCover}>{r.port.slice(0, 1)}</span>}
+                <span className={styles.result}>{r.written ? RESULT[r.result ?? ""] ?? r.result : "No report yet"}</span>
+              </Link>
+              <div className={styles.body}>
+                <h2>
+                  <Link href={`/dashboard/after-action-reports?battle=${r.id}`}>{r.port}</Link>
+                </h2>
+                <p className={styles.meta}>
+                  {r.attacker} vs {r.defender} · {rateLabel(r.rate)} · {r.teamSize}v{r.teamSize}
+                </p>
+                <p className={styles.meta}>{fmt(r.startsAt)}</p>
+                {r.summary && <p className={styles.summary}>{r.summary}</p>}
+                <p className={styles.facts}>
+                  {r.fleet} captains{r.images ? `, ${r.images} screenshot${r.images === 1 ? "" : "s"}` : ""}
+                  {r.written && (r.post ? (r.pending ? ", Discord post updating" : "") : r.postError ? ", not posted" : r.pending ? ", posting to Discord" : "")}
+                </p>
+              </div>
+              <div className={styles.actions}>
+                <button type="button" className="outlineButton" onClick={() => void copy(r.id)}>
+                  Copy link
+                </button>
+                {r.post && data && (
+                  <a className="outlineButton" href={discordLink(data.guildId, r.post)} target="_blank" rel="noreferrer">
+                    View in Discord
+                  </a>
+                )}
+                {officer && r.written && (
+                  <button type="button" className="outlineButton" onClick={() => setSending(r)}>
+                    Send to channel
+                  </button>
+                )}
+                {officer && !r.written && (
+                  <Link className="goldButton" href={`/dashboard/after-action-reports?battle=${r.id}`}>
+                    Write report
+                  </Link>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {sending && <SendDialog report={sending} onClose={() => setSending(null)} onSent={(m) => { setSending(null); setNotice(m); }} />}
+    </div>
+  );
+}
+
+function ReportView({ id, onBack, onCopy, onSend, notice }: { id: string; onBack: () => void; onCopy: () => void; onSend: (r: Report) => void; notice: string }) {
+  const [d, setD] = useState<any>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(
+    () =>
+      api(`/port-battles/${id}/aar`)
+        .then(setD)
+        .catch((e) => setError(e.message)),
+    [id],
+  );
+  useEffect(() => {
+    setD(null);
+    setError("");
+    void load();
+  }, [load]);
+  const b = d?.battle,
+    rv = d?.review;
+  const asReport = (): Report => ({ id, port: b.port_name, attacker: b.attacker, defender: b.defender, startsAt: b.starts_at, rate: b.rate, teamSize: b.team_size, result: rv?.result ?? null, summary: "", written: Boolean(rv?.submitted), images: d.images.length, fleet: d.fleet.length, cover: null, post: null, postError: null, pending: false });
+
+  return (
+    <article className={styles.report}>
+      <button type="button" className={`outlineButton ${styles.back}`} onClick={onBack}>
+        All reports
+      </button>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {!d ? (
+        !error && <p className={styles.muted}>Loading the report…</p>
+      ) : (
+        <>
+          <header className={styles.reportHead} data-result={rv?.submitted ? rv.result : "unwritten"}>
+            <div>
+              <span className={styles.result}>{rv?.submitted ? RESULT[rv.result] ?? rv.result : "No report yet"}</span>
+              <h1>Battle of {b.port_name}</h1>
+              <p className={styles.meta}>
+                {b.attacker} vs {b.defender} · {rateLabel(b.rate)} · {b.team_size}v{b.team_size} · {fmt(b.starts_at)}
+              </p>
+            </div>
+            <div className={styles.actions}>
+              <button type="button" className="outlineButton" onClick={onCopy}>
+                Copy link
+              </button>
+              {rv?.messageId && rv?.channelId && (
+                <a className="outlineButton" href={discordLink(d.guildId, { channelId: rv.channelId, messageId: rv.messageId })} target="_blank" rel="noreferrer">
+                  View in Discord
+                </a>
+              )}
+              {d.officer && rv?.submitted && (
+                <button type="button" className="goldButton" onClick={() => onSend(asReport())}>
+                  Send to channel
+                </button>
+              )}
+            </div>
+          </header>
+          {notice && <p role="status" className={styles.notice}>{notice}</p>}
+          {d.officer && d.sends?.length > 0 && (
+            <ul className={styles.sends} aria-label="Copies sent to other channels">
+              {d.sends.map((x: any, i: number) => (
+                <li key={i}>
+                  {x.messageId ? (
+                    <a href={discordLink(d.guildId, { channelId: x.channelId, messageId: x.messageId })} target="_blank" rel="noreferrer">
+                      Copy sent {fmt(x.sentAt)}
+                    </a>
+                  ) : x.error ? (
+                    <span className={styles.error}>A copy couldn't be sent: {x.error}</span>
+                  ) : (
+                    <span>A copy is on its way.</span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {d.officer ? (
+            <section className={`panel ${styles.editor}`}>
+              <PBReportEditor battleId={id} onChanged={() => void load()} />
+            </section>
+          ) : (
+            <>
+              {rv?.notes?.trim() && <p className={styles.notes}>{rv.notes}</p>}
+              {d.images.length > 0 && (
+                <div className={styles.shots}>
+                  {d.images.map((img: any, i: number) => (
+                    <a key={img.id} href={img.url} target="_blank" rel="noreferrer">
+                      <img src={img.url} alt={`Screenshot ${i + 1} of the battle of ${b.port_name}`} loading="lazy" />
+                    </a>
+                  ))}
+                </div>
+              )}
+              <section>
+                <h2 className={styles.fleetHead}>Fleet · {d.fleet.length}</h2>
+                <ul className={styles.fleet}>
+                  {d.fleet.map((s: any) => (
+                    <li key={s.signupId}>
+                      <span>{s.name}</span>
+                      <small>
+                        {s.role ?? "Not placed"}
+                        {s.horn ? " · Horn" : ""}
+                        {s.flare ? " · Gold flare" : ""}
+                        {s.lateMinutes ? ` · ${s.lateMinutes}m late` : ""}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </>
+          )}
+        </>
+      )}
+    </article>
+  );
+}
+
+function SendDialog({ report, onClose, onSent }: { report: Report; onClose: () => void; onSent: (msg: string) => void }) {
+  const [channels, setChannels] = useState<Channel[] | null>(null);
+  const [channel, setChannel] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api("/aar-channels")
+      .then((d) => setChannels(d.channels))
+      .catch((e) => setError(e.message));
+  }, []);
+  const groups = useMemo(() => {
+    const m = new Map<string, Channel[]>();
+    for (const c of channels ?? []) m.set(c.category ?? "", [...(m.get(c.category ?? "") ?? []), c]);
+    return [...m];
+  }, [channels]);
+  return (
+    <div className="modalBackdrop">
+      <form
+        className="panel pbModal"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setBusy(true);
+          setError("");
+          try {
+            const r = await api(`/port-battles/${report.id}/aar/send`, { method: "POST", body: JSON.stringify({ channelId: channel }) });
+            onSent(`The ${report.port} report is on its way to #${r.channel?.name ?? "the channel"}.`);
+          } catch (err: any) {
+            setError(err.message);
+            setBusy(false);
+          }
+        }}
+      >
+        <h2>Send the {report.port} report</h2>
+        <p>The bot posts a copy of the report, with its screenshots and fleet, in the channel you choose. The alliance-chat post stays as it is.</p>
+        <label>
+          Channel
+          <select required value={channel} disabled={!channels || busy} onChange={(e) => setChannel(e.target.value)}>
+            <option value="">{channels ? "Choose a channel" : "Loading channels…"}</option>
+            {groups.map(([cat, list]) =>
+              cat ? (
+                <optgroup key={cat} label={cat}>
+                  {list.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      #{c.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : (
+                list.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    #{c.name}
+                  </option>
+                ))
+              ),
+            )}
+          </select>
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="goldButton" disabled={busy || !channel}>
+            Send report
+          </button>
+          <button type="button" className="outlineButton" disabled={busy} onClick={onClose}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
