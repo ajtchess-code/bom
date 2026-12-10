@@ -22,6 +22,7 @@ import {dirname,join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {db,many,oneOrNone,pool,cancelPortBattle} from "@bom/db";
 import {redis} from "@bom/redis";
+import {registerPortTimers} from './pbPortTimers.js';
 import {discordContext,hasDashboardAdminAccess} from "./authz.js";
 
 const here=dirname(fileURLToPath(import.meta.url));
@@ -204,6 +205,7 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
 
   registerBuildLibrary(app,{guildId,requireMember,userId,catalogue});
   registerPBExperience(app,{guildId,requireMember,requireAdmin,pbManager,userId,catalogue});
+  registerPortTimers(app,{guildId,requireMember,pbManager,userId,ports:PB_PORTS});
   registerCasino(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess,ports:PB_PORTS.map(p=>p.name)});
 
   app.get('/v1/wosb/pb-access',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;await ensure();const cfg=await oneOrNone<any>(`SELECT manager_role_id,signup_role_id,enabled FROM pb_discord_settings WHERE guild_id=$1`,[guildId]);return {pbOnly:Boolean(access.pbOnly),allianceOnly:Boolean(access.allianceOnly),alliedPB:access.alliedPB??null,schedulerTags:await allyTags(access),manager:await pbManagerAccess(access,userId(req)),signupAllowed:access.allianceOnly||access.pbOnly||!cfg?.signup_role_id||accessRoles(access).includes(String(cfg.signup_role_id)),configured:Boolean(cfg),managerRoleId:cfg?.manager_role_id??null,signupRoleId:cfg?.signup_role_id??null};});
