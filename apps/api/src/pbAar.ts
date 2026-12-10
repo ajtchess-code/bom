@@ -7,6 +7,7 @@
 //   Attendance records follow the fleet automatically, so there's nothing to fill in by hand.
 import {randomUUID} from 'node:crypto';
 import {db,pool,many,oneOrNone} from '@bom/db';
+import {discordRequest} from '@bom/redis';
 import {pbRoleOrder} from '@bom/shared';
 
 export const AAR_MAX_IMAGES=10;
@@ -38,7 +39,7 @@ export async function syncAttendanceFromFleet(q:{query:(sql:string,args:any[])=>
   for(const f of fleet){const late=Number(f.late_minutes)||0;await q.query(`INSERT INTO pb_attendance_outcomes(battle_id,guild_id,user_id,outcome,minutes_late,note,recorded_by,recorded_at) VALUES($1,$2,$3,$4,$5,'From the AAR fleet',$6,now()) ON CONFLICT(battle_id,user_id) DO UPDATE SET outcome=EXCLUDED.outcome,minutes_late=EXCLUDED.minutes_late,note=EXCLUDED.note,recorded_by=EXCLUDED.recorded_by,recorded_at=now()`,[battleId,guildId,String(f.user_id),late?'LATE':'ATTENDED',late,actor]);}
 }
 
-export function registerAar(app:any,{guildId,requireMember,pbManager,userId,closePBResult}:{guildId:string;requireMember:any;pbManager:any;userId:(req:any)=>string;closePBResult:(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport?:boolean)=>Promise<any>}){
+export function registerAar(app:any,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer}:{guildId:string;requireMember:any;pbManager:any;userId:(req:any)=>string;isOfficer:(access:any,uid:string)=>Promise<boolean>;closePBResult:(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport?:boolean)=>Promise<any>}){
   async function payload(battleId:string){
     const battle=await oneOrNone<any>('SELECT id,port_name,attacker,defender,starts_at,status,rate,team_size FROM pb_battles WHERE guild_id=$1 AND id=$2',[guildId,battleId]);if(!battle)return null;
     const [review,images,signups,settings]=await Promise.all([
@@ -58,7 +59,54 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
   const bump=(battleId:string)=>db.query(`UPDATE pb_battle_reviews SET aar_revision=aar_revision+1,aar_post_error=NULL,updated_at=now() WHERE guild_id=$1 AND battle_id=$2 AND report_submitted_at IS NOT NULL`,[guildId,battleId]);
   const okId=(id:any)=>UUID.test(String(id));
 
-  app.get('/v1/wosb/port-battles/:id/aar',async(req:any,reply:any)=>{if(!await pbManager(req,reply))return;if(!okId(req.params.id))return reply.code(400).send({error:'invalid_battle'});const p=await payload(String(req.params.id));return p??reply.code(404).send({error:'battle_not_found'});});
+  // Officers see every AAR (and drafts); everyone else can read an AAR once it has been saved.
+  app.get('/v1/wosb/port-battles/:id/aar',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;if(!okId(req.params.id))return reply.code(400).send({error:'invalid_battle'});
+    const officer=await isOfficer(access,userId(req));if(!officer&&access.pbOnly){if(!await pbManager(req,reply))return;}
+    const p=await payload(String(req.params.id));if(!p)return reply.code(404).send({error:'battle_not_found'});
+    if(!officer&&!access.pbOnly&&!p.review?.submitted)return reply.code(404).send({error:'aar_not_written',message:'No report has been written for this battle yet.'});
+    const sends=await many<any>('SELECT channel_id,sent_at,message_id,error,created_at FROM pb_aar_sends WHERE guild_id=$1 AND battle_id=$2 ORDER BY created_at DESC LIMIT 10',[guildId,p.battle.id]);
+    return {...p,guildId,officer,sends:sends.map(x=>({channelId:x.channel_id,sentAt:x.sent_at,messageId:x.message_id,error:x.error,requestedAt:x.created_at}))};});
+
+  // Every saved AAR, newest first, for the Battle Reports page.
+  app.get('/v1/wosb/aar-reports',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;if(access.pbOnly||access.allianceOnly)return reply.code(403).send({error:'bom_members_only'});
+    const officer=await isOfficer(access,userId(req));
+    const rows=await many<any>(`SELECT b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.status,r.result,r.notes,r.report_submitted_at,r.aar_channel_id,r.aar_message_id,r.aar_posted_at,r.aar_post_error,r.aar_revision,r.aar_posted_revision,
+        (SELECT COUNT(*)::int FROM pb_aar_images i WHERE i.battle_id=b.id) AS image_count,
+        (SELECT i.id FROM pb_aar_images i WHERE i.battle_id=b.id ORDER BY i.position,i.created_at LIMIT 1) AS cover_id,
+        (SELECT COUNT(*)::int FROM pb_signups s WHERE s.battle_id=b.id AND (s.confirmed_ship IS NOT NULL OR s.fleet_pending)) AS fleet_count
+      FROM pb_battles b JOIN pb_battle_reviews r ON r.battle_id=b.id
+      WHERE b.guild_id=$1 AND (r.report_submitted_at IS NOT NULL OR ($2 AND b.status='FINISHED'))
+      ORDER BY b.starts_at DESC NULLS LAST LIMIT 300`,[guildId,officer]);
+    return {officer,guildId,reports:rows.map(r=>({id:r.id,port:r.port_name,attacker:r.attacker,defender:r.defender,startsAt:r.starts_at,rate:r.rate,teamSize:r.team_size,result:r.result,
+      summary:String(r.notes??'').replace(/\s+/g,' ').trim().slice(0,220),written:Boolean(r.report_submitted_at),images:Number(r.image_count),fleet:Number(r.fleet_count),
+      cover:r.cover_id?`/api/internal/wosb/port-battles/${r.id}/aar/images/${r.cover_id}`:null,
+      post:r.aar_message_id?{channelId:r.aar_channel_id,messageId:r.aar_message_id,at:r.aar_posted_at}:null,postError:r.aar_post_error,pending:Boolean(r.report_submitted_at)&&Number(r.aar_revision)>Number(r.aar_posted_revision)}))};});
+
+  // Text channels the bot can be asked to send an AAR to. Cached for a minute.
+  let channelCache:{at:number,list:any[]}|null=null;
+  async function textChannels(){
+    if(channelCache&&Date.now()-channelCache.at<60_000)return channelCache.list;
+    const r=await discordRequest(`https://discord.com/api/v10/guilds/${guildId}/channels`,{headers:{authorization:`Bot ${process.env.DISCORD_BOT_TOKEN}`},signal:AbortSignal.timeout(15000)});
+    if(!r.ok)throw new Error('discord_channels_unavailable');const all:any[]=await r.json() as any[];
+    const cats=new Map(all.filter(c=>c.type===4).map(c=>[String(c.id),{name:String(c.name),position:Number(c.position)}]));
+    const list=all.filter(c=>c.type===0||c.type===5).map(c=>{const cat=c.parent_id?cats.get(String(c.parent_id)):null;return {id:String(c.id),name:String(c.name),category:cat?.name??null,order:[cat?cat.position:-1,Number(c.position)]};})
+      .sort((a,b)=>a.order[0]-b.order[0]||a.order[1]-b.order[1]).map(({order,...c})=>c);
+    channelCache={at:Date.now(),list};return list;
+  }
+  app.get('/v1/wosb/aar-channels',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;if(!await isOfficer(access,userId(req)))return reply.code(403).send({error:'pb_manager_required',message:'Port Battle officer access is required.'});
+    try{return {channels:await textChannels()};}catch{return reply.code(503).send({error:'discord_unavailable',message:'Discord channels are unavailable right now. Try again shortly.'});}});
+
+  // Ask the bot to send this AAR to a channel. It posts a fresh copy there (the alliance-chat post is unaffected).
+  app.post('/v1/wosb/port-battles/:id/aar/send',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;if(!await isOfficer(access,userId(req)))return reply.code(403).send({error:'pb_manager_required',message:'Port Battle officer access is required.'});
+    const battleId=String(req.params.id),channelId=String(req.body?.channelId??'');if(!okId(battleId))return reply.code(400).send({error:'invalid_battle'});if(!/^\d{15,22}$/.test(channelId))return reply.code(400).send({error:'channel_required',message:'Choose a channel.'});
+    const review=await oneOrNone<any>('SELECT report_submitted_at FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2',[guildId,battleId]);if(!review?.report_submitted_at)return reply.code(409).send({error:'aar_not_written',message:'Save the AAR before sending it.'});
+    let channels:any[];try{channels=await textChannels();}catch{return reply.code(503).send({error:'discord_unavailable',message:'Discord channels are unavailable right now. Try again shortly.'});}
+    const ch=channels.find(c=>c.id===channelId);if(!ch)return reply.code(400).send({error:'unknown_channel',message:'That channel is not a text channel in this server.'});
+    const recent=await oneOrNone<any>(`SELECT 1 FROM pb_aar_sends WHERE guild_id=$1 AND battle_id=$2 AND channel_id=$3 AND (sent_at IS NULL AND error IS NULL OR created_at>now()-interval '30 seconds')`,[guildId,battleId,channelId]);
+    if(recent)return reply.code(409).send({error:'already_sending',message:`It is already on its way to #${ch.name}.`});
+    await db.query('INSERT INTO pb_aar_sends(id,guild_id,battle_id,channel_id,requested_by) VALUES($1,$2,$3,$4,$5)',[randomUUID(),guildId,battleId,channelId,userId(req)]);
+    return {ok:true,channel:ch};});
+
 
   // Save (or update) the AAR: closes the battle if it's still open, and queues the alliance-chat post or its edit.
   app.put('/v1/wosb/port-battles/:id/aar',async(req:any,reply:any)=>{

@@ -102,3 +102,6 @@ span.duty{cursor:default}
 .guildDivider em{font-style:normal;font-weight:700;font-size:.6rem;padding:0 5px;border-radius:999px;background:rgb(92 196 122 / .16);color:#74d491}
 .guildDivider b{order:2;font-weight:600}
 .guildGroup:first-child .guildDivider{margin-top:2px}
+.nameEdit{padding:1px 7px !important;min-height:0 !important;font-size:.68rem !important;line-height:1.5;color:var(--cc-muted) !important;opacity:0;transition:opacity .12s}
+.names li:hover .nameEdit,.slot:hover .nameEdit,.nameEdit:focus-visible{opacity:1}
+@media(hover:none){.nameEdit{opacity:1}}

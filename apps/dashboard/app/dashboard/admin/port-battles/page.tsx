@@ -1,6 +1,7 @@
 import { internalFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import PortBattleAdmin from "@/components/PortBattleAdmin";
+import RatingsRoster from "@/components/port-battles/RatingsRoster";
 export default async function PortBattleAdminPage() {
   const [configR, catalogueR, accessR] = await Promise.all([
     internalFetch("/v1/wosb/pb-config"),
@@ -13,5 +14,10 @@ export default async function PortBattleAdminPage() {
   const config: any = await configR.json();
   if (!config.manager) redirect("/dashboard/port-battles");
   const access = accessR.ok ? await accessR.json() : {};
-  return <PortBattleAdmin initial={config} catalogue={await catalogueR.json()} admin={Boolean(access.dashboardAdmin)} />;
+  return (
+    <>
+      <PortBattleAdmin initial={config} catalogue={await catalogueR.json()} admin={Boolean(access.dashboardAdmin)} />
+      {!config.pbOnly && <RatingsRoster />}
+    </>
+  );
 }

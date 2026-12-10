@@ -43,6 +43,42 @@ export function aarMessage(b: any, review: any, fleet: any[], images: { name: st
   return { components: [card, ...rows], allowedMentions: { parse: [] } };
 }
 
+/** The AAR message and its screenshot files for one battle (r: the review row joined with the battle). */
+async function buildAar(r: any, dashboard: string) {
+  const [fleet, imgs] = await Promise.all([
+    many<any>("SELECT display_name,confirmed_ship,horn_duty,flare_duty FROM pb_signups WHERE battle_id=$1 AND (confirmed_ship IS NOT NULL OR fleet_pending) ORDER BY display_name", [r.battle_id]),
+    many<any>("SELECT id,mime,bytes FROM pb_aar_images WHERE battle_id=$1 ORDER BY position,created_at LIMIT 10", [r.battle_id]),
+  ]);
+  const files = imgs.map((img, i) => new AttachmentBuilder(Buffer.from(img.bytes), { name: `aar-${i + 1}.${ext(img.mime)}` }));
+  const body = aarMessage({ id: r.bid, port_name: r.port_name, attacker: r.attacker, defender: r.defender, starts_at: r.starts_at, team_size: r.team_size }, r, fleet, files.map((f) => ({ name: String(f.name) })), dashboard);
+  return { body, files };
+}
+
+/** Officers can send an AAR to any text channel from Battle Reports. Each request posts one fresh copy there. */
+export async function deliverAarSends(client: any, guildId: string) {
+  if (!client.isReady()) return;
+  const due = await many<any>(
+    `SELECT x.id AS send_id,x.channel_id AS target,r.*,b.id AS bid,b.port_name,b.attacker,b.defender,b.starts_at,b.team_size
+     FROM pb_aar_sends x JOIN pb_battle_reviews r ON r.battle_id=x.battle_id JOIN pb_battles b ON b.id=x.battle_id
+     WHERE x.guild_id=$1 AND x.sent_at IS NULL AND x.error IS NULL ORDER BY x.created_at LIMIT 5`,
+    [guildId],
+  );
+  const dashboard = String(process.env.PUBLIC_DASHBOARD_URL ?? "").replace(/\/$/, "");
+  for (const r of due) {
+    try {
+      const channel = await client.channels.fetch(r.target);
+      if (!channel?.isTextBased?.()) throw new Error("That channel isn't a text channel.");
+      const { body, files } = await buildAar(r, dashboard);
+      const message = await channel.send({ ...body, files, flags: 32768 });
+      await db.query("UPDATE pb_aar_sends SET sent_at=now(),message_id=$2 WHERE id=$1", [r.send_id, message.id]);
+    } catch (err: any) {
+      const reason = Number(err?.code) === 50013 || Number(err?.code) === 50001 ? "The bot can't post in that channel (missing permission)." : String(err?.message ?? err).slice(0, 300);
+      await db.query("UPDATE pb_aar_sends SET error=$2 WHERE id=$1", [r.send_id, reason]);
+      console.warn("[pb-aar] send failed", r.battle_id, reason);
+    }
+  }
+}
+
 export async function syncAarPosts(client: any, guildId: string) {
   if (!client.isReady()) return;
   const settings = await oneOrNone<any>("SELECT alliance_channel_id FROM pb_experience_settings WHERE guild_id=$1", [guildId]);
@@ -60,12 +96,7 @@ export async function syncAarPosts(client: any, guildId: string) {
   for (const r of due) {
     const revision = Number(r.aar_revision);
     try {
-      const [fleet, imgs] = await Promise.all([
-        many<any>("SELECT display_name,confirmed_ship,horn_duty,flare_duty FROM pb_signups WHERE battle_id=$1 AND (confirmed_ship IS NOT NULL OR fleet_pending) ORDER BY display_name", [r.battle_id]),
-        many<any>("SELECT id,mime,bytes FROM pb_aar_images WHERE battle_id=$1 ORDER BY position,created_at LIMIT 10", [r.battle_id]),
-      ]);
-      const files = imgs.map((img, i) => new AttachmentBuilder(Buffer.from(img.bytes), { name: `aar-${i + 1}.${ext(img.mime)}` }));
-      const body = aarMessage({ id: r.bid, port_name: r.port_name, attacker: r.attacker, defender: r.defender, starts_at: r.starts_at, team_size: r.team_size }, r, fleet, files.map((f) => ({ name: String(f.name) })), dashboard);
+      const { body, files } = await buildAar(r, dashboard);
       // Edit the earlier post in place when it still exists (and the channel hasn't changed); otherwise post anew.
       let message: any = null;
       if (r.aar_message_id && r.aar_channel_id === settings.alliance_channel_id) {
