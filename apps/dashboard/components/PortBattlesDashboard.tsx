@@ -3,7 +3,7 @@
 // The board is deliberately simple: everyone who signed up on the left (names only), and the confirmed fleet as one
 // vertical list grouped by ship. Officers drag a name across (or press +), change ships in place, and click the
 // Flare and Horn chips to hand out those duties.
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import Link from 'next/link';
 import {api,fmt,rateLabel} from './port-battles/helpers';
@@ -49,9 +49,21 @@ export default function PortBattlesDashboard(p:Props){
  useEffect(()=>{setDetail(null);void load(selected).catch(e=>setError(e.message));const timer=setInterval(()=>{if(!locked.current)void load(selected).catch(()=>{});},20000);return()=>clearInterval(timer);},[selected]);
  useEffect(()=>{if(params.get('battle'))setSelected(params.get('battle')!);},[params]);
  // Officers only: their private S+ … F- Rating for each player.
- useEffect(()=>{if(officer)void api('/player-ratings').then(setRatings).catch(()=>{});},[officer]);
- async function setRating(s:any,rating:string){const key=playerKey(s),old=ratings[key];setRatings(g=>{const n={...g};if(rating)n[key]=rating;else delete n[key];return n;});try{await api('/player-ratings',{method:'PUT',body:JSON.stringify({playerKey:key,rating:rating||null})});}catch(e:any){setRatings(g=>({...g,...(old?{[key]:old}:{})}));setError(e.message);}}
- const ratingBadge=(s:any)=>officer?<select className={styles.rating} data-rating={ratings[playerKey(s)]??''} aria-label={`Rating for ${s.display_name}`} title="Your Rating for this player (officers only)" value={ratings[playerKey(s)]??''} onClick={e=>e.stopPropagation()} onChange={e=>void setRating(s,e.target.value)}><option value="">–</option>{RATINGS.map(r=><option key={r}>{r}</option>)}</select>:null;
+  // Ratings: one click moves a player one step down (S+ → S → … → F-, then back round to S+); right-click clears it.
+  // The change shows at once and is saved after a short pause, so clicking through several steps sends one save.
+  const pendingRatings=useRef<Record<string,{value:string,timer:any}>>({});
+  const loadRatings=useCallback(()=>api('/player-ratings').then((server:Record<string,string>)=>{const n={...server};for(const [k,p] of Object.entries(pendingRatings.current)){if(p.value)n[k]=p.value;else delete n[k];}setRatings(n);}).catch(()=>{}),[]);
+  useEffect(()=>{if(officer)void loadRatings();},[officer,loadRatings]);
+  function setRating(s:any,rating:string){const key=playerKey(s);setRatings(g=>{const n={...g};if(rating)n[key]=rating;else delete n[key];return n;});
+   const prev=pendingRatings.current[key];if(prev)clearTimeout(prev.timer);
+   const timer=setTimeout(async()=>{try{await api('/player-ratings',{method:'PUT',body:JSON.stringify({playerKey:key,rating:rating||null})});}catch(e:any){setError(e.message);}finally{if(pendingRatings.current[key]?.timer===timer)delete pendingRatings.current[key];void loadRatings();}},400);
+   pendingRatings.current[key]={value:rating,timer};}
+  const nextRating=(r?:string)=>r?RATINGS[(RATINGS.indexOf(r)+1)%RATINGS.length]:RATINGS[0];
+  // Live board: any change to a battle or a Rating, by anyone, reloads the open board straight away.
+  useEffect(()=>{let es:EventSource|null=null;try{es=new EventSource('/api/internal/wosb-events');}catch{return;}
+   es.onmessage=ev=>{try{const m=JSON.parse(ev.data);if(m.kind==='ratings'){if(officer)void loadRatings();return;}if(!m.battleId||m.battleId===selectedRef.current||!selectedRef.current){if(!locked.current)void load(selectedRef.current).catch(()=>{});}else void api('/port-battles').then(setBattles).catch(()=>{});}catch{}};
+   return()=>es?.close();},[officer,loadRatings]);
+ const ratingBadge=(s:any)=>{if(!officer)return null;const r=ratings[playerKey(s)];return <button type="button" className={styles.rating} data-rating={r??''} aria-label={`Rating for ${s.display_name}: ${r??'none'}. Click for the next one down; right-click to clear.`} title={r?`Rating ${r} — click for ${nextRating(r)}, right-click to clear (officers only)`:'No Rating — click to rate S+ (officers only)'} onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();e.preventDefault();setRating(s,nextRating(r));}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();if(r)setRating(s,'');}}>{r??'–'}</button>;};
 
  async function assign(s:any,body:any){await api(`/port-battles/${b.id}/assignments/${s.id}`,{method:'PUT',body:JSON.stringify({assignmentVersion:s.assignment_version,...body})});await load();}
  /** Into the fleet on the captain's first preferred ship (or their first ship); officers can change it after. */

@@ -52,25 +52,21 @@ span.duty{cursor:default}
 .rating[data-rating="D"]{background:#c98a4a;color:#241303;border-color:#c98a4a}
 .rating[data-rating="F"]{background:#d9534f;color:#fff;border-color:#d9534f}
 .rating[data-rating="F-"]{background:#8b1e1e;color:#fff;border-color:#8b1e1e}
-.rating option{color:#111;background:#fff}
 .slotName{display:flex;align-items:center;gap:8px}
 .slotName>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.experience select.rating{width:30px;min-width:30px;max-width:30px;height:22px;padding:0;border-radius:6px;font:800 .7rem/20px system-ui,sans-serif}
-.experience select.rating:not([data-rating=""]){color:inherit}
-.experience select.rating.rating.rating[data-rating=""]{background:transparent;color:var(--cc-muted)}
-.experience select.rating.rating.rating[data-rating="S+"],.experience select.rating.rating.rating[data-rating="S"]{color:#2a1d00}
-.experience select.rating.rating.rating[data-rating="A"]{color:#08240f}.experience select.rating.rating.rating[data-rating="B"]{color:#04202e}.experience select.rating.rating.rating[data-rating="C"]{color:#11151d}.experience select.rating.rating.rating[data-rating="D"]{color:#241303}
-.experience select.rating.rating.rating[data-rating="F"],.experience select.rating.rating.rating[data-rating="F-"]{color:#fff}
-.experience select.rating.rating.rating[data-rating="S+"]{background:#f5c542}.experience select.rating.rating.rating[data-rating="S"]{background:#f0a83a}.experience select.rating.rating.rating[data-rating="A"]{background:#5cc47a}.experience select.rating.rating.rating[data-rating="B"]{background:#4aa8d8}.experience select.rating.rating.rating[data-rating="C"]{background:#8a92a6}.experience select.rating.rating.rating[data-rating="D"]{background:#c98a4a}.experience select.rating.rating.rating[data-rating="F"]{background:#d9534f}.experience select.rating.rating.rating[data-rating="F-"]{background:#8b1e1e}
 
 /* The dashboard theme forces every field's colours with !important (and a long selector), so the Rating tiles
    repeat their class to outrank it. */
-.experience select.rating.rating.rating[data-rating=""]{background:transparent!important;color:var(--cc-muted)!important}
-.experience select.rating.rating.rating[data-rating="S+"]{background:#f5c542!important;color:#2a1d00!important;border-color:#f5c542!important}
-.experience select.rating.rating.rating[data-rating="S"]{background:#f0a83a!important;color:#2a1600!important;border-color:#f0a83a!important}
-.experience select.rating.rating.rating[data-rating="A"]{background:#5cc47a!important;color:#08240f!important;border-color:#5cc47a!important}
-.experience select.rating.rating.rating[data-rating="B"]{background:#4aa8d8!important;color:#04202e!important;border-color:#4aa8d8!important}
-.experience select.rating.rating.rating[data-rating="C"]{background:#8a92a6!important;color:#11151d!important;border-color:#8a92a6!important}
-.experience select.rating.rating.rating[data-rating="D"]{background:#c98a4a!important;color:#241303!important;border-color:#c98a4a!important}
-.experience select.rating.rating.rating[data-rating="F"]{background:#d9534f!important;color:#fff!important;border-color:#d9534f!important}
-.experience select.rating.rating.rating[data-rating="F-"]{background:#8b1e1e!important;color:#fff!important;border-color:#8b1e1e!important}
+.experience button.rating.rating.rating[data-rating=""]{background:transparent!important;color:var(--cc-muted)!important}
+.experience button.rating.rating.rating[data-rating="S+"]{background:#f5c542!important;color:#2a1d00!important;border-color:#f5c542!important}
+.experience button.rating.rating.rating[data-rating="S"]{background:#f0a83a!important;color:#2a1600!important;border-color:#f0a83a!important}
+.experience button.rating.rating.rating[data-rating="A"]{background:#5cc47a!important;color:#08240f!important;border-color:#5cc47a!important}
+.experience button.rating.rating.rating[data-rating="B"]{background:#4aa8d8!important;color:#04202e!important;border-color:#4aa8d8!important}
+.experience button.rating.rating.rating[data-rating="C"]{background:#8a92a6!important;color:#11151d!important;border-color:#8a92a6!important}
+.experience button.rating.rating.rating[data-rating="D"]{background:#c98a4a!important;color:#241303!important;border-color:#c98a4a!important}
+.experience button.rating.rating.rating[data-rating="F"]{background:#d9534f!important;color:#fff!important;border-color:#d9534f!important}
+.experience button.rating.rating.rating[data-rating="F-"]{background:#8b1e1e!important;color:#fff!important;border-color:#8b1e1e!important}
+
+.experience button.rating.rating.rating{width:30px!important;min-width:30px!important;max-width:30px!important;height:22px!important;min-height:0!important;padding:0!important;border-radius:6px!important;font:800 .7rem/20px system-ui,sans-serif!important;line-height:20px!important;transition:transform .08s ease}
+.experience button.rating.rating.rating:active{transform:scale(.9)}
+.experience button.rating.rating.rating:focus-visible{outline:2px solid var(--cc-accent,#f5c542);outline-offset:1px}

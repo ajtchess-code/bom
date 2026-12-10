@@ -490,6 +490,30 @@ app.get("/v1/music/events",async(req:any,reply)=>{
   reply.raw.once("error",cleanup);
 });
 
+// Port battles, live: every change to a battle (or to a Rating) publishes a short notice, and open boards reload at
+// once, so several officers can manage the same battle together. A notice names the battle only, never any data, so
+// it's safe to send to everyone who can see port battles; Ratings are still fetched only by officers.
+app.addHook("onResponse",async(req:any,reply)=>{
+  const path=String(req.url).split("?")[0];
+  if(req.method==="GET"||reply.statusCode>=400||!/^\/v1\/wosb\/(port-battles|player-ratings|pb-reset|pb-reconcile)(\/|$)/.test(path))return;
+  const battleId=/\/port-battles\/([0-9a-f-]{36})/i.exec(path)?.[1]??null,kind=path.startsWith("/v1/wosb/player-ratings")?"ratings":"battle";
+  void redis.publish("pb:live",JSON.stringify({battleId,kind,at:Date.now()})).catch(()=>{});
+});
+app.get("/v1/wosb/port-battles/events",async(req:any,reply)=>{
+  const access=await requireMember(req,reply);if(!access)return;
+  const sub=redisSub.duplicate();await sub.subscribe("pb:live");
+  reply.hijack();
+  reply.raw.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-store, no-transform, must-revalidate","Connection":"keep-alive","X-Accel-Buffering":"no","Content-Encoding":"identity"});
+  reply.raw.flushHeaders?.();
+  let closed=false;
+  const write=(chunk:string)=>{if(closed||reply.raw.destroyed||reply.raw.writableEnded)return false;try{return reply.raw.write(chunk);}catch{return false;}};
+  const cleanup=()=>{if(closed)return;closed=true;clearInterval(heartbeat);sub.removeAllListeners("message");void sub.quit().catch(()=>{});};
+  write(`retry: 3000\n\n`);write(`event: ready\ndata: {"ok":true}\n\n`);
+  const heartbeat=setInterval(()=>{if(!write(`: ping ${Date.now()}\n\n`))cleanup();},15_000);
+  sub.on("message",(_c:string,msg:string)=>{if(!write(`data: ${msg}\n\n`))cleanup();});
+  req.raw.once("aborted",cleanup);req.raw.once("close",cleanup);reply.raw.once("close",cleanup);reply.raw.once("error",cleanup);
+});
+
 await app.listen({port,host:process.env.API_HOST??"127.0.0.1"});
 startSocialEngine(guildId);
 startPlatformJobRunner(guildId);
