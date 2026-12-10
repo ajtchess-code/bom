@@ -91,12 +91,14 @@ const userVoiceKey=(uid:string)=>`music:user-voice:${uid}`;
 const voiceChannelKey=(channelId:string)=>`music:voice-channel:${channelId}`;
 const voiceRoomKey=(channelId:string)=>`music:voice-room:${channelId}`;
 
+// Keep the short reason code of every rejected request (e.g. signup_closed) so the request log says why.
+app.addHook("onSend",async(req:any,reply,payload)=>{if(reply.statusCode>=400&&typeof payload==="string"&&payload.length<4000){try{const j=JSON.parse(payload);if(j&&typeof j.error==="string")req.bomError=j.error.slice(0,80);}catch{}}return payload;});
 app.addHook("onResponse",async(req,reply)=>{
   const started=Number((req as any).bomStartedAt??performance.now());
   const durationMs=Number((performance.now()-started).toFixed(1));
   const uid=userId(req)||undefined;
   const path=req.url.split("?")[0];
-  const fields={reqId:req.id,method:req.method,url:req.url,statusCode:reply.statusCode,durationMs,userId:uid};
+  const fields={reqId:req.id,method:req.method,url:req.url,statusCode:reply.statusCode,durationMs,userId:uid,...((req as any).bomError?{error:(req as any).bomError}:{})};
   if(reply.statusCode>=500)app.log.error(fields,"request completed with server error");
   else if(reply.statusCode>=400)app.log.warn(fields,"request completed with client error");
   else if(durationMs>=slowRequestMs)app.log.warn({...fields,slowRequestMs},"slow request completed");
