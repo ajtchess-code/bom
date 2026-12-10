@@ -289,7 +289,7 @@ const tunnel=findTunnelToken();
 if(tunnel){
   console.log(`[startup] Cloudflare tunnel token loaded from ${tunnel.source}.`);
   if(await ensureCloudflared(cloudflaredPath)){
-    spawnService("cloudflared",cloudflaredPath,["tunnel","--no-autoupdate","--protocol",process.env.TUNNEL_TRANSPORT_PROTOCOL||"auto","run"],{}, {env:cloudflaredEnv(process.env,tunnel.token)});
+    spawnService("cloudflared",cloudflaredPath,["tunnel","--no-autoupdate","--protocol",process.env.TUNNEL_TRANSPORT_PROTOCOL||"http2","run"],{}, {env:cloudflaredEnv(process.env,tunnel.token)});
   }else console.warn("[startup] Cloudflare Tunnel was not started because cloudflared could not be installed/verified.");
 }else if(existsSync(cloudflaredPath)){
   console.warn(`[startup] cloudflared exists at ${cloudflaredPath}, but no tunnel token was found.`);
