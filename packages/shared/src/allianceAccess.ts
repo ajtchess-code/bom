@@ -4,11 +4,10 @@ export function allianceApiAllowed(path:string,method:string){
  if(path==='/v1/secret-santa/current'&&method==='GET')return true;
  if(/^\/v1\/secret-santa\/[a-f0-9-]{36}\/signup$/i.test(path)&&['POST','DELETE'].includes(method))return true;
  if(/^\/v1\/secret-santa\/[a-f0-9-]{36}\/(gift-sent|gift-received)$/i.test(path)&&method==='POST')return true;
- if(method==='GET'&&['/v1/access','/v1/event-tool','/v1/event-tool/summary','/v1/community/diplomacy','/v1/community/diplomacy/chart','/v1/wosb/map','/v1/wosb/catalogue','/v1/wosb/builds','/v1/wosb/pb-config','/v1/wosb/pb-access','/v1/wosb/port-battles','/v1/wosb/port-battle-templates'].includes(path))return true;
+ if(method==='GET'&&['/v1/access','/v1/event-tool','/v1/event-tool/summary','/v1/community/diplomacy','/v1/community/diplomacy/chart','/v1/wosb/map','/v1/wosb/catalogue','/v1/wosb/builds','/v1/wosb/pb-config','/v1/wosb/pb-access','/v1/wosb/port-battles','/v1/wosb/port-battles/events','/v1/wosb/port-battle-templates'].includes(path))return true;
  if(method==='GET'&&/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}$/i.test(path))return true;
  if(/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}\/signup$/i.test(path))return ['POST','DELETE'].includes(method);
- if(path==='/v1/wosb/pb-preferences'||/^\/v1\/wosb\/pb-preferences\/rates\/[1-7]$/.test(path))return ['GET','PUT'].includes(method);
- if(/^\/v1\/event-tool\/(items|quests)\/[^/]+$/.test(path)||['/v1/event-tool/reminders','/v1/event-tool/earnings'].includes(path))return method==='PUT';
+  if(/^\/v1\/event-tool\/(items|quests)\/[^/]+$/.test(path)||['/v1/event-tool/reminders','/v1/event-tool/earnings'].includes(path))return method==='PUT';
  if(method==='GET'&&['summary','features','source-capabilities','history/search','community','stats','achievements','profile','preferences','recommendations','events'].some(s=>path==='/v1/music/'+s))return true;
  if(method==='GET'&&/^\/v1\/music\/room\/[a-f0-9-]{36}\/live$/i.test(path))return true;
  if(method==='POST'&&['/v1/music/actions','/v1/music/feedback','/v1/music/favorites','/v1/music/queue/reorder'].includes(path))return true;
@@ -31,7 +30,7 @@ export function allianceSchedulerApiAllowed(path:string,method:string){
  if(action===null)return method==='PATCH';
  if(method==='GET')return action==='/cancellation-status';
  if(method==='POST')return ['/cancel','/reschedule','/guests','/manager-signup','/undo-last-assignment','/result'].includes(action);
- return method==='PUT'&&(action==='/targets'||/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
+ return method==='PUT'&&(/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
 }
 export function allianceOnlyRole(roles:string[],cfg:any,admin=false){const members=[cfg?.member_role_id,cfg?.bom2_member_role_id,cfg?.afk_role_id,cfg?.bom2_afk_role_id,...(cfg?.leave_member_role_ids??[])].filter(Boolean);return !admin&&Boolean(cfg?.alliance_role_id&&roles.includes(cfg.alliance_role_id))&&!members.some(id=>roles.includes(id));}
 export function dashboardRoleScope(roles:string[],cfg:any,admin=false):'MEMBER'|'ALLIANCE'|'GUEST'{

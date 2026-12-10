@@ -1,47 +1,175 @@
 "use client";
-import {useEffect,useRef,useState} from 'react';
+// Port Battles: pick a battle, sign up, and (for officers) build the confirmed fleet.
+// The board is deliberately simple: everyone who signed up on the left (names only), and the confirmed fleet as one
+// vertical list grouped by ship. Officers drag a name across (or press +), change ships in place, and click the
+// Flare and Horn chips to hand out those duties.
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
 import Link from 'next/link';
 import {api,fmt,rateLabel} from './port-battles/helpers';
 import {CreateBattle,ManageBattleModal} from './port-battles/BattleForms';
-import {DetailedSignup,TargetsButton} from './port-battles/Signup';
+import {RoleSignup} from './port-battles/RoleSignup';
+import {PB_ROLES,pbRoleOrder} from '@bom/shared';
 import CancelPortBattle from './CancelPortBattle';
 import PortBattleInvitations from './PortBattleInvitations';
 import PBReportEditor from './PBReportEditor';
 import styles from './PortBattlesModern.module.css';
-const roles=['Heavy','Siege','Barrels','Flanker'];
-type Props={mapData?:any;initialBattles:any[];ports:any[];catalogue:any;builds:any[];admin:boolean;admiralty:boolean;signupAllowed:boolean;viewer:{id:string;name:string};initialPreferences:any;initialConfig?:any};
+
+type Props={mapData?:any;initialBattles:any[];ports:any[];catalogue:any;builds:any[];admin:boolean;admiralty:boolean;signupAllowed:boolean;viewer:{id:string;name:string};initialConfig?:any};
+
+const tagKey=(v:any)=>String(v??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+const inFleet=(s:any)=>Boolean(s.confirmed_ship||s.fleet_pending);
+/** Mirrors the API: older signups without a guild tag count as BOM when tied to a Discord account. */
+const isBom=(s:any)=>s.guild_tag?tagKey(s.guild_tag)==='BOM':Boolean(s.user_id);
+const byName=(a:any,b:any)=>String(a.display_name).localeCompare(String(b.display_name));
+/** The guild a captain flies for, for grouping: their recorded tag, else BOM for Discord members, else a guest. */
+const guildOf=(s:any)=>s.guild_tag?tagKey(s.guild_tag):s.user_id?'BOM':'GUEST';
+const guildLabel=(tag:string)=>tag==='GUEST'?'Guests':tag==='ALLY'?'Allies':tag;
+const AWAITING='Awaiting role';
+const RATINGS=['S+','S','A','B','C','D','F','F-'];
+/** Ratings are stored per player: Discord members by user ID, name-only guests by name. */
+const playerKey=(s:any)=>s.user_id?String(s.user_id):`guest:${String(s.guest_name??s.display_name).trim().toLowerCase()}`;
+
 export default function PortBattlesDashboard(p:Props){
- const params=useSearchParams(),[battles,setBattles]=useState(p.initialBattles),[selected,setSelected]=useState(params.get('battle')??p.initialBattles[0]?.id??''),[detail,setDetail]=useState<any>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
- const [create,setCreate]=useState(params.get('schedule')==='1'||params.get('new')==='1'),[signup,setSignup]=useState(false),[manage,setManage]=useState(false),[editSchedule,setEditSchedule]=useState(false),[guest,setGuest]=useState(false),[templateEditor,setTemplateEditor]=useState(false),[templates,setTemplates]=useState<any[]>([]),[templateName,setTemplateName]=useState(''),[templateTargets,setTemplateTargets]=useState<Record<string,number>>({}),[drafts,setDrafts]=useState<Record<string,string>>({}),[drag,setDrag]=useState<string|null>(null);
+ const params=useSearchParams();
+ const [battles,setBattles]=useState(p.initialBattles),[selected,setSelected]=useState(params.get('battle')??p.initialBattles[0]?.id??''),[detail,setDetail]=useState<any>(null);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
+ const [create,setCreate]=useState(params.get('schedule')==='1'||params.get('new')==='1'),[signup,setSignup]=useState(false),[manage,setManage]=useState(false),[editSchedule,setEditSchedule]=useState(false),[guest,setGuest]=useState(false);
+ const [drag,setDrag]=useState<{id:string,from:'list'|'fleet'}|null>(null),[ratings,setRatings]=useState<Record<string,string>>({});
  const selectedRef=useRef(selected),locked=useRef(false);selectedRef.current=selected;
- const b=detail?.battle?.id===selected?detail.battle:battles.find(x=>x.id===selected),config=p.initialConfig??{},schedulerTags:string[]=config.schedulerTags??[],officer=p.admin&&!config.pbOnly,manager=officer||(detail?.battle?.id===selected&&detail.manager===true),editable=manager&&b&&['OPEN','CLOSED'].includes(b.status),ships:string[]=[...new Set<string>((p.catalogue.ships??[]).filter((s:any)=>Number(s.rate??s.level)===Number(b?.rate)).map((s:any)=>s.name))].sort(),rows=detail?.battle?.id===selected?detail.signups??[]:[],self=rows.find((s:any)=>s.user_id===p.viewer.id);
+
+ const b=detail?.battle?.id===selected?detail.battle:battles.find(x=>x.id===selected);
+ const config=p.initialConfig??{},schedulerTags:string[]=config.schedulerTags??[];
+ const officer=p.admin&&!config.pbOnly,manager=officer||(detail?.battle?.id===selected&&detail.manager===true);
+ const editable=manager&&b&&['OPEN','CLOSED'].includes(b.status);
+ // Captains sign up for roles, and officers place each one in the fleet under a role (stored where the ship used to be).
+ const ships:string[]=[...PB_ROLES];
+ const rows:any[]=detail?.battle?.id===selected?detail.signups??[]:[],self=rows.find((s:any)=>s.user_id===p.viewer.id);
+
  async function load(id=selected){const [list,d]=await Promise.all([api('/port-battles'),id?api(`/port-battles/${id}`):Promise.resolve(null)]);setBattles(list);if(selectedRef.current===id)setDetail(d);}
  async function perform(fn:()=>Promise<void>){if(locked.current)return;locked.current=true;setBusy(true);setError('');try{await fn();}catch(e:any){setError(e.message);if(e.status===409)await load().catch(()=>{});}finally{locked.current=false;setBusy(false);}}
  useEffect(()=>{setDetail(null);void load(selected).catch(e=>setError(e.message));const timer=setInterval(()=>{if(!locked.current)void load(selected).catch(()=>{});},20000);return()=>clearInterval(timer);},[selected]);
- useEffect(()=>{void api('/port-battle-templates').then(setTemplates).catch(()=>{});},[]);
  useEffect(()=>{if(params.get('battle'))setSelected(params.get('battle')!);},[params]);
+ // Officers only: their private S+ … F- Rating for each player.
+  // Ratings: one click moves a player one step down (S+ → S → … → F-, then back round to S+); right-click clears it.
+  // The change shows at once and is saved after a short pause, so clicking through several steps sends one save.
+  const pendingRatings=useRef<Record<string,{value:string,timer:any}>>({});
+  const loadRatings=useCallback(()=>api('/player-ratings').then((server:Record<string,string>)=>{const n={...server};for(const [k,p] of Object.entries(pendingRatings.current)){if(p.value)n[k]=p.value;else delete n[k];}setRatings(n);}).catch(()=>{}),[]);
+  useEffect(()=>{if(officer)void loadRatings();},[officer,loadRatings]);
+  function setRating(s:any,rating:string){const key=playerKey(s);setRatings(g=>{const n={...g};if(rating)n[key]=rating;else delete n[key];return n;});
+   const prev=pendingRatings.current[key];if(prev)clearTimeout(prev.timer);
+   const timer=setTimeout(async()=>{try{await api('/player-ratings',{method:'PUT',body:JSON.stringify({playerKey:key,rating:rating||null})});}catch(e:any){setError(e.message);}finally{if(pendingRatings.current[key]?.timer===timer)delete pendingRatings.current[key];void loadRatings();}},400);
+   pendingRatings.current[key]={value:rating,timer};}
+  const nextRating=(r?:string)=>r?RATINGS[(RATINGS.indexOf(r)+1)%RATINGS.length]:RATINGS[0];
+  // Live board: any change to a battle or a Rating, by anyone, reloads the open board straight away.
+  useEffect(()=>{let es:EventSource|null=null;try{es=new EventSource('/api/internal/wosb-events');}catch{return;}
+   es.onmessage=ev=>{try{const m=JSON.parse(ev.data);if(m.kind==='ratings'){if(officer)void loadRatings();return;}if(!m.battleId||m.battleId===selectedRef.current||!selectedRef.current){if(!locked.current)void load(selectedRef.current).catch(()=>{});}else void api('/port-battles').then(setBattles).catch(()=>{});}catch{}};
+   return()=>es?.close();},[officer,loadRatings]);
+ const ratingBadge=(s:any)=>{if(!officer)return null;const r=ratings[playerKey(s)];return <button type="button" className={styles.rating} data-rating={r??''} aria-label={`Rating for ${s.display_name}: ${r??'none'}. Click for the next one down; right-click to clear.`} title={r?`Rating ${r} — click for ${nextRating(r)}, right-click to clear (officers only)`:'No Rating — click to rate S+ (officers only)'} onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();e.preventDefault();setRating(s,nextRating(r));}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();if(r)setRating(s,'');}}>{r??'–'}</button>;};
+
  async function assign(s:any,body:any){await api(`/port-battles/${b.id}/assignments/${s.id}`,{method:'PUT',body:JSON.stringify({assignmentVersion:s.assignment_version,...body})});await load();}
- function drop(ship:string|null,role?:string,pool=false){const s=rows.find((x:any)=>x.id===drag);if(!s||!editable)return;setDrag(null);void perform(()=>assign(s,{confirmedShip:pool?null:ship??drafts[s.id]??s.confirmed_ship??null,pendingShip:!pool,status:'ATTENDING',fleetRole:role??s.fleet_role??'Heavy'}));}
- function card(s:any,confirmed=false){const ship=confirmed?s.confirmed_ship??'':drafts[s.id]??'';return <article key={s.id} className={styles.captain} draggable={!!editable&&!busy} onDragStart={e=>{setDrag(s.id);e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}><div className={styles.identity}>{s.avatar_url?<img src={s.avatar_url} alt=""/>:<span className={styles.avatar}>{String(s.display_name??'?').replace(/\[[^\]]*\]/g,'').trim().slice(0,2).toUpperCase()}</span>}<div><strong>{s.display_name}</strong><small>{s.user_id?'Discord member':'Guest'}{s.late_minutes?` · +${s.late_minutes} min`:''}</small></div>{confirmed&&editable&&<button aria-label={`Return ${s.display_name} to signup pool`} onClick={()=>void perform(()=>assign(s,{confirmedShip:null,pendingShip:false,status:'ATTENDING'}))}>↩</button>}</div>
- {!confirmed&&<div className={styles.badges}>{s.horn_capable&&<span>Horn capable</span>}{(s.flare_capabilities??[]).map((f:string)=><span key={f}>{f}</span>)}</div>}
- <label className={styles.compactLabel}>Ship<select disabled={!editable||busy} aria-label={`Ship for ${s.display_name}`} value={ship} onChange={e=>{const value=e.target.value;if(confirmed)void perform(()=>assign(s,{confirmedShip:value||null,pendingShip:!value,status:'ATTENDING'}));else setDrafts(d=>({...d,[s.id]:value}));}}><option value="">Choose ship…</option>{ships.map(v=><option key={v}>{v}</option>)}</select></label>
- {confirmed?<><label className={styles.compactLabel}>Role<select aria-label={`Fleet role for ${s.display_name}`} disabled={!editable||busy} value={s.fleet_role??'Heavy'} onChange={e=>void perform(()=>assign(s,{fleetRole:e.target.value}))}>{roles.map(r=><option key={r}>{r}</option>)}</select></label><div className={styles.duties}><label>Horn<select disabled={!editable||busy} value={s.horn_duty??''} onChange={e=>void perform(()=>assign(s,{hornDuty:e.target.value||null}))}><option value="">None</option><option>Primary Horn</option><option>Secondary Horn</option></select></label><label>Flare<select disabled={!editable||busy} value={s.flare_duty??''} onChange={e=>void perform(()=>assign(s,{flareDuty:e.target.value||null}))}><option value="">None</option><option>Red Flare</option><option>Gold Flare</option></select></label></div><details><summary>Command & build</summary><label>Commander<select disabled={!editable||busy} value={s.commander_duty??''} onChange={e=>void perform(()=>assign(s,{commanderDuty:e.target.value||null}))}><option value="">None</option>{['Fleet Commander','Flank Commander','Siege Commander'].map(r=><option key={r}>{r}</option>)}</select></label><label>Build<select disabled={!editable||busy} value={s.build_id??''} onChange={e=>void perform(()=>assign(s,{buildId:e.target.value||null}))}><option value="">None</option>{p.builds.filter(x=>x.ship_name===s.confirmed_ship&&x.scope==='GUILD').map(x=><option value={x.id} key={x.id}>{x.title??x.name}</option>)}</select></label></details></>:editable&&<button disabled={busy} onClick={()=>void perform(()=>assign(s,{confirmedShip:drafts[s.id]||null,pendingShip:true,status:'ATTENDING'}))}>Add to confirmed fleet →</button>}</article>;}
- const pool=rows.filter((s:any)=>!s.confirmed_ship&&!s.fleet_pending&&s.display_name.toLowerCase().includes(query.toLowerCase())),fleet=rows.filter((s:any)=>s.confirmed_ship||s.fleet_pending);
- return <div className={styles.experience}><header className={styles.hero}><div><span className={styles.kicker}>Fleet command</span><h1>Port Battles</h1><p>Plan the fleet. Assign the ships. Lead the fight.</p></div><div className={styles.actions}>{schedulerTags.length>0&&!officer?<Link href="/dashboard/port-battles/alliance">+ Schedule for your guild</Link>:officer&&<button onClick={()=>setCreate(true)}>+ Schedule battle</button>}</div></header>
- <nav className={styles.battles} aria-label="Select Port Battle">{battles.map(x=><button key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}><strong>{x.port_name}</strong><small>{rateLabel(x.rate)} · {fmt(x.starts_at)}</small></button>)}</nav>
- {error&&<p className={styles.error} role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
- {!b?<section className={styles.empty}><h2>No active Port Battles</h2><p>Scheduled battles will appear here.</p></section>:<><section className={styles.summary}><div><h2>{b.port_name}</h2><p>{b.attacker} <span>vs</span> {b.defender} · {rateLabel(b.rate)} · {fmt(b.starts_at)}</p><small>Signups remain available after start time until the battle is closed.</small></div><div className={styles.count}><b>{fleet.length}</b><span>confirmed / {b.team_size}</span></div></section>
- <div className={styles.toolbar}>{p.signupAllowed&&b.status==='OPEN'&&<><button onClick={()=>setSignup(true)}>{self?'Edit my signup':'Sign up'}</button>{self&&<button disabled={busy} onClick={()=>void perform(async()=>{await api(`/port-battles/${b.id}/signup`,{method:'DELETE'});await load();setNotice('Your signup was removed.');})}>I can no longer attend</button>}</>}{editable&&<><button onClick={()=>setGuest(true)}>{officer?'Add Guest / Discord member':'Add a captain'}</button><button onClick={()=>setManage(true)}>Manage Battle / AAR</button>{officer&&<select aria-label="Fleet Templates" value="" disabled={busy} onChange={e=>{const v=e.target.value;if(v==='create'){setTemplateTargets({});setTemplateName('');setTemplateEditor(true);}else if(v==='save'){const name=prompt('Template name');if(name)void perform(async()=>{await api(`/port-battles/${b.id}/templates/save`,{method:'POST',body:JSON.stringify({name})});setTemplates(await api('/port-battle-templates'));setNotice('Battle settings, roster and ship targets saved as template.');});}else if(v)void perform(async()=>{await api(`/port-battles/${b.id}/templates/apply`,{method:'POST',body:JSON.stringify({templateId:v})});await load();});}}><option value="">Fleet Templates</option><optgroup label="Use a Template">{templates.filter(t=>Number(t.rate)===Number(b.rate)).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</optgroup><option value="create">Create a Template</option><option value="save">Save as Template</option></select>}<TargetsButton ships={ships} current={b.ship_targets??{}} teamSize={b.team_size} rate={b.rate} onSave={async(shipTargets)=>{await api(`/port-battles/${b.id}/targets`,{method:'PUT',body:JSON.stringify({shipTargets,revision:b.revision})});await load();}}/><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}<button disabled={busy} onClick={()=>void perform(()=>load())}>Refresh</button></div>
- {detail&&<div className={styles.board}><aside className={styles.pool} onDragOver={e=>{if(editable)e.preventDefault();}} onDrop={e=>{e.preventDefault();drop(null,undefined,true);}}><header><h3>Signup pool</h3><span>{pool.length}</span></header><input type="search" aria-label="Find captain" placeholder="Find a captain…" value={query} onChange={e=>setQuery(e.target.value)}/><p className={styles.hint}>Choose a ship and drag, or drag first and choose it in the fleet.</p>{pool.map((s:any)=>card(s))}{!pool.length&&<p className={styles.hint}>No waiting captains.</p>}</aside>
- <section className={styles.fleet} onDragOver={e=>{if(editable)e.preventDefault();}} onDrop={e=>{e.preventDefault();drop(null);}}><header><h3>Confirmed Fleet</h3><span>Drag captains here · choose a ship before or after</span></header><div className={styles.roles}>{roles.map(role=>{const list=fleet.filter((s:any)=>(s.fleet_role??'Heavy')===role),groups=[...new Set<string>(list.map((s:any)=>s.confirmed_ship||'Awaiting ship'))].sort();return <section className={styles.role} key={role} data-role={role} onDragOver={e=>{if(editable)e.preventDefault();}} onDrop={e=>{e.preventDefault();e.stopPropagation();drop(null,role);}}><h4>{role}<span>{list.length}</span></h4>{groups.map(ship=><div className={styles.shipGroup} key={ship} onDragOver={e=>{if(editable)e.preventDefault();}} onDrop={e=>{e.preventDefault();e.stopPropagation();drop(ship==='Awaiting ship'?null:ship,role);}}><h5>{ship} <small>{list.filter((s:any)=>(s.confirmed_ship||'Awaiting ship')===ship).length}</small></h5>{list.filter((s:any)=>(s.confirmed_ship||'Awaiting ship')===ship).sort((a:any,b:any)=>a.display_name.localeCompare(b.display_name)).map((s:any)=>card(s,true))}</div>)}{!list.length&&<p className={styles.dropzone}>Drop captains into {role}</p>}</section>;})}</div></section></div>}
- {officer&&b.status==='OPEN'&&<PortBattleInvitations battleId={b.id}/>}</>}
- {create&&officer&&<CreateBattle activeBattles={battles} ports={config.ports??p.ports} guilds={config.guilds??[]} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} onClose={()=>setCreate(false)} onSubmit={v=>void perform(async()=>{const r=await api('/port-battles',{method:'POST',body:JSON.stringify(v)});setCreate(false);setBattles(await api('/port-battles'));setSelected(r.id);})}/>}
- {signup&&b&&<DetailedSignup battle={b} ships={ships} current={self} profile={p.initialPreferences} onClose={()=>setSignup(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}/signup`,{method:'POST',body:JSON.stringify({...v,displayName:p.viewer.name})});setSignup(false);await load();})}/>}
- {manage&&b&&<div className="modalBackdrop"><section className={`panel ${styles.manageDialog}`}><div className={styles.actions}><h2>Manage Battle / AAR · {b.port_name}</h2><button onClick={()=>setManage(false)}>Close</button></div><PBReportEditor battleId={b.id} onChanged={()=>{setManage(false);setSelected('');void load('');}}/><button onClick={()=>{setManage(false);setEditSchedule(true);}}>Edit schedule & battle details</button></section></div>}
- {editSchedule&&b&&<ManageBattleModal battle={{...b,review:detail?.review??undefined}} ports={config.ports??p.ports} guilds={config.guilds??[]} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} allowOwnerChange={officer} onClose={()=>setEditSchedule(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}`,{method:'PATCH',body:JSON.stringify({...v,revision:b.revision})});setEditSchedule(false);await load();})}/>}
- {guest&&b&&<PBGuestDialog searchDiscord={officer} battle={b} ships={ships} onClose={()=>setGuest(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}/manager-signup`,{method:'POST',body:JSON.stringify(v)});setGuest(false);await load();})}/>}
- {templateEditor&&b&&<div className="modalBackdrop"><form className="panel pbModal" onSubmit={e=>{e.preventDefault();void perform(async()=>{await api('/port-battle-templates',{method:'POST',body:JSON.stringify({name:templateName,rate:b.rate,teamSize:b.team_size,shipTargets:templateTargets})});setTemplates(await api('/port-battle-templates'));setTemplateEditor(false);});}}><h2>Create a Fleet Template · {rateLabel(b.rate)}</h2><label>Name<input required maxLength={120} value={templateName} onChange={e=>setTemplateName(e.target.value)}/></label>{ships.map(ship=><label key={ship}>{ship}<input type="number" min="0" max={b.team_size} value={templateTargets[ship]??0} onChange={e=>setTemplateTargets(t=>({...t,[ship]:Number(e.target.value)}))}/></label>)}<button disabled={busy}>Create template</button><button type="button" onClick={()=>setTemplateEditor(false)}>Cancel</button></form></div>}
+ /** Into the fleet under the captain's first-choice role; officers can change it after. */
+ function addToFleet(s:any){const ship=(s.ships??[]).find((x:string)=>ships.includes(x))??null;return perform(()=>assign(s,{confirmedShip:ship,pendingShip:!ship,status:s.signup_status==='LATE'?'LATE':'ATTENDING'}));}
+ const removeFromFleet=(s:any)=>perform(()=>assign(s,{confirmedShip:null,pendingShip:false,status:s.signup_status==='LATE'?'LATE':'ATTENDING'}));
+ const setShip=(s:any,ship:string)=>perform(()=>assign(s,{confirmedShip:ship||null,pendingShip:!ship}));
+ const toggleFlare=(s:any)=>perform(()=>assign(s,{flareDuty:s.flare_duty?null:'Gold Flare'}));
+ function toggleHorn(s:any){
+  if(s.horn_duty)return perform(()=>assign(s,{hornDuty:null}));
+  const taken=new Set(fleet.map((x:any)=>x.horn_duty).filter(Boolean));
+  return perform(()=>assign(s,{hornDuty:!taken.has('Primary Horn')?'Primary Horn':!taken.has('Secondary Horn')?'Secondary Horn':'Primary Horn'}));
+ }
+ function dropOn(target:'list'|'fleet'){
+  if(!drag||!editable)return;const s=rows.find((x:any)=>x.id===drag.id);setDrag(null);if(!s)return;
+  if(target==='fleet'&&!inFleet(s))void addToFleet(s);
+  if(target==='list'&&inFleet(s))void removeFromFleet(s);
+ }
+
+ const fleet=rows.filter(inFleet);
+ const signedUp=rows.filter((s:any)=>String(s.display_name).toLowerCase().includes(query.toLowerCase()));
+ const available=signedUp.filter((s:any)=>!['WAITLIST','TENSIONING'].includes(s.signup_status)).sort((a:any,c:any)=>Number(inFleet(a))-Number(inFleet(c))||byName(a,c));
+ // Grouped by guild: the guild hosting this battle first, then the other guilds A–Z, guests last.
+ const host=tagKey(b?.signup_guild||'BOM'),groups=[...new Set<string>(available.map(guildOf))].sort((x,y)=>Number(y===host)-Number(x===host)||Number(x==='GUEST')-Number(y==='GUEST')||x.localeCompare(y));
+ const waitlist=signedUp.filter((s:any)=>s.signup_status==='WAITLIST').sort(byName),tensioning=signedUp.filter((s:any)=>s.signup_status==='TENSIONING').sort(byName);
+ // The fleet, one column, grouped by role in a fixed order: Heavy, Heavy, Heavy, then Combat… unplaced captains last.
+ const lineup=[...fleet].sort((a:any,c:any)=>(a.confirmed_ship?pbRoleOrder(a.confirmed_ship):99)-(c.confirmed_ship?pbRoleOrder(c.confirmed_ship):99)||String(a.confirmed_ship??'').localeCompare(String(c.confirmed_ship??''))||byName(a,c));
+ // In Another PB: in the fleet of a battle starting within an hour of this one. Clicking it (BOM officers) moves them
+ // here and leaves them signed up on the other battle's Standby list.
+ const otherChip=(s:any)=>s.in_other_pb?<button type="button" className={styles.otherPb} disabled={!officer||busy||!editable} title={officer&&editable?`In the ${s.in_other_pb.portName} fleet. Click to move them to this battle.`:`In the ${s.in_other_pb.portName} fleet`} onClick={()=>{if(window.confirm(`Move ${s.display_name} to ${b.port_name}?\n\nThey'll leave the ${s.in_other_pb.portName} fleet and stay signed up there on Standby.`))void perform(async()=>{await api(`/port-battles/${b.id}/claim/${s.id}`,{method:'POST'});await load();setNotice(`${s.display_name} moved here from ${s.in_other_pb.portName}.`);});}}>In Another PB</button>:null;
+ const roleHint=(s:any)=>(s.ships??[]).filter((r:string)=>ships.includes(r)).length?<small className={styles.roleHint}>{(s.ships??[]).filter((r:string)=>ships.includes(r)).join(' · ')}</small>:null;
+ const reserved=Number(b?.team_size)===20&&tagKey(b?.defender)==='BOM'?10:0,bomInFleet=fleet.filter(isBom).length;
+
+ const nameItem=(s:any)=>{const confirmed=inFleet(s);return <li key={s.id} className={confirmed?styles.nameConfirmed:undefined} draggable={!!editable&&!busy&&!confirmed} onDragStart={e=>{setDrag({id:s.id,from:'list'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
+  {ratingBadge(s)}<span className={styles.nameText}>{s.display_name}{roleHint(s)}</span>{otherChip(s)}
+  {confirmed?<span className={styles.nameMark} aria-label="In the confirmed fleet">✓</span>:editable&&!['WAITLIST','TENSIONING'].includes(s.signup_status)&&<button className={styles.nameAdd} disabled={busy} aria-label={`Add ${s.display_name} to the confirmed fleet`} title="Add to the confirmed fleet" onClick={()=>void addToFleet(s)}>+</button>}
+ </li>;};
+
+ function slot(s:any,i:number){
+  const ship=s.confirmed_ship||'',newGroup=i===0||(lineup[i-1].confirmed_ship||'')!==ship,hornLabel=s.horn_duty?`${s.horn_duty} (click to remove)`:'Give the horn';
+  return <li key={s.id} className={`${styles.slot} ${newGroup&&i>0?styles.slotBreak:''}`} draggable={!!editable&&!busy} onDragStart={e=>{setDrag({id:s.id,from:'fleet'});e.dataTransfer.setData('text/plain',s.id);e.dataTransfer.effectAllowed='move';}} onDragEnd={()=>setDrag(null)}>
+   {editable?<select className={styles.slotShip} aria-label={`Role for ${s.display_name}`} disabled={busy} value={ship} onChange={e=>void setShip(s,e.target.value)}><option value="">{AWAITING}…</option>{ships.map(v=><option key={v}>{v}</option>)}</select>:<span className={styles.slotShip}>{ship||AWAITING}</span>}
+   <span className={styles.slotName}>{ratingBadge(s)}<span>{s.display_name}</span>{s.late_minutes?<small> +{s.late_minutes}m</small>:null}{otherChip(s)}</span>
+   <span className={styles.slotDuties}>
+    {editable?<>
+     <button className={styles.duty} aria-pressed={Boolean(s.flare_duty)} disabled={busy||!ship} title={s.flare_duty?'Gold flare (click to remove)':ship?'Give the gold flare':'Choose a role first'} aria-label={`Gold flare for ${s.display_name}`} onClick={()=>void toggleFlare(s)}>Flare</button>
+     <button className={styles.duty} aria-pressed={Boolean(s.horn_duty)} disabled={busy||!ship} title={ship?hornLabel:'Choose a role first'} aria-label={`Horn for ${s.display_name}`} onClick={()=>void toggleHorn(s)}>Horn</button>
+    </>:<>
+     {s.flare_duty&&<span className={styles.duty} aria-pressed="true" title="Gold flare">Flare</span>}
+     {s.horn_duty&&<span className={styles.duty} aria-pressed="true" title={s.horn_duty}>Horn</span>}
+    </>}
+   </span>
+   {editable&&<button className={styles.slotRemove} disabled={busy} aria-label={`Take ${s.display_name} out of the fleet`} title="Back to the signup list" onClick={()=>void removeFromFleet(s)}>✕</button>}
+  </li>;
+ }
+
+ return <div className={styles.experience}>
+  <header className={styles.hero}><div><span className={styles.kicker}>Fleet command</span><h1>Port Battles</h1><p>Plan the fleet. Place the captains. Lead the fight.</p></div><div className={styles.actions}>{schedulerTags.length>0&&!officer?<Link href="/dashboard/port-battles/alliance">+ Schedule for your guild</Link>:officer&&<button onClick={()=>setCreate(true)}>+ Schedule battle</button>}</div></header>
+  <nav className={styles.battles} aria-label="Select Port Battle">{battles.map(x=><button key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}><strong>{x.port_name}</strong><small>{rateLabel(x.rate)} · {fmt(x.starts_at)}</small></button>)}</nav>
+  {error&&<p className={styles.error} role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+  {!b?<section className={styles.empty}><h2>No active Port Battles</h2><p>Scheduled battles will appear here.</p></section>:<>
+   <section className={styles.summary}><div><h2>{b.port_name}</h2><p>{b.attacker} <span>vs</span> {b.defender} · {rateLabel(b.rate)} · {fmt(b.starts_at)}</p><small>Signups remain available after start time until the battle is closed.</small></div><div className={styles.count}><b>{fleet.length}</b><span>confirmed / {b.team_size}</span></div></section>
+   <div className={styles.toolbar}>
+    {p.signupAllowed&&b.status==='OPEN'&&<><button onClick={()=>setSignup(true)}>{self?'Edit my signups':'Sign up'}</button>{self&&<button disabled={busy} onClick={()=>void perform(async()=>{await api(`/port-battles/${b.id}/signup`,{method:'DELETE'});await load();setNotice('Your signup was removed.');})}>I can no longer attend</button>}</>}
+    {editable&&<><button onClick={()=>setGuest(true)}>{officer?'Add Guest / Discord member':'Add a captain'}</button><button onClick={()=>setManage(true)}>Manage Battle / AAR</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}
+    <button disabled={busy} onClick={()=>void perform(()=>load())}>Refresh</button>
+   </div>
+   {detail&&<div className={styles.board}>
+    <aside className={styles.pool} onDragOver={e=>{if(editable&&drag?.from==='fleet')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('list');}}>
+     <header><h3>Signed up</h3><span>{rows.length}</span></header>
+     {rows.length>8&&<input type="search" aria-label="Find a captain" placeholder="Find a captain…" value={query} onChange={e=>setQuery(e.target.value)}/>}
+     {groups.length>1?groups.map(g=>{const list=available.filter((s:any)=>guildOf(s)===g);return <section key={g} className={styles.guildGroup}><h4 className={styles.namesHead}>{guildLabel(g)}{g===host&&<span className={styles.hostTag}>Host</span>}<span>{list.length}</span></h4><ol className={styles.names}>{list.map(nameItem)}</ol></section>;}):<ol className={styles.names}>{available.map(nameItem)}</ol>}
+     {waitlist.length>0&&<><h4 className={styles.namesHead}>Standby</h4><ol className={styles.names}>{waitlist.map(nameItem)}</ol></>}
+     {tensioning.length>0&&<><h4 className={styles.namesHead}>Tensioning</h4><ol className={styles.names}>{tensioning.map(nameItem)}</ol></>}
+     {!rows.length&&<p className={styles.hint}>No one has signed up yet.</p>}
+    </aside>
+    <section className={styles.fleet} onDragOver={e=>{if(editable&&drag?.from==='list')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('fleet');}}>
+     <header><h3>Confirmed Fleet <span className={styles.fleetCount}>{fleet.length} / {b.team_size}</span></h3>
+      {reserved>0&&<span className={styles.reserve} data-full={bomInFleet>=reserved||undefined} title="BOM is defending this 20v20, so 10 of the 20 places are kept for BOM captains.">BOM {Math.min(bomInFleet,reserved)} / {reserved} kept places</span>}
+     </header>
+     {lineup.length?<ol className={styles.lineup}>{lineup.map(slot)}</ol>:<p className={styles.dropzone}>{editable?'Drag names here, or press + next to a name.':'No captains confirmed yet.'}</p>}
+    </section>
+   </div>}
+   {officer&&b.status==='OPEN'&&<PortBattleInvitations battleId={b.id}/>}
+  </>}
+  {create&&officer&&<CreateBattle activeBattles={battles} ports={config.ports??p.ports} guilds={config.guilds??[]} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} onClose={()=>setCreate(false)} onSubmit={v=>void perform(async()=>{const r=await api('/port-battles',{method:'POST',body:JSON.stringify(v)});setCreate(false);setBattles(await api('/port-battles'));setSelected(r.id);})}/>}
+  {signup&&b&&<RoleSignup battles={battles} focusId={b.id} viewerId={p.viewer.id} viewerName={p.viewer.name} onClose={()=>setSignup(false)} onDone={msg=>{setSignup(false);setNotice(msg);void load();}}/>}
+  {manage&&b&&<div className="modalBackdrop"><section className={`panel ${styles.manageDialog}`}><div className={styles.actions}><h2>Manage Battle / AAR · {b.port_name}</h2><button onClick={()=>setManage(false)}>Close</button></div><PBReportEditor battleId={b.id} onChanged={()=>void load()}/><button onClick={()=>{setManage(false);setEditSchedule(true);}}>Edit schedule & battle details</button></section></div>}
+  {editSchedule&&b&&<ManageBattleModal battle={{...b,review:detail?.review??undefined}} ports={config.ports??p.ports} guilds={config.guilds??[]} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} allowOwnerChange={officer} onClose={()=>setEditSchedule(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}`,{method:'PATCH',body:JSON.stringify({...v,revision:b.revision})});setEditSchedule(false);await load();})}/>}
+  {guest&&b&&<PBGuestDialog searchDiscord={officer} battle={b} ships={ships} onClose={()=>setGuest(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}/manager-signup`,{method:'POST',body:JSON.stringify(v)});setGuest(false);await load();})}/>}
  </div>;
 }
-function PBGuestDialog({battle,ships,onClose,onSave,searchDiscord=true}:{searchDiscord?:boolean;battle:any;ships:string[];onClose:()=>void;onSave:(v:any)=>void}){const [members,setMembers]=useState<any[]>([]),[search,setSearch]=useState(''),[user,setUser]=useState(''),[name,setName]=useState(''),[ship,setShip]=useState(''),[role,setRole]=useState('Heavy'),[error,setError]=useState('');useEffect(()=>{if(searchDiscord)void api(`/port-battles/${battle.id}/invitations`).then(x=>setMembers(x.members??[])).catch(e=>setError(e.message));},[battle.id,searchDiscord]);return <div className="modalBackdrop"><form className="panel pbModal" onSubmit={e=>{e.preventDefault();onSave({name,ship,fleetRole:role,...(user?{userId:user}:{})});}}><h2>{searchDiscord?'Add Guest / Discord member':'Add a captain'}</h2><p>{searchDiscord?'Enter a guest name, or search the server to link a Discord member.':'Add someone from your guild by captain name.'}</p>{searchDiscord&&<label>Search Discord<input value={search} placeholder="Name or username" onChange={e=>setSearch(e.target.value)}/></label>}{search&&members.filter(m=>`${m.name} ${m.username}`.toLowerCase().includes(search.toLowerCase())).slice(0,12).map(m=><button type="button" key={m.userId} onClick={()=>{setUser(m.userId);setName(m.name);setSearch('');}}>{m.name} · {m.username}</button>)}<label>Captain / guest name<input required maxLength={100} value={name} onChange={e=>{setName(e.target.value);setUser('');}}/></label>{user&&<p>Linked Discord member <button type="button" onClick={()=>setUser('')}>Unlink</button></p>}<label>Ship · {rateLabel(battle.rate)}<select required value={ship} onChange={e=>setShip(e.target.value)}><option value="">Choose ship</option>{ships.map(s=><option key={s}>{s}</option>)}</select></label><label>Fleet role<select value={role} onChange={e=>setRole(e.target.value)}>{roles.map(r=><option key={r}>{r}</option>)}</select></label>{error&&<p role="alert">{error}</p>}<button>Add to fleet</button><button type="button" onClick={onClose}>Cancel</button></form></div>;}
+
+function PBGuestDialog({battle,ships,onClose,onSave,searchDiscord=true}:{searchDiscord?:boolean;battle:any;ships:string[];onClose:()=>void;onSave:(v:any)=>void}){
+ const [members,setMembers]=useState<any[]>([]),[search,setSearch]=useState(''),[user,setUser]=useState(''),[name,setName]=useState(''),[ship,setShip]=useState(''),[error,setError]=useState('');
+ useEffect(()=>{if(searchDiscord)void api(`/port-battles/${battle.id}/invitations`).then(x=>setMembers(x.members??[])).catch(e=>setError(e.message));},[battle.id,searchDiscord]);
+ return <div className="modalBackdrop"><form className="panel pbModal" onSubmit={e=>{e.preventDefault();onSave({name,role:ship,...(user?{userId:user}:{})});}}>
+  <h2>{searchDiscord?'Add Guest / Discord member':'Add a captain'}</h2>
+  <p>{searchDiscord?'Enter a guest name, or search the server to link a Discord member.':'Add someone from your guild by captain name.'}</p>
+  {searchDiscord&&<label>Search Discord<input value={search} placeholder="Name or username" onChange={e=>setSearch(e.target.value)}/></label>}
+  {search&&members.filter(m=>`${m.name} ${m.username}`.toLowerCase().includes(search.toLowerCase())).slice(0,12).map(m=><button type="button" key={m.userId} onClick={()=>{setUser(m.userId);setName(m.name);setSearch('');}}>{m.name} · {m.username}</button>)}
+  <label>Captain / guest name<input required maxLength={100} value={name} onChange={e=>{setName(e.target.value);setUser('');}}/></label>
+  {user&&<p>Linked Discord member <button type="button" onClick={()=>setUser('')}>Unlink</button></p>}
+  <label>Role<select required value={ship} onChange={e=>setShip(e.target.value)}><option value="">Choose a role</option>{ships.map(s=><option key={s}>{s}</option>)}</select></label>
+  {error&&<p role="alert">{error}</p>}
+  <button>Add to fleet</button><button type="button" onClick={onClose}>Cancel</button>
+ </form></div>;
+}

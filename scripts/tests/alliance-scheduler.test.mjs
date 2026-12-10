@@ -23,7 +23,7 @@ test("the scheduler role alone opens the alliance dashboard, and never outranks 
 
 test("officer-only Port Battle actions are never open to allied schedulers", () => {
   const b = `/v1/wosb/port-battles/${ID}`;
-  for (const [p, m] of [["/v1/wosb/port-battles", "POST"], [b, "PATCH"], [`${b}/cancel`, "POST"], [`${b}/targets`, "PUT"]]) assert.equal(allianceSchedulerApiAllowed(p, m), true, `${m} ${p}`);
+  for (const [p, m] of [["/v1/wosb/port-battles", "POST"], [b, "PATCH"], [`${b}/cancel`, "POST"]]) assert.equal(allianceSchedulerApiAllowed(p, m), true, `${m} ${p}`);
   for (const [p, m] of [[`${b}/invitations`, "POST"], [`${b}/templates/save`, "POST"], [`${b}/coordination`, "GET"], [b, "DELETE"], ["/v1/wosb/pb-config", "PUT"], ["/v1/wosb/alliance-scheduler", "PUT"], ["/v1/wosb/port-battle-templates", "POST"], ["/v1/wosb/territory/settings", "PUT"], [`${b}x/cancel`, "POST"]]) assert.equal(allianceSchedulerApiAllowed(p, m), false, `${m} ${p}`);
 });
 
@@ -91,7 +91,6 @@ test("schedulers create for allied guilds and manage only their own battles", as
     assert.equal((await call("GET", "/port-battles/" + own)).json().officer, false);
     assert.equal((await call("PATCH", "/port-battles/" + own, { defender: "UBG" })).statusCode, 200);
     assert.equal((await call("PATCH", "/port-battles/" + own, { signupGuild: "BOM" })).statusCode, 403, "can't hand the battle to BOM");
-    assert.equal((await call("POST", `/port-battles/${own}/templates/save`, { name: "BOM main" })).statusCode, 403);
     assert.equal((await call("GET", `/port-battles/${own}/invitations`)).statusCode, 403);
 
     // Someone else's battles stay out of reach, allied or not.

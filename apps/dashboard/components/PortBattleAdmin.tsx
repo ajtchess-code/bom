@@ -28,33 +28,14 @@ function rateLabel(n: number) {
 }
 export default function PortBattleAdmin({ initial, catalogue, admin = false }: Props & { admin?: boolean }) {
   const [dutyEmojis, setDutyEmojis] = useState<any>(initial.dutyEmojis ?? {});
-  const [catalog, setCatalog] = useState<any>(() => structuredClone(initial.preferredShipCatalog ?? {})),
-    [defaults, setDefaults] = useState<any>(() => structuredClone(initial.defaultShipTargets ?? {})),
-    [guilds, setGuilds] = useState<any[]>(() => structuredClone(initial.guilds ?? [])),
-    [rate, setRate] = useState(1),
-    [portName, setPortName] = useState(initial.ports?.[0]?.name ?? ""),
+  const [guilds, setGuilds] = useState<any[]>(() => structuredClone(initial.guilds ?? [])),
     [saving, setSaving] = useState(false),
     [gameTimeOffsetMinutes, setGameTimeOffsetMinutes] = useState(Number(initial.gameTimeOffsetMinutes ?? 60));
-  const ships = useMemo(
-    () =>
-      (catalogue.ships ?? [])
-        .filter((s: any) => Number(s.rate ?? s.level) === rate)
-        .sort((a: any, b: any) => a.name.localeCompare(b.name)),
-    [catalogue, rate],
-  );
-  const port = initial.ports?.find((p: any) => p.name === portName),
-    targetShips = (catalogue.ships ?? [])
-      .filter((s: any) => Number(s.rate ?? s.level) === Number(port?.rate))
-      .map((s: any) => s.name)
-      .sort();
-  const selected = new Set<string>(catalog[String(rate)] ?? []),
-    targets = defaults[portName] ?? {};
   async function save() {
     setSaving(true);
     try {
       await saveApi({
-        preferredShipCatalog: catalog,
-        defaultShipTargets: defaults,
+        defaultShipTargets: {},
         guilds: guilds.map((g) => ({
           ...g,
           memberIds:
@@ -72,22 +53,6 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
       setSaving(false);
     }
   }
-  function toggleShip(name: string) {
-    setCatalog((old: any) => {
-      const set = new Set<string>(old[String(rate)] ?? []);
-      set.has(name) ? set.delete(name) : set.add(name);
-      return { ...old, [String(rate)]: [...set].sort() };
-    });
-  }
-  function target(name: string, delta: number) {
-    setDefaults((old: any) => {
-      const p = { ...(old[portName] ?? {}) },
-        next = Math.max(0, Math.min(Number(port?.size ?? 40), Number(p[name] ?? 0) + delta));
-      if (next) p[name] = next;
-      else delete p[name];
-      return { ...old, [portName]: p };
-    });
-  }
   function updateGuild(i: number, key: string, value: any) {
     setGuilds((rows) => rows.map((g, n) => (n === i ? { ...g, [key]: value } : g)));
   }
@@ -98,8 +63,7 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
           <span className="eyebrow">PORT BATTLE ADMINISTRATION</span>
           <h2>Fleet Configuration</h2>
           <p>
-            Control the ships players can select, per-port default ship targets, and the guild catalogue used
-            by the scheduler.
+            Scheduling access, guilds and battle settings. Players sign up by role, so there's no ship list to manage.
           </p>
         </div>
         <button className="goldButton" disabled={saving} onClick={() => void save()}>
@@ -115,78 +79,6 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
         </div>
       </section>
       <PBExperienceSettings/>
-      <section className="panel">
-        <div className="panelHead">
-          <div>
-            <span className="cardKicker">PREFERRED SHIPS</span>
-            <h3>Available Player Fleet</h3>
-            <p>
-              Only these ships appear in Preferred Ships and detailed Port Battle signups. All 73 known ships
-              are available by rate. Battle signups still use the rate assigned to that port.
-            </p>
-          </div>
-        </div>
-        <div className="buildTabs">
-          {[1, 2, 3, 4, 5, 6, 7].map((r) => (
-            <button type="button" className={rate === r ? "active" : ""} key={r} onClick={() => setRate(r)}>
-              {rateLabel(r)}
-            </button>
-          ))}
-        </div>
-        <div className="pbAdminShipGrid">
-          {ships.map((ship: any) => (
-            <label key={ship.name} className={selected.has(ship.name) ? "selected" : ""}>
-              <input
-                type="checkbox"
-                checked={selected.has(ship.name)}
-                onChange={() => toggleShip(ship.name)}
-              />
-              {ship.image && <img src={ship.image} alt="" />}
-              <span>
-                <b>{ship.name}</b>
-                <small>{ship.class ?? ship.type ?? rateLabel(rate)}</small>
-              </span>
-            </label>
-          ))}
-        </div>
-      </section>
-      <section className="panel">
-        <div className="panelHead">
-          <div>
-            <span className="cardKicker">DEFAULT DOCTRINE</span>
-            <h3>Per-Port Ship Targets</h3>
-            <p>
-              Targets prefill when a battle is scheduled. They are planning guidance only; officers may always
-              place a captain beyond a target or on an untargeted ship.
-            </p>
-          </div>
-          <select value={portName} onChange={(e) => setPortName(e.target.value)}>
-            {initial.ports?.map((p: any) => (
-              <option key={p.name} value={p.name}>
-                {p.name} · {rateLabel(p.rate)} · {p.size}v{p.size}
-              </option>
-            ))}
-          </select>
-        </div>
-        {port && (
-          <div className="pbTargetGrid pbAdminTargets">
-            {targetShips.map((name: string) => (
-              <label key={name}>
-                <span>{name}</span>
-                <span className="pbTargetStepper">
-                  <button type="button" onClick={() => target(name, -1)}>
-                    −1
-                  </button>
-                  <output>{targets[name] ?? 0}</output>
-                  <button type="button" onClick={() => target(name, 1)}>
-                    +1
-                  </button>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-      </section>
       <section className="panel">
         <div className="panelHead">
           <div>
@@ -324,7 +216,7 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
           override them here with existing Discord custom emojis.
         </p>
         <div className="pbDutyEmojiSettings">
-          {["horn", "red-flare", "gold-flare"].map((key) => (
+          {["horn", "gold-flare"].map((key) => (
             <label key={key}>
               <img src={`/wosb/pb/duties/${key}.png`} alt="" width="32" height="32" />
               {key.replaceAll("-", " ")}
@@ -340,7 +232,7 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
       <div className="uiSaveBar">
         <span>
           <b>Fleet Configuration</b>
-          <small>Changes affect future scheduler choices and Preferred Ships immediately after save.</small>
+          <small>Changes affect future scheduler choices immediately after save.</small>
         </span>
         <button className="goldButton" disabled={saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save Configuration"}

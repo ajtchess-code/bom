@@ -41,25 +41,24 @@ const ctx=vm.createContext({console,Date,process:{env:{}}});
 const source=stripTypeScriptTypes(await readFile(new URL('../../apps/api/src/misfitBattleActions.ts',import.meta.url),'utf8'));
 const mod=new vm.SourceTextModule(source,{context:ctx});
 let allowed=true;
-await mod.link(async(spec)=>{const obj=spec==='@bom/db'?{pool:{connect:async()=>({query,release(){}})}}:spec==='./authz.js'?{discordAccess:async()=>({member:true,displayName:'Goldfade'})}:spec==='./pbAssignmentValidation.js'?{checkedAssignment}:{randomUUID};return new vm.SyntheticModule(Object.keys(obj),function(){for(const [k,v]of Object.entries(obj))this.setExport(k,v)},{context:ctx});});await mod.evaluate();
+await mod.link(async(spec)=>{const obj=spec==='@bom/db'?{pool:{connect:async()=>({query,release(){}})}}:spec==='./authz.js'?{discordAccess:async()=>({member:true,displayName:'Goldfade'})}:spec==='./pbAssignmentValidation.js'?{checkedAssignment}:spec==='@bom/shared'?{isPbRole:(v)=>['Heavy','Combat','Siege','Flanker','Barrels','Huracan'].includes(v)}:{randomUUID};return new vm.SyntheticModule(Object.keys(obj),function(){for(const [k,v]of Object.entries(obj))this.setExport(k,v)},{context:ctx});});await mod.evaluate();
 const app=Fastify();app.setErrorHandler((e,req,reply)=>reply.code(e.statusCode??500).send({message:e.message}));const guild='guild',actor='123456789012345',player='223456789012345',battle=randomUUID();
 mod.namespace.registerMisfitBattleActions(app,{guildId:guild,userId:()=>actor,requireMember:async()=>({member:true,roles:[]}),pbManager:async(req,reply)=>allowed?true:(reply.code(403).send({error:'pb_manager_required'}),false),ensure:async()=>{},catalogue:async()=>({ships:[{name:'St. Pavel',rate:2}]}),signupConfig:async()=>({})});
-const post=(body)=>app.inject({method:'POST',url:`/v1/wosb/port-battles/${battle}/assistant-signup`,payload:{playerId:player,ship:'St. Pavel',sourceMessageId:'323456789012345',...body}});
+const post=(body)=>app.inject({method:'POST',url:`/v1/wosb/port-battles/${battle}/assistant-signup`,payload:{playerId:player,ship:'Siege',sourceMessageId:'323456789012345',...body}});
 await test('all migrations and role permissions apply to the conversational endpoint',async()=>{
  for(const f of (await readdir(new URL('../../packages/db/migrations/',import.meta.url))).filter(f=>f.endsWith('.sql')).sort())await pg.exec(await readFile(new URL('../../packages/db/migrations/'+f,import.meta.url),'utf8'));
  await query(`INSERT INTO pb_battles(id,guild_id,port_key,port_name,rate,team_size,starts_at) VALUES($1,$2,'thermopylae','Thermopylae',2,10,NOW()+INTERVAL '1 day')`,[battle,guild]);
  allowed=false;assert.equal((await post({})).statusCode,403);allowed=true;
  assert.equal((await query('SELECT COUNT(*) n FROM pb_signups')).rows[0].n,0);
 });
-await test('unselected ships, duty confirmation, and Horn capability are checked before writes',async()=>{
- assert.match((await post({})).body,/not selected/);
- await query(`INSERT INTO pb_preferred_profiles(guild_id,user_id,rates,horn_capable,horn_requirements_ack) VALUES($1,$2,'{"2":{"ships":["St. Pavel"]}}',FALSE,FALSE)`,[guild,player]);
+await test('unknown roles, duty confirmation, and Horn capability are checked before writes',async()=>{
+ assert.match((await post({ship:'St. Pavel'})).body,/Choose a role/);
  assert.equal((await post({hornDuty:'Primary Horn'})).json().error,'confirmation_required');
- assert.match((await post({confirm:true,hornDuty:'Primary Horn'})).body,/Horn requirements/);
+ assert.match((await post({confirm:true,hornDuty:'Primary Horn'})).body,/can play Horn/);
  assert.equal((await query('SELECT COUNT(*) n FROM pb_signups')).rows[0].n,0);
 });
 await test('compound assignment commits once and duplicate delivery returns the saved receipt',async()=>{
- await query('UPDATE pb_preferred_profiles SET horn_capable=TRUE,horn_requirements_ack=TRUE');
+ await query(`INSERT INTO pb_signups(id,guild_id,battle_id,user_id,display_name,ships,preferred_ships,signup_status,horn_capable) VALUES($1,$2,$3,$4,'Goldfade','["Siege"]','[]','ATTENDING',TRUE)`,[randomUUID(),guild,battle,player]);
  const payload={confirm:true,hornDuty:'Primary Horn',commanderDuty:'Flank Commander'};
  const a=await post(payload);assert.equal(a.statusCode,200,a.body);assert.equal(a.json().confirmed,true);
  const again=await post(payload);assert.equal(again.statusCode,200,again.body);assert.equal(a.json().signupId,again.json().signupId);
@@ -67,9 +66,9 @@ await test('compound assignment commits once and duplicate delivery returns the 
  const row=(await query('SELECT * FROM pb_signups')).rows[0];assert.equal(row.horn_duty,'Primary Horn');assert.equal(row.commander_duty,'Flank Commander');
 });
 await test('occupied duties and closed battles leave the roster unchanged',async()=>{
- const other='423456789012345';await query(`INSERT INTO pb_preferred_profiles(guild_id,user_id,rates,horn_capable,horn_requirements_ack) VALUES($1,$2,'{"2":{"ships":["St. Pavel"]}}',TRUE,TRUE)`,[guild,other]);
+ const other='423456789012345';await query(`INSERT INTO pb_signups(id,guild_id,battle_id,user_id,display_name,ships,preferred_ships,signup_status,horn_capable) VALUES($1,$2,$3,$4,'Other','["Heavy"]','[]','ATTENDING',TRUE)`,[randomUUID(),guild,battle,other]);
  assert.match((await post({playerId:other,sourceMessageId:'523456789012345',confirm:true,hornDuty:'Primary Horn'})).body,/already holds/);
- assert.equal(Number((await query('SELECT COUNT(*) n FROM pb_signups')).rows[0].n),1);
+ assert.equal(Number((await query('SELECT COUNT(*) n FROM pb_signups WHERE confirmed_ship IS NOT NULL')).rows[0].n),1);
  await query("UPDATE pb_battles SET status='CLOSED'");assert.match((await post({sourceMessageId:'623456789012345'})).body,/no longer open/);
 });
 await app.close();await pg.close();

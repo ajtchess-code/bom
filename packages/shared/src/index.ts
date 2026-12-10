@@ -193,9 +193,11 @@ export * from './eventPresentation.js';
 export * from './eventRanks.js';
 
 export * from './pbPresentation.js';
+export * from './pbRoles.js';
 export * from './wikiVisuals.js';
 export * from './wikiPlanning.js';
 
 export * from './banterTone.js';
 export * from './season.js';
 export * from './musicPresets.js';
+export * from './wikiCopy.js';
