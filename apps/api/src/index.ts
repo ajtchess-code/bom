@@ -27,6 +27,7 @@ import {registerGameWiki} from "./gameWiki.js";
 import {registerWikiExtras} from "./wikiExtras.js";
 import {registerRoleAssignRoutes} from "./roleAssign.js";
 import {registerWosbWorkspaceRoutes} from "./wosbWorkspace.js";
+import {registerClashRoutes} from "./clashOfClans.js";
 import {registerPbResetRoutes} from "./pbResetRoutes.js";
 import {bootstrapFeedbackCenter,registerFeedbackRoutes} from "./feedback.js";
 import {registerMembershipRoutes} from "./membership.js";
@@ -78,7 +79,7 @@ app.get("/health",async(_req,reply)=>{
 
 const userId=(req:any)=>String(req.headers["x-discord-user-id"]??"");
 /** Read-only wiki paths the public wiki (no login) may use, through the dashboard's public proxy. */
-const PUBLIC_WIKI_PATHS=[/^\/v1\/game-wiki\/(catalog|search|asset|changes|evidence)$/,/^\/v1\/game-wiki\/(visuals|table|download)\/[\w.-]+$/,/^\/v1\/game-wiki\/record\/[\w.-]+\/\d+$/,/^\/v1\/wiki\/portal$/,/^\/v1\/wiki\/portal\/articles\/[^/]+$/,/^\/v1\/wiki\/portal\/ports(\/[^/]+)?$/];
+const PUBLIC_WIKI_PATHS=[/^\/v1\/game-wiki\/(catalog|search|asset|changes|evidence)$/,/^\/v1\/game-wiki\/(visuals|table|download)\/[\w.-]+$/,/^\/v1\/game-wiki\/record\/[\w.-]+\/\d+$/,/^\/v1\/wiki\/portal$/,/^\/v1\/wiki\/portal\/articles\/[^/]+$/,/^\/v1\/wiki\/portal\/ports(\/[^/]+)?$/,/^\/v1\/clash\/division$/];
 app.addHook('onRequest',async(req:any,reply:any)=>{
   if(req.headers['x-bom-public']!=='1')return;
   const path=String(req.url).split('?')[0];
@@ -163,6 +164,7 @@ registerGameWiki(app,{requireMember,requireAdmin});
 registerWikiExtras(app,{guildId,requireMember,requireAdmin,userId});
 registerRoleAssignRoutes(app,{guildId,requireAdmin,userId});
 const wosbWorkspace=registerWosbWorkspaceRoutes(app,{guildId,requireMember,requireAdmin,userId});
+const clash=registerClashRoutes(app);
 registerPbResetRoutes(app,{guildId,requireAdmin,userId});
 await bootstrapFeedbackCenter(guildId);
 registerFeedbackRoutes(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess});
@@ -496,4 +498,6 @@ startPlatformJobRunner(guildId);
 // Every 10 minutes: edit even if nothing changed, to repair a message that was deleted or edited by hand.
 let alliedSyncing=false,lastForced=Date.now();
 setInterval(()=>{if(alliedSyncing)return;alliedSyncing=true;const force=Date.now()-lastForced>=600_000;if(force)lastForced=Date.now();void wosbWorkspace.syncAllianceWebhooks(force?'refresh':false).catch(err=>app.log.warn({err},"allied schedule sync failed")).finally(()=>{alliedSyncing=false;});},15_000).unref();
+// Clash of Clans: refresh the clan and record finished wars every 20 minutes (only when COC_API_TOKEN is set).
+if(clash.configured){let clashSyncing=false;const clashSync=()=>{if(clashSyncing)return;clashSyncing=true;void clash.sync().catch(err=>app.log.warn({err},"clash of clans sync failed")).finally(()=>{clashSyncing=false;});};setTimeout(clashSync,10_000).unref();setInterval(clashSync,20*60_000).unref();}
 void bootstrapBrandingDefaults(guildId).catch(err=>app.log.warn({err},"music worker branding bootstrap failed"));

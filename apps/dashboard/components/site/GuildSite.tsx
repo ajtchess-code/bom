@@ -1,10 +1,13 @@
 // bandofmisfits.org: the guild's public page.
 import CoastScene from "./CoastScene";
+import ClashDivision, { type ClashData } from "./ClashDivision";
+import RobRunDivision from "./RobRunDivision";
+import type { DivisionArt } from "@/lib/siteArt";
 import styles from "./GuildSite.module.css";
 
-type Props = { christmas: boolean; discordUrl: string; memberUrl: string; wikiUrl: string; prepUrl: string };
+type Props = { christmas: boolean; discordUrl: string; memberUrl: string; wikiUrl: string; prepUrl: string; clash: ClashData | null; art: DivisionArt };
 
-export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, prepUrl }: Props) {
+export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, prepUrl, clash, art }: Props) {
   return (
     <div className={styles.site}>
       <header className={styles.bar}>
@@ -52,22 +55,8 @@ export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, p
           </div>
         </section>
 
-        <div className={styles.divisions}>
-          <section className={styles.division} id="clash">
-            <CoastScene className={styles.divisionArt} view="756 222 404 240" snow={christmas} label="A walled village with torchlit towers and the guild's red banner" />
-            <div>
-              <h2>Clash of Clans division</h2>
-              <p>For Misfits who like their walls on dry land. Attack together, compare bases and plan wars with people you already know from the fleet.</p>
-            </div>
-          </section>
-          <section className={styles.division} id="rob-run">
-            <CoastScene className={styles.divisionArt} view="1164 246 420 250" snow={christmas} label="A red getaway car with a bag of loot on the roof, chased by police along the city shore" />
-            <div>
-              <h2>Rob Run division</h2>
-              <p>Same crew, worse behavior. Team up for robberies, hold territory and have someone to call when the police show up.</p>
-            </div>
-          </section>
-        </div>
+        <ClashDivision data={clash} art={{ banner: art.clashBanner, bannerTall: art.clashBannerTall, backdrop: art.clashBackdrop }} />
+        <RobRunDivision art={{ banner: art.robRunBanner, bannerTall: art.robRunBannerTall, crew: art.robRunCrew }} discordUrl={discordUrl} />
 
         <section className={styles.join} id="join">
           <img src={christmas ? "/branding/christmas/crest.webp" : "/branding/defaults/crest.webp"} alt="Band of Misfits crest" width={300} height={300} loading="lazy" />

@@ -4,7 +4,9 @@ import { seasonFor } from "@bom/shared";
 import GuildSite from "@/components/site/GuildSite";
 import LoginPage from "@/components/site/LoginPage";
 import { configuredPublicHosts, requestHost } from "@/lib/publicHost";
-import { publicSettings } from "@/lib/publicApi";
+import { publicFetch, publicSettings } from "@/lib/publicApi";
+import { divisionArt } from "@/lib/siteArt";
+import type { ClashData } from "@/components/site/ClashDivision";
 import { getSession } from "@/lib/session";
 
 const onMainDomain = async () => configuredPublicHosts().rootHosts.includes(requestHost(await headers()));
@@ -32,7 +34,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   const christmas = seasonFor(new Date(), process.env.BOM_SEASON) === "christmas";
   const dash = (process.env.PUBLIC_DASHBOARD_URL ?? "").trim().replace(/\/$/, "");
   const { rootHosts } = configuredPublicHosts();
-  if (await onMainDomain())
+  if (await onMainDomain()) {
+    const clash = (await publicFetch("/v1/clash/division")
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null)) as ClashData | null;
     return (
       <GuildSite
         christmas={christmas}
@@ -40,8 +45,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
         memberUrl={dash || "/dashboard"}
         wikiUrl="/wiki"
         prepUrl="/prep"
+        clash={clash}
+        art={divisionArt()}
       />
     );
+  }
   const [session, params] = await Promise.all([getSession(), searchParams]);
   return (
     <LoginPage christmas={christmas} signedIn={Boolean(session)} problem={String(params.auth ?? "")} siteUrl={rootHosts[0] ? `https://${rootHosts[0]}` : "/"} wikiUrl="/wiki" />
