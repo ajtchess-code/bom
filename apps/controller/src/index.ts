@@ -279,7 +279,7 @@ async function pbSubmitForm(interaction:any,battleId:string){
  const retry=new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`pb:form:${battleId}`).setLabel(parsed.error?'Try again':'Edit my signup').setStyle(parsed.error?ButtonStyle.Primary:ButtonStyle.Secondary));
  if(parsed.error)return void await editInteractionReply(interaction,{content:parsed.error,components:[retry]});
  try{await wosbApi(`/port-battles/${battleId}/signup`,interaction.user.id,{method:'POST',body:JSON.stringify(parsed.body)});}
- catch(err:any){return void await editInteractionReply(interaction,{content:/signup_closed/.test(String(err?.message))?'Signups for this battle are closed.':`Couldn't save your signup: ${String(err?.message??err).slice(0,200)}`,components:[]});}
+ catch(err:any){return void await editInteractionReply(interaction,{content:err?.body?.error==='signup_closed'||/signup_closed/.test(String(err?.message))?'Signups for this battle are closed.':`Couldn't save your signup: ${String(err?.message??err).slice(0,200)}`,components:[]});}
  // Remember these ships as this member's default for the rate, so next time 1-Click just works.
  if(parsed.body.ships.length){
   const rates={...(prefs?.rates??{})};rates[String(battle.rate)]={...(rates[String(battle.rate)]??{}),ships:parsed.body.ships,preferred:parsed.body.preferredShips};
