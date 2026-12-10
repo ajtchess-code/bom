@@ -5,8 +5,21 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": {"types": "./dist/index.d.ts", "import": "./dist/index.js", "default": "./dist/index.js"},
-    "./game-wiki": {"types": "./dist/gameWikiKnowledge.d.ts", "import": "./dist/gameWikiKnowledge.js", "default": "./dist/gameWikiKnowledge.js"},
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./game-wiki": {
+      "types": "./dist/gameWikiKnowledge.d.ts",
+      "import": "./dist/gameWikiKnowledge.js",
+      "default": "./dist/gameWikiKnowledge.js"
+    },
+    "./battle-artwork": {
+      "types": "./dist/battleArtwork.d.ts",
+      "import": "./dist/battleArtwork.js",
+      "default": "./dist/battleArtwork.js"
+    },
     "./dist/*": "./dist/*"
   },
   "scripts": {
