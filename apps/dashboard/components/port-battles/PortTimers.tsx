@@ -2,7 +2,8 @@
 // Port Timers: every port with its owner, daily battle hour, protection and liberated guilds, with live countdowns.
 // Officers edit a port in place: owner, battle hour, start or clear protection, and mark a guild liberated (10 days).
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { api, gameSelectionFromIso, gameSelectionToIso, shiftedLocalDate } from "./helpers";
+import { nextTimerBattleAt } from "@bom/shared";
+import { api, gameSelectionFromIso, gameSelectionToIso } from "./helpers";
 import BattleHourButtons from "../BattleHourButtons";
 import styles from "./PortTimers.module.css";
 
@@ -87,13 +88,7 @@ export default function PortTimers({
   }, []);
 
   /** Next time the port's daily battle hour comes round after `from` (now by default), in the viewer's own time. */
-  const nextWindow = (hour: number, from = now) => {
-    for (let day = -1; day <= 35; day++) {
-      const at = new Date(gameSelectionToIso(shiftedLocalDate(day), hour, gameTimeOffsetMinutes)).getTime();
-      if (at > from) return at;
-    }
-    return null;
-  };
+  const nextWindow = (hour: number, from = now) => nextTimerBattleAt(hour,from,gameTimeOffsetMinutes);
   const ours = new Set(alliance.map((t) => t.toUpperCase()));
   const side = (p: Port) =>
     !p.ownerTag

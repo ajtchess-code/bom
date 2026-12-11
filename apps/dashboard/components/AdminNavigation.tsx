@@ -15,6 +15,13 @@ export const ADMIN_GROUPS = [
 ] as const;
 
 export const ADMIN_SECTION_LIST: Section[] = [
+  {
+    key: "diplomacy",
+    title: "Guilds & Alliances",
+    description: "Faction placement, alliance memberships, and diplomacy links",
+    group: "Members & community",
+    keywords: ["diplomacy", "guilds", "alliances", "factions", "relationships", "chart"],
+  },
   {key:"casino",title:"Casino",description:"Exchange rates, deposit reviews, house reserve and battle results",group:"Members & community",keywords:["casino","coins","wagers","deposits"]},
   {
     key: "membership",
