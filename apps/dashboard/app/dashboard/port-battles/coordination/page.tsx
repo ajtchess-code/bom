@@ -1,4 +1,5 @@
-import MultiBattleBoard from "@/components/MultiBattleBoard";
+import { redirect } from "next/navigation";
+
 export default function Page() {
-  return <MultiBattleBoard />;
+  redirect("/dashboard/port-battles");
 }

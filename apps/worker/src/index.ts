@@ -22,7 +22,8 @@ const lavalinkSecondary=(process.env.LAVALINK_SECONDARY_URLS??"").split(",").map
 const lavalinkPassword=process.env.LAVALINK_PASSWORD??"youshallnotpass";
 const secureEnv=(process.env.LAVALINK_SECURE??"false").toLowerCase()==="true";
 const searchPrefix=process.env.LAVALINK_SEARCH_PREFIX??"ytmsearch:";
-const voiceJoinSettleMs=Math.max(0,Math.min(500,Number(process.env.VOICE_JOIN_SETTLE_MS??100)));
+const configuredVoiceSettleMs=Number(process.env.VOICE_JOIN_SETTLE_MS??350);
+const voiceJoinSettleMs=Number.isFinite(configuredVoiceSettleMs)?Math.max(0,Math.min(1000,configuredVoiceSettleMs)):350;
 /** "host:port", "https://host[:port]", optionally followed by "|password" for a server with its own password. */
 function parseLavalinkEndpoint(value:string){
   const idx=value.indexOf("|");
@@ -106,7 +107,6 @@ async function verifyLavalinkEndpoint(lavalink:{restBase:string;auth:string},lab
 
 type Runtime={roomId:string;guildId:string;requesterId:string;requestId:string;traceId?:string;player:any;track?:TrackInfo;transitionMode?:string;transitionMs?:number;transitionTimer?:NodeJS.Timeout;fallbackTracks?:any[];fallbackAttempts?:number;origin?:string;surface?:string;originalQuery?:string;voiceChannelId?:string;baseVolume?:number;ducked?:boolean};
 let runtime:Runtime|null=null;
-let connectedVoiceChannelId:string|null=null;
 let reconnects=0,recentFailures=0,nodeReady=false,lastNodePing=0;
 // Lavalink reports, once a minute, how many 20 ms audio frames it sent to Discord
 // versus how many it should have. Missing frames are what listeners hear as
@@ -172,7 +172,7 @@ async function failRuntime(message:string){
   await publishEvent({type:"ERROR",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,message,fatal:true}).catch(()=>{});
   await r.player.stopTrack?.().catch(()=>{});
   await shoukaku.leaveVoiceChannel(r.guildId).catch(()=>{});
-  connectedVoiceChannelId=null;
+
   const lease=await redis.get(keys.workerLease(workerId)).catch(()=>null);
   if(lease===r.roomId)await redis.del(keys.workerLease(workerId)).catch(()=>{});
   const mapped=await redis.get(keys.roomWorker(r.roomId)).catch(()=>null);
@@ -218,20 +218,21 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
         return result as any;
       })();
     }
-    const coldJoin=connectedVoiceChannelId!==cmd.voiceChannelId;
-    const joinPromise=getOrJoinVoicePlayer(shoukaku,{guildId,channelId:cmd.voiceChannelId,shardId,deaf:true},player=>ignoredEndPlayers.add(player));
+    const previousPlayer=shoukaku.players.get(guildId);
+    const joinPromise=getOrJoinVoicePlayer(shoukaku,{guildId,channelId:cmd.voiceChannelId,shardId,deaf:true},player=>ignoredEndPlayers.add(player))
+      .then(player=>({player,readyAt:performance.now()}));
     // Wait for both branches to settle before cleanup, so a late voice join
     // cannot recreate an orphan after a failed source resolution.
     const [joined,searched]=await Promise.allSettled([joinPromise,resolvePromise]);
     if(joined.status==='rejected')throw joined.reason;
     if(searched.status==='rejected')throw searched.reason;
-    const player=joined.value,resolved=searched.value;
-    connectedVoiceChannelId=cmd.voiceChannelId;
-    // Discord/Lavalink can report the voice connection ready a fraction before
-    // the first UDP/Opus frames are completely stable. A tiny cold-join settle
-    // avoids the audible first-second cut-out without penalizing queued tracks.
-    if(coldJoin&&voiceJoinSettleMs>0)await new Promise(r=>setTimeout(r,voiceJoinSettleMs));
-    diag("voice","joined Discord voice channel",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,joinAndResolveMs:Date.now()-startedAt,coldJoin,settleMs:coldJoin?voiceJoinSettleMs:0});
+    const {player,readyAt}=joined.value,resolved=searched.value;
+    // Give a fresh voice connection time to stabilize. Source resolution can
+    // overlap this window, and a reused player can start its next track immediately.
+    const coldJoin=player!==previousPlayer;
+    const settleMs=coldJoin?Math.max(0,voiceJoinSettleMs-(performance.now()-readyAt)):0;
+    if(settleMs>0)await new Promise(r=>setTimeout(r,settleMs));
+    diag("voice","joined Discord voice channel",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,joinAndResolveMs:Date.now()-startedAt,coldJoin,settleMs});
     const workerVoice=client.guilds.cache.get(guildId)?.members.me?.voice;
     diag("voice","Discord worker voice state",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,channelId:workerVoice?.channelId??null,selfMute:Boolean(workerVoice?.selfMute),serverMute:Boolean(workerVoice?.serverMute),selfDeaf:Boolean(workerVoice?.selfDeaf),serverDeaf:Boolean(workerVoice?.serverDeaf),suppress:Boolean(workerVoice?.suppress)});
     const resolvedOrigin=["direct-playlist","text-playlist"].includes(String((resolved as any).resolution?.strategy??""))?"PLAYLIST":(cmd as any).origin;
@@ -273,29 +274,8 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
       track:{encoded:selected.encoded,userData:{roomId:cmd.roomId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId}},
       volume:initialVolume,
       paused:false,
+      ...(cmd.startPositionMs&&cmd.startPositionMs>0?{position:cmd.startPositionMs}:{}),
     });
-    if(player.paused){
-      try{await player.setPaused?.(false);}catch(err:any){diagWarn("audio-state","unable to force player unpaused",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,message:err?.message??String(err)});}
-    }
-    if(Number(player.volume??initialVolume)!==initialVolume){
-      try{await player.setGlobalVolume?.(initialVolume);}catch(err:any){diagWarn("audio-volume","volume assertion failed",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,message:err?.message??String(err)});}
-    }
-    if(!fadeIn){
-      const requestId=cmd.requestId;
-      const timer=setTimeout(()=>{void (async()=>{
-        if(runtime?.requestId!==requestId)return;
-        const targetVol=Number(runtime?.baseVolume??100);
-        // Only issue a corrective PATCH if Lavalink actually drifted into paused/wrong volume.
-        if(player.paused||Number(player.volume??targetVol)!==targetVol){
-          try{
-            if(player.paused)await player.setPaused?.(false);
-            if(Number(player.volume??targetVol)!==targetVol)await player.setGlobalVolume?.(targetVol);
-            diag("audio-state","post-start audio state corrected",{traceId:cmd.traceId,requestId,roomId:cmd.roomId,targetVolume:targetVol,reportedVolume:Number(player.volume??targetVol),paused:Boolean(player.paused)});
-          }catch(err:any){diagWarn("audio-state","post-start verification failed",{traceId:cmd.traceId,requestId,roomId:cmd.roomId,message:err?.message??String(err)});}
-        }
-      })();},350);timer.unref?.();
-    }
-    if(cmd.startPositionMs&&cmd.startPositionMs>0)await player.seekTo(cmd.startPositionMs).catch(()=>{});
     if(fadeIn){
       const steps=8,step=Math.max(25,Math.floor(transitionMs/steps));
       void (async()=>{for(let i=1;i<=steps&&runtime?.requestId===cmd.requestId;i++){await new Promise(r=>setTimeout(r,step));try{const target=Math.round(i/steps*Number(runtime?.baseVolume??100));await player.setGlobalVolume?.(target);if(i===steps)diag("audio-volume","fade-in reached target volume",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,targetVolume:target,reportedVolume:Number(player.volume??target)});}catch{}}})();
@@ -313,7 +293,7 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     if(runtime?.roomId===cmd.roomId) await failRuntime(message);
     else {
       await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});
-      connectedVoiceChannelId=null;
+
       const lease=await redis.get(keys.workerLease(workerId)).catch(()=>null);if(lease===cmd.roomId)await redis.del(keys.workerLease(workerId)).catch(()=>{});
       const mapped=await redis.get(keys.roomWorker(cmd.roomId)).catch(()=>null);if(mapped===workerId)await redis.del(keys.roomWorker(cmd.roomId)).catch(()=>{});
       await publishEvent({type:"ERROR",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requestId:cmd.requestId,traceId:cmd.traceId,message,fatal:true});
@@ -328,9 +308,12 @@ async function attemptRuntimeFallback(reason:string){
   try{
     r.fallbackAttempts=(r.fallbackAttempts??0)+1;const previous=r.track;const nextInfo=toInfo(next);r.track=nextInfo;
     diagWarn("playback-fallback","switching to resolver fallback",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,reason,attempt:r.fallbackAttempts,title:nextInfo.title,author:nextInfo.author,source:nextInfo.sourceName});
-    await r.player.playTrack({track:{encoded:next.encoded,userData:{roomId:r.roomId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,fallback:true}}});
     const restoredVolume=r.ducked?Math.max(0,Math.round(Number(r.baseVolume??100)*.35)):Number(r.baseVolume??100);
-    try{await r.player.setGlobalVolume?.(restoredVolume);diag("audio-volume","volume restored after source fallback",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,targetVolume:restoredVolume,reportedVolume:Number(r.player.volume??restoredVolume)});}catch{}
+    await r.player.playTrack({
+      track:{encoded:next.encoded,userData:{roomId:r.roomId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,fallback:true}},
+      volume:restoredVolume,
+      paused:false,
+    });
     await setPresence(nextInfo);
     await publishEvent({type:"TRACK_FALLBACK",workerId,roomId:r.roomId,guildId:r.guildId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,previousTrack:previous,track:nextInfo,reason,origin:r.origin as any,surface:r.surface as any,originalQuery:r.originalQuery});
     return true;
@@ -380,14 +363,14 @@ async function handle(raw:string){
   diag("worker-command","control received",{type:cmd.type,roomId:cmd.roomId});
   if(cmd.type==="LEAVE"){
     if(runtime&&runtime.guildId===guildId){ignoredEndPlayers.add(runtime.player);const r=runtime;runtime=null;if(r.transitionTimer)clearTimeout(r.transitionTimer);await r.player.stopTrack?.().catch(()=>{});}
-    await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});connectedVoiceChannelId=null;await setPresence();return;
+    await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});await setPresence();return;
   }
   if(cmd.guildId!==guildId||!runtime||runtime.guildId!==guildId)return;
   const active=runtime;
   if(cmd.type==="PAUSE"){ if(active.transitionTimer){clearTimeout(active.transitionTimer);active.transitionTimer=undefined;} await active.player.setPaused?.(true).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:true}); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PAUSED"}); return; }
   if(cmd.type==="RESUME"){ await active.player.setPaused?.(false).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:false}); scheduleFadeOut(active,Number(active.player.position??0)); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PLAYING"}); return; }
   if(cmd.type==="SKIP"){ if(cmd.expectedRequestId && active.requestId!==cmd.expectedRequestId)return; skippedEndPlayers.add(active.player); try{await active.player.stopTrack();}catch(err){skippedEndPlayers.delete(active.player);throw err;} return; }
-  if(cmd.type==="STOP"){ roomVolume.delete(active.roomId); ignoredEndPlayers.add(active.player); runtime=null; if(active.transitionTimer)clearTimeout(active.transitionTimer); await active.player.stopTrack?.().catch(()=>{}); await shoukaku.leaveVoiceChannel(guildId).catch(()=>{}); connectedVoiceChannelId=null; await setPresence(); await publishEvent({type:"TRACK_END",workerId,roomId:active.roomId,guildId:active.guildId,requestId:active.requestId,traceId:active.traceId,reason:"STOPPED"}); return; }
+  if(cmd.type==="STOP"){ roomVolume.delete(active.roomId); ignoredEndPlayers.add(active.player); runtime=null; if(active.transitionTimer)clearTimeout(active.transitionTimer); await active.player.stopTrack?.().catch(()=>{}); await shoukaku.leaveVoiceChannel(guildId).catch(()=>{}); await setPresence(); await publishEvent({type:"TRACK_END",workerId,roomId:active.roomId,guildId:active.guildId,requestId:active.requestId,traceId:active.traceId,reason:"STOPPED"}); return; }
   if(cmd.type==="SEEK"){ if(active.transitionTimer){clearTimeout(active.transitionTimer);active.transitionTimer=undefined;} await active.player.seekTo(cmd.positionMs); if(!active.player.paused)scheduleFadeOut(active,Number(cmd.positionMs??0)); return; }
   if(cmd.type==="FILTER"){
     const preset=(FILTER_PRESETS as any)[cmd.preset]??{};
@@ -485,7 +468,7 @@ client.on("voiceStateUpdate",(oldState,newState)=>{
     if(runtime!==r)return;
     ignoredEndPlayers.add(r.player);runtime=null;if(r.transitionTimer)clearTimeout(r.transitionTimer);
     await r.player.stopTrack?.().catch(()=>{});
-    await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});connectedVoiceChannelId=null;
+    await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});
     const lease=await redis.get(keys.workerLease(workerId)).catch(()=>null);if(lease===r.roomId)await redis.del(keys.workerLease(workerId)).catch(()=>{});
     await setPresence().catch(()=>{});
     await publishEvent({type:"TRACK_END",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,reason:"STOPPED"}).catch(()=>{});

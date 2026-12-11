@@ -49,9 +49,7 @@ export const NAV_SECTIONS: NavSection[] = [
     group: "Battle",
     tabs: [
       { href: "/dashboard/port-battles", label: "Signups & Roster", feature: "portBattles", match: ["/dashboard/port-dossier"] },
-      { href: "/dashboard/port-battles/alliance", label: "Alliance Battles", feature: "portBattles" },
       { href: "/dashboard/port-battles/timers", label: "Port Timers", feature: "portBattles" },
-      { href: "/dashboard/port-battles/coordination", label: "Multi-Battle Board", requires: "pbManager" },
     ],
   },
   {

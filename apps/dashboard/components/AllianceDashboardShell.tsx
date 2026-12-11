@@ -15,7 +15,6 @@ export default function AllianceDashboardShell({ children, season = null }: { ch
         <nav aria-label="Alliance navigation">
           {[
             ["/dashboard/port-battles", "Port Battles"],
-            ["/dashboard/port-battles/alliance", "Alliance Battles"],
             ["/dashboard/diplomacy", "Guilds & Alliances"],
             ["/dashboard/music", "Music"],
             ...(season === "christmas" ? [["/dashboard/secret-santa", "Secret Santa"]] : []),
