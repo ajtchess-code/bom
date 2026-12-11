@@ -1,6 +1,7 @@
+import {listPortTimers,timerMapPorts} from './pbPortTimers.js';
 import {discordRequest} from '@bom/redis';
 import {ensureBattleMapDefaults} from './battleMapDefaults.js';
-import {supportsPortTension,canonicalPortName,stablePortKey,allianceChartSvg,emptyDiplomacy,todayAttackPorts} from '@bom/shared';
+import {supportsPortTension,canonicalPortName,stablePortKey,allianceChartSvg,emptyDiplomacy,portBattleSignupGuildTags,todayAttackPorts} from '@bom/shared';
 import {mergeGuildCatalogue,guildReference,resolveCatalogueGuild} from '@bom/shared';
 import {renderTerritoryMap} from '@bom/shared/dist/territoryImage.js';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -142,11 +143,14 @@ export function registerTerritoryRoutes(app:any,opts:any){
  }
  let diplomacyImageCache:{key:string;image:Buffer}|null=null;
  async function deskResponse(detailed=false){
-  const data=await bootstrap(),now=Date.now();
-  const diplomacy=await oneOrNone<any>('SELECT data,updated_at FROM wosb_diplomacy WHERE guild_id=$1',[guildId]);
-  const graph=diplomacy?.data??emptyDiplomacy(),key=JSON.stringify([graph,data.guilds.map((g:any)=>({reference:g.reference,tag:g.tag,name:g.name}))]);
+  const [data,timers,diplomacy]=await Promise.all([
+   bootstrap(),listPortTimers(guildId),
+   oneOrNone<any>('SELECT data,updated_at FROM wosb_diplomacy WHERE guild_id=$1',[guildId]),
+  ]),now=Date.now();
+  const graph=diplomacy?.data??emptyDiplomacy(),key=JSON.stringify([graph,data.guilds.map((g:any)=>({reference:g.reference,tag:g.tag,name:g.name,faction:g.faction}))]);
   if(diplomacyImageCache?.key!==key)diplomacyImageCache={key,image:await sharp(Buffer.from(allianceChartSvg(graph,data.guilds))).png().toBuffer()};
-  const ports=detailed?data.ports:todayAttackPorts(data.ports,now);
+  const timerPorts=timerMapPorts(data.ports,timers,data.gameTimeOffsetMinutes,portBattleSignupGuildTags(data.guilds));
+  const ports=detailed?timerPorts:todayAttackPorts(timerPorts,now);
   // Rounded image time cuts unnecessary rerenders; timestamps are always regenerated.
   const result=await cachedDeskImage(ports);
   return {image:result.image.toString('base64'),allianceImage:diplomacyImageCache!.image.toString('base64'),summary:territoryMapSummary(ports,now,3500,{guilds:data.guilds,diplomacy:graph,detailed}),generatedAt:result.generatedAt,diplomacyUpdatedAt:diplomacy?.updated_at??null};

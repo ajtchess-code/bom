@@ -22,7 +22,7 @@ import {dirname,join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {db,many,oneOrNone,pool,cancelPortBattle} from "@bom/db";
 import {redis} from "@bom/redis";
-import {registerPortTimers} from './pbPortTimers.js';
+import {PB_PORTS,registerPortTimers} from './pbPortTimers.js';
 import {registerAar} from './pbAar.js';
 import {discordContext,hasDashboardAdminAccess} from "./authz.js";
 
@@ -59,15 +59,6 @@ const shipImageOverride=(name:any)=>SHIP_IMAGE_OVERRIDES[shipNameKey(name)]??nul
 const BUILD_SIDES=['bow','stern','port','starboard','mortar'] as const;
 const BUILD_ROLES=new Set(['General','Main fleet','Flank','Siege','Horn','Boarding','PvE','Trading']);
 
-const PB_PORTS=[
-  {name:'Aruba',rate:2,size:20},{name:'Bord Radel',rate:1,size:20},{name:'Bridgetown',rate:1,size:20},{name:'Charleston',rate:1,size:15},
-  {name:'Cursed City',rate:3,size:15},{name:'Devios',rate:1,size:15},{name:'Everston',rate:2,size:40},{name:'Fiji',rate:6,size:15},
-  {name:'Gelbion',rate:3,size:20},{name:'Gray Island',rate:1,size:10},{name:'La Navidad',rate:1,size:40},{name:'Laguna Blanco',rate:1,size:20},
-  {name:'Los Catuano',rate:6,size:15},{name:'Masadora',rate:1,size:10},{name:'Nevis',rate:1,size:20},{name:'Nisogora',rate:3,size:10},
-  {name:'North Bastion',rate:4,size:15},{name:'Northside',rate:5,size:20},{name:'Oneg',rate:2,size:10},{name:'San Cristobel',rate:4,size:20},
-  {name:'San Martinas',rate:1,size:15},{name:'Severoangelsk',rate:4,size:20},{name:'South Bastion',rate:5,size:20},{name:'Thermopylae',rate:1,size:20},
-  {name:'West Bastion',rate:1,size:20}
-] as const;
 const DEFAULT_PB_GUILDS=JSON.parse(readFileSync(join(here,'../../../data/pb/guild-defaults.json'),'utf8'));
 function pbGuildCatalogue(value:any){return mergeGuildCatalogue(DEFAULT_PB_GUILDS,json(value,[]));}
 function canonicalPbPort(name:any){return PB_PORTS.find(p=>p.name.toLowerCase()===String(name??'').trim().toLowerCase())??null;}
@@ -211,7 +202,7 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
 
   registerBuildLibrary(app,{guildId,requireMember,userId,catalogue});
   registerPBExperience(app,{guildId,requireMember,requireAdmin,pbManager,userId,catalogue});
-  registerPortTimers(app,{guildId,requireMember,pbManager,userId,ports:PB_PORTS});
+  registerPortTimers(app,{guildId,requireMember,pbManager,userId});
   registerAar(app,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer:async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid)});
   registerCasino(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess,ports:PB_PORTS.map(p=>p.name)});
 

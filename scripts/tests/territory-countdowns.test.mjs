@@ -9,3 +9,12 @@ test('summary fits Discord budget and reports omitted ports',()=>{const result=t
 test('taxing guild change starts default timer; unchanged tax preserves state',()=>{const current={taxing_tag:'BOM',protected_until:'2026-10-26T00:00:00Z'};assert.equal(Date.parse(territoryProtection(current,{taxingTag:'DVS'},now).protected_until)-now,3.2*86400000);assert.equal(territoryProtection(current,{taxingTag:'BOM'},now).protected_until,current.protected_until);});
 
 test('port window end is always one hour later, with midnight rollover',()=>{assert.equal(portWindowEnd('19:00'),'20:00');assert.equal(portWindowEnd('23:00'),'00:00');assert.equal(portWindowEnd(''),'');assert.equal(nextPortAttackAt({...port,window_start:'19:00',window_end:'23:00'},Date.parse('2026-10-22T20:30:00Z')),Date.parse('2026-10-23T19:00:00Z'));});
+
+test('timer-backed map waits for the next battle hour and respects BOM liberation only on attack',()=>{
+ const marker={name:'North Bastion',timer_hour:19,game_offset_minutes:60,protected_until:'2026-10-22T12:00:00Z',liberations:[{tag:'BOM',expiresAt:'2026-10-24T01:00:00Z'}]};
+ const before=Date.parse('2026-10-23T00:30:00Z');
+ assert.equal(nextPortAttackAt({...marker,timer_defense:true},before),Date.parse('2026-10-23T01:00:00Z'));
+ assert.equal(nextPortAttackAt(marker,before),Date.parse('2026-10-25T01:00:00Z'));
+ assert.equal(nextPortAttackAt({...marker,timer_hour:null},before),null);
+ assert.match(territoryMapSummary([marker],before,3500,{detailed:true}),/Liberated \[BOM\]/);
+});

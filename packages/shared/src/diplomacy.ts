@@ -1,11 +1,23 @@
 import {guildReference} from './guildCatalogue.js';
-export type Diplomacy={trackedGuilds:string[];alliances:{id:string;name:string;color:string}[];memberships:{guildTag:string;allianceId:string}[];relations:{from:string;to:string;status:'ALLIED'|'NEUTRAL'|'NAP'|'HOSTILE';directed:boolean}[]};
+export const DIPLOMACY_FACTIONS = ['Pirate', 'Trader', 'Kai & Severia', 'Spain', 'Antilia'] as const;
+export type DiplomacyFaction = typeof DIPLOMACY_FACTIONS[number];
+export const DIPLOMACY_STYLES = {
+ ALLIED: { label: 'Allied', color: '#60dac2', dash: undefined },
+ UNOFFICIALLY_ALLIED: { label: 'Unofficially Allied', color: '#ffcf75', dash: '10 6' },
+ HOSTILE: { label: 'Hostile', color: '#ff8c88', dash: '16 4 3 4' },
+ NEUTRAL: { label: 'Neutral', color: '#b4c3d2', dash: '2 6' },
+ NAP: { label: 'Non-aggression pact', color: '#c9abf2', dash: '6 4 2 4' },
+} as const;
+export type DiplomacyStatus = keyof typeof DIPLOMACY_STYLES;
+export type DiplomacyGuild = { tag: string; reference?: string; name?: string; faction?: string; aliases?: string[] };
+export type DiplomacyRelation = {from:string;to:string;status:DiplomacyStatus;directed:boolean};
+export type Diplomacy={trackedGuilds:string[];guildFactions?:Record<string,DiplomacyFaction>;alliances:{id:string;name:string;color:string}[];memberships:{guildTag:string;allianceId:string}[];relations:DiplomacyRelation[]};
 export const emptyDiplomacy=():Diplomacy=>({trackedGuilds:[],alliances:[],memberships:[],relations:[]});
 /** Keep previously explicit memberships/treaties, never the automatically displayed catalogue. */
 export function normalizeDiplomacy(input:any):Diplomacy {
  const d=input??{},memberships=Array.isArray(d.memberships)?d.memberships:[],relations=Array.isArray(d.relations)?d.relations:[];
  const trackedGuilds=Array.isArray(d.trackedGuilds)?d.trackedGuilds:[...new Set<string>([...memberships.map((m:any)=>m.guildTag),...relations.flatMap((r:any)=>[r.from,r.to].filter((s:any)=>typeof s==='string'&&s.startsWith('guild:')).map((s:string)=>s.slice(6)))].filter(Boolean))];
- return {trackedGuilds,alliances:(Array.isArray(d.alliances)?d.alliances:[]).map((a:any)=>({id:a.id,name:a.name,color:a.color})),memberships,relations};
+ return {trackedGuilds,guildFactions:d.guildFactions??{},alliances:(Array.isArray(d.alliances)?d.alliances:[]).map((a:any)=>({id:a.id,name:a.name,color:a.color})),memberships,relations};
 }
 export function validateDiplomacy(input:any,tags:string[]):Diplomacy {
  for(const key of ['trackedGuilds','alliances','memberships','relations'])if(!Array.isArray(input?.[key]))throw Error(`Missing ${key}`);
@@ -18,32 +30,145 @@ export function validateDiplomacy(input:any,tags:string[]):Diplomacy {
   if(typeof row.name!=='string'||!row.name.trim()||row.name.length>80)throw Error('Name must be 1–80 characters');row.name=row.name.trim();
   if(!/^#[a-f0-9]{6}$/i.test(row.color))throw Error('Use a six-digit hex color');
  }
- const assigned=new Set<string>();for(const row of data.memberships){const tag=resolve(row?.guildTag);if(!tag||!selected.has(tag)||!alliances.has(row.allianceId)||assigned.has(tag))throw Error('Each tracked guild may belong to one alliance');row.guildTag=tag;assigned.add(tag);}
+ const factionOverrides=data.guildFactions;
+ if(!factionOverrides||typeof factionOverrides!=='object'||Array.isArray(factionOverrides))throw Error('Invalid faction assignments');
+ const validatedFactions=new Map<string,DiplomacyFaction>();
+ for(const [ref,faction] of Object.entries(factionOverrides)){
+  const canonical=resolve(ref);
+  if(!canonical||!selected.has(canonical)||validatedFactions.has(canonical)||!DIPLOMACY_FACTIONS.includes(faction))throw Error('Choose a valid faction for a tracked guild');
+  validatedFactions.set(canonical,faction);
+ }
+ data.guildFactions=Object.fromEntries(validatedFactions);
+ const assigned=new Set<string>();for(const row of data.memberships){
+  const tag=resolve(row?.guildTag),membership=JSON.stringify([tag,row?.allianceId]);
+  if(!tag||!selected.has(tag)||!alliances.has(row.allianceId)||assigned.has(membership))throw Error('Choose each tracked guild and alliance membership once');
+  row.guildTag=tag;assigned.add(membership);
+ }
  const endpoints=new Set([...selected].map(t=>'guild:'+t).concat(data.alliances.map(a=>'alliance:'+a.id))),edges=new Set<string>(),mutual=new Set<string>(),pairs=new Set<string>();
- for(const row of data.relations){if(!row||!endpoints.has(row.from)||!endpoints.has(row.to)||row.from===row.to||!['ALLIED','NEUTRAL','NAP','HOSTILE'].includes(row.status)||typeof row.directed!=='boolean')throw Error('Relationships must use tracked guilds or alliances');const pair=[row.from,row.to].sort().join('|'),key=row.from+'|'+row.to;if((row.directed&&(edges.has(key)||mutual.has(pair)))||(!row.directed&&pairs.has(pair)))throw Error('Duplicate or conflicting relationship');if(row.directed)edges.add(key);else mutual.add(pair);pairs.add(pair);}
+ for(const row of data.relations){if(!row||!endpoints.has(row.from)||!endpoints.has(row.to)||row.from===row.to||!Object.hasOwn(DIPLOMACY_STYLES,row.status)||typeof row.directed!=='boolean')throw Error('Relationships must use tracked guilds or alliances');const pair=JSON.stringify([row.from,row.to].sort()),key=JSON.stringify([row.from,row.to]);if((row.directed&&(edges.has(key)||mutual.has(pair)))||(!row.directed&&pairs.has(pair)))throw Error('Duplicate or conflicting relationship');if(row.directed)edges.add(key);else mutual.add(pair);pairs.add(pair);}
  return data;
 }
-const xml=(s:any)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
-/** Membership groups and external treaties are separate so connectors never cross guilds. */
-export function allianceChartSvg(data:Diplomacy,guilds:{tag:string;reference?:string;name?:string}[]){
- data=normalizeDiplomacy(data);
- const guildRows=data.trackedGuilds.map(ref=>guilds.find(g=>guildReference(g)===ref)??{tag:ref,reference:ref}).sort((a,b)=>a.tag.localeCompare(b.tag));
- const groups=[...data.alliances.map(a=>({...a,guilds:guildRows.filter(g=>data.memberships.some(m=>m.guildTag===guildReference(g)&&m.allianceId===a.id))})),{id:'__independent__',name:'Independent guilds',color:'#8b9bab',guilds:guildRows.filter(g=>!data.memberships.some(m=>m.guildTag===guildReference(g)))}].filter(g=>g.guilds.length||g.id!=='__independent__');
- const columns=3,cellW=480,width=1500,rowHeights:number[]=[];
- for(let i=0;i<groups.length;i+=columns)rowHeights.push(Math.max(260,...groups.slice(i,i+columns).map(g=>112+Math.ceil(g.guilds.length/2)*56)));
- let shapes='';
- for(let i=0;i<groups.length;i++){
-  const g=groups[i],col=i%columns,row=Math.floor(i/columns),x=30+col*cellW,y=120+rowHeights.slice(0,row).reduce((a,b)=>a+b,0),h=rowHeights[row]-20;
-  shapes+=`<g data-alliance-group="${xml(g.id)}"><rect x="${x}" y="${y}" width="460" height="${h}" rx="18" fill="${xml(g.color)}" fill-opacity=".07" stroke="${xml(g.color)}"/><text x="${x+20}" y="${y+32}" fill="${xml(g.color)}" font-size="18" font-weight="bold">${xml(g.name)}</text><text x="${x+20}" y="${y+55}" fill="#a5b7c2" font-size="13">${g.guilds.length} guild${g.guilds.length===1?'':'s'} · ${g.id==='__independent__'?'No alliance membership':'Alliance members'}</text>`;
-  g.guilds.forEach((guild,n)=>{const gx=x+20+(n%2)*220,gy=y+75+Math.floor(n/2)*56;shapes+=`<g data-member="${xml(guildReference(guild))}"><title>${xml(guild.name??guild.tag)}</title><rect x="${gx}" y="${gy}" width="200" height="42" rx="10" fill="#12232d" stroke="${xml(g.color)}" stroke-opacity=".6"/><text x="${gx+100}" y="${gy+27}" text-anchor="middle" font-size="16" fill="#e3f4ff">${xml(guild.tag)}</text></g>`;});
-  if(!g.guilds.length)shapes+=`<text x="${x+20}" y="${y+100}" fill="#a5b7c2" font-size="14">No guilds assigned</text>`;
-  shapes+='</g>';
+
+export function diplomacyFaction(ref:string, guild:DiplomacyGuild|undefined, data:Diplomacy) {
+ const faction = (data.guildFactions?.[ref] ?? guild?.faction ?? '').trim().toLowerCase();
+ switch (faction) {
+  case 'pirate': case 'pirates': return 'Pirate';
+  case 'trader': case 'trade union': return 'Trader';
+  case 'kai & severia': return 'Kai & Severia';
+  case 'spain': case 'español': return 'Spain';
+  case 'antilia': return 'Antilia';
+  default: return 'Unassigned';
  }
- const colors={ALLIED:'#52b9ae',NAP:'#e7b858',HOSTILE:'#f27364',NEUTRAL:'#9aabb8'},treatyY=140+rowHeights.reduce((a,b)=>a+b,0),treatyH=100+Math.max(1,data.relations.length)*72,height=treatyY+treatyH+80;
- const endpoint=(ref:string)=>{const alliance=ref.startsWith('alliance:');return {label:alliance?data.alliances.find(a=>a.id===ref.slice(9))?.name??ref:guildRows.find(g=>guildReference(g)===ref.slice(6))?.tag??ref.slice(6),scope:alliance?'Alliance-wide':'Guild only'};};
- let treaties=`<g data-external-treaties="true"><rect x="30" y="${treatyY}" width="1420" height="${treatyH}" rx="18" fill="#132630" stroke="#405360"/><text x="50" y="${treatyY+32}" fill="#f4d49b" font-size="22">External treaties</text><text x="50" y="${treatyY+57}" fill="#a5b7c2" font-size="14">These are explicit relationships. A guild-only treaty does not extend to its alliance.</text>`;
- data.relations.forEach((edge,i)=>{const a=endpoint(edge.from),b=endpoint(edge.to),y=treatyY+98+i*72,color=colors[edge.status];treaties+=`<g data-treaty-from="${xml(edge.from)}" data-treaty-to="${xml(edge.to)}"><title>${xml(a.label)} ${edge.directed?'→':'↔'} ${xml(b.label)}: ${edge.status}</title><text x="65" y="${y}" fill="#e3f4ff" font-size="18">${xml(a.label)}</text><text x="65" y="${y+21}" fill="#a5b7c2" font-size="13">${a.scope}</text><text x="540" y="${y}" fill="${color}" font-size="17">${edge.directed?'→':'↔'} ${edge.status} · ${edge.directed?'One-way':'Mutual'}</text><text x="960" y="${y}" fill="#e3f4ff" font-size="18">${xml(b.label)}</text><text x="960" y="${y+21}" fill="#a5b7c2" font-size="13">${b.scope}</text></g>`;});
- if(!data.relations.length)treaties+=`<text x="65" y="${treatyY+105}" fill="#a5b7c2" font-size="16">No external treaties recorded.</text>`;
- treaties+='</g>';
- return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="#0e1d27"/><g font-family="DejaVu Sans, sans-serif"><text x="40" y="47" font-size="30" fill="#f4d49b">WoSB Alliance Chart</text><text x="40" y="77" font-size="15" fill="#a5b7c2">Alliance membership above · Explicit external treaties below · ↔ Mutual · → One-way</text>${groups.length?shapes:'<text x="40" y="125" fill="#e3f4ff" font-size="20">No guilds or alliances tracked. Add them in the dashboard.</text>'}${treaties}<text x="40" y="${height-30}" font-size="14" fill="#a5b7c2">Unlisted relationships are unknown. Treaty scope is explicit; moving a guild does not create new treaties.</text></g></svg>`;
+}
+
+export function diplomacyMemberships(data:Diplomacy, ref:string) {
+ const ids = new Set(data.memberships.filter(m => m.guildTag === ref).map(m => m.allianceId));
+ return data.alliances.filter(alliance => ids.has(alliance.id));
+}
+
+export function diplomacyScope(relation:DiplomacyRelation) {
+ if (relation.from.startsWith('guild:') && relation.to.startsWith('guild:')) return 'Guild agreement';
+ if (relation.from.startsWith('alliance:') && relation.to.startsWith('alliance:')) return 'Alliance relationship';
+ return 'Guild–alliance agreement';
+}
+
+/** Check whether relations of different scope apply to any of the same ordered guild pairs. */
+export function diplomacyOverlaps(data:Diplomacy, a:DiplomacyRelation, b:DiplomacyRelation) {
+ if (a.status === b.status || diplomacyScope(a) === diplomacyScope(b)) return false;
+ const members = (id:string) => new Set(id.startsWith('guild:') ? [id.slice(6)] :
+  data.memberships.filter(m => m.allianceId === id.slice(9)).map(m => m.guildTag));
+ const overlaps = (from:string,to:string,otherFrom:string,otherTo:string) => {
+  const sources = members(otherFrom);
+  const x = [...members(from)].filter(ref => sources.has(ref));
+  const targets = members(otherTo);
+  return [...members(to)].some(ref => targets.has(ref) && x.some(source => source !== ref));
+ };
+ return overlaps(a.from,a.to,b.from,b.to) || ((!a.directed || !b.directed) && overlaps(a.from,a.to,b.to,b.from));
+}
+
+type Box = { x:number; y:number; width:number; height:number };
+export type DiplomacyNode = Box & { id:string; label:string; detail?:string; color?:string; guild?:DiplomacyGuild };
+export const DIPLOMACY_CHART_WIDTH = 1120;
+
+export function layoutDiplomacy(data:Diplomacy, catalogue:DiplomacyGuild[]) {
+ const width = DIPLOMACY_CHART_WIDTH;
+ const nodes = new Map<string,DiplomacyNode>();
+ const groups: (Box & {label:string})[] = [];
+ const guilds = new Map(catalogue.map(guild => [guildReference(guild),guild]));
+ data.alliances.forEach((alliance,index) => {
+  const id = 'alliance:' + alliance.id;
+  nodes.set(id,{id,label:alliance.name,detail:`${data.memberships.filter(m => m.allianceId === alliance.id).length} guilds`,
+   color:alliance.color,x:30+(index%4)*272,y:90+Math.floor(index/4)*75,width:244,height:53});
+ });
+ let top = 100 + Math.ceil(data.alliances.length/4)*75;
+ const roster = data.trackedGuilds.map(ref => ({ref,guild:guilds.get(ref)??{tag:ref},faction:diplomacyFaction(ref,guilds.get(ref),data)}))
+  .sort((a,b) => a.guild.tag.localeCompare(b.guild.tag));
+ const factions = [...DIPLOMACY_FACTIONS,...(roster.some(g => g.faction === 'Unassigned') ? ['Unassigned'] : [])];
+ for(let start=0;start<factions.length;start+=3) {
+  let rowHeight=100;
+  factions.slice(start,start+3).forEach((faction,index) => {
+   const members = roster.filter(g => g.faction === faction);
+   const x = 22+index*365, height = Math.max(100,54+Math.ceil(members.length/2)*81);
+   groups.push({label:faction,x,y:top,width:346,height});
+   rowHeight=Math.max(rowHeight,height);
+   members.forEach(({ref,guild},n) => {
+    const id='guild:'+ref, alliances=diplomacyMemberships(data,ref);
+    nodes.set(id,{id,label:guild.tag,detail:alliances.map(a => a.name).join(' · ')||'Independent',guild,
+     x:x+12+(n%2)*165,y:top+42+Math.floor(n/2)*81,width:156,height:64});
+   });
+  });
+  top += rowHeight+16;
+ }
+ return {width,height:top+14,groups,nodes};
+}
+
+export function diplomacyLine(from:DiplomacyNode,to:DiplomacyNode,parallel=false) {
+ const dx=to.x+to.width/2-from.x-from.width/2,dy=to.y+to.height/2-from.y-from.height/2;
+ const length=Math.hypot(dx,dy)||1;
+ const offset=parallel?6:0, ox=-dy/length*offset, oy=dx/length*offset;
+ const edge=(node:DiplomacyNode)=>Math.min(node.width/2/Math.abs(dx||0.01),node.height/2/Math.abs(dy||0.01));
+ const start=edge(from),end=edge(to);
+ return {x1:from.x+from.width/2+dx*start+ox,y1:from.y+from.height/2+dy*start+oy,
+  x2:to.x+to.width/2-dx*end+ox,y2:to.y+to.height/2-dy*end+oy};
+}
+
+const xml=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
+const truncate=(value:string,max:number)=>value.length>max?value.slice(0,max-1)+'…':value;
+
+/** The Discord attachment uses the dashboard's faction layout and line styles. */
+export function allianceChartSvg(input:Diplomacy,guilds:DiplomacyGuild[]) {
+ const data=normalizeDiplomacy(input),{width,height,groups,nodes}=layoutDiplomacy(data,guilds);
+ const panels=groups.map(g=>`<rect x="${g.x}" y="${g.y}" width="${g.width}" height="${g.height}" rx="12" fill="#122733" stroke="#334e5e"/><text x="${g.x+12}" y="${g.y+26}" fill="#dfebf1" font-size="17">${xml(g.label)}</text>`).join('');
+ const markers=Object.entries(DIPLOMACY_STYLES).map(([status,style])=>`<marker id="arrow-${status}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><polygon points="0,0 8,4 0,8" fill="${style.color}"/></marker>`).join('');
+ const lines=data.relations.map(r=>{
+  const from=nodes.get(r.from),to=nodes.get(r.to),style=DIPLOMACY_STYLES[r.status];
+  if(!from||!to||!style)return '';
+  const {x1,y1,x2,y2}=diplomacyLine(from,to,data.relations.some(other=>other.from===r.to&&other.to===r.from));
+  return `<g data-treaty-from="${xml(r.from)}" data-treaty-to="${xml(r.to)}"><title>${xml(from.label)} ${r.directed?'→':'↔'} ${xml(to.label)}: ${r.status} · ${r.directed?'One-way':'Mutual'}</title><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${style.color}" stroke-width="3" stroke-dasharray="${style.dash??'none'}" ${r.directed?`marker-end="url(#arrow-${r.status})"`:''}/></g>`;
+ }).join('');
+ const cards=[...nodes.values()].map(n=>{
+  const member=n.guild?` data-member="${xml(n.id.slice(6))}"`:'';
+  const inset=n.x+10, border= /^#[a-f0-9]{6}$/i.test(n.color??'')?n.color:'#557485';
+  const caption=n.guild?n.guild.name??n.label:n.detail??'';
+  const allianceLines=n.guild?(n.detail??'').split(' · '):[];
+  const membership=allianceLines.length>1?`${allianceLines.length} alliances`:allianceLines[0]??'';
+  return `<g${member}><title>${xml(n.label)} · ${xml(n.detail)}</title><rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="8" fill="#0c1824" stroke="${border}"/><text x="${inset}" y="${n.y+19}" fill="#f4f8fb" font-size="14" font-weight="700">${xml(truncate(n.label,n.guild?18:27))}</text><text x="${inset}" y="${n.y+35}" fill="#b9cbd6" font-size="11">${xml(truncate(caption,n.guild?22:32))}</text>${membership?`<text x="${inset}" y="${n.y+51}" fill="#b9cbd6" font-size="11">${xml(truncate(membership,22))}</text>`:''}</g>`;
+ }).join('');
+ const legend=Object.values(DIPLOMACY_STYLES).filter(s=>s!==DIPLOMACY_STYLES.NAP||data.relations.some(r=>r.status==='NAP')).map((style,i)=>{
+  const x=30+i*210;
+  return `<line x1="${x}" y1="65" x2="${x+30}" y2="65" stroke="${style.color}" stroke-width="3" stroke-dasharray="${style.dash??'none'}"/><text x="${x+38}" y="69" fill="#dce8ef" font-size="13">${style.label}</text>`;
+ }).join('');
+ const membershipRows=data.alliances.flatMap(a=>{
+  const members=data.memberships.filter(m=>m.allianceId===a.id).map(m=>nodes.get('guild:'+m.guildTag)?.label??m.guildTag).sort();
+  const rows:string[]=[];
+  for(let i=0;i<members.length;i+=10)rows.push(members.slice(i,i+10).join(' · '));
+  return [{name:a.name,color:a.color,members:rows.shift()??'No members'},...rows.map(row=>({name:'',color:a.color,members:row}))];
+ });
+ const membershipHeight=membershipRows.length?40+membershipRows.length*21:0;
+ const imageHeight=height+membershipHeight;
+ const membershipTable=membershipRows.length?`<text x="30" y="${height+5}" fill="#e3edf3" font-size="17" font-weight="700">Alliance membership</text>`+membershipRows.map((row,i)=>{
+  const y=height+30+i*21;
+  return `<text x="30" y="${y}" fill="#e3edf3" font-size="13">${xml(truncate(row.name,45))}</text><text x="405" y="${y}" fill="#b9cbd6" font-size="13">${xml(row.members)}</text>`;
+ }).join(''):'';
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${imageHeight}" viewBox="0 0 ${width} ${imageHeight}"><defs>${markers}</defs><rect width="100%" height="100%" fill="#0d1b26"/><g font-family="DejaVu Sans, sans-serif"><text x="30" y="38" fill="#f4d49b" font-size="25" font-weight="700">WoSB Guilds &amp; Alliances</text>${legend}${panels}<g data-external-treaties="true">${lines}</g>${cards}${membershipTable}</g></svg>`;
 }

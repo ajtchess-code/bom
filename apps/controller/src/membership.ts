@@ -507,11 +507,7 @@ export async function handleMembershipInteraction(interaction:any){
   if(interaction.isButton?.()&&interaction.customId==='membership:map:update'){
     await interaction.deferReply({flags:MessageFlags.Ephemeral});
     if(interaction.guildId!==guildId){await interaction.editReply('Use this button in the BOM server.');return true;}
-    const base=(process.env.INTERNAL_API_URL??'http://127.0.0.1:4100').replace(/\/$/,'');
-    const r=await fetch(`${base}/v1/wosb/territory/edit-links`,{method:'POST',headers:{'x-internal-token':process.env.INTERNAL_API_TOKEN??'','x-discord-user-id':interaction.user.id},signal:AbortSignal.timeout(15000)});
-    const data:any=await r.json();
-    if(!r.ok)throw new Error(data.error??'Could not create a map editing link.');
-    await interaction.editReply({content:`Your map editing page is ready. Expires <t:${Math.floor(Date.parse(data.expiresAt)/1000)}:R>. Updates are recorded under your Discord account.`,components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open Map Editor').setURL(data.url))]});
+    await interaction.editReply({content:'Port Battle Timers drives the Discord map. Sign in with Discord to edit timers with Port Battle officer access.',components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open Port Battle Timers').setURL(dashboard+'/dashboard/port-battles/timers'))]});
     return true;
   }
 
