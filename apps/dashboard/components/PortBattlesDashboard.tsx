@@ -5,18 +5,28 @@
 // Flare and Horn chips to hand out those duties.
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {useSearchParams} from 'next/navigation';
-import Link from 'next/link';
 import {api,fmt,rateLabel} from './port-battles/helpers';
 import {CreateBattle,ManageBattleModal} from './port-battles/BattleForms';
 import {RoleSignup} from './port-battles/RoleSignup';
 import {EditSignup} from './port-battles/EditSignup';
-import {PB_ROLES,pbRoleOrder} from '@bom/shared';
+import {PB_ROLES,pbRoleOrder,portBattleSignupGuildTags,resolveCatalogueGuild} from '@bom/shared';
 import CancelPortBattle from './CancelPortBattle';
 import PortBattleInvitations from './PortBattleInvitations';
 import PBReportEditor from './PBReportEditor';
+import AllianceWebhooks from './port-battles/AllianceWebhooks';
 import styles from './PortBattlesModern.module.css';
 
 type Props={mapData?:any;initialBattles:any[];ports:any[];catalogue:any;builds:any[];admin:boolean;admiralty:boolean;signupAllowed:boolean;viewer:{id:string;name:string};initialConfig?:any};
+
+function battleGuildLabel(battle:any,guilds:any[]){
+ const allies=new Set(portBattleSignupGuildTags(guilds).map(tagKey));
+ const participants=[battle.attacker,battle.defender].map(value=>{
+  const reference=String(value??'').trim();
+  return tagKey(resolveCatalogueGuild(guilds,reference)?.tag??reference);
+ });
+ const tags=[...new Set(participants.filter(tag=>allies.has(tag)))];
+ return tags.join(' / ')||tagKey(battle.signup_guild)||'BOM';
+}
 
 const tagKey=(v:any)=>String(v??'').trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
 const inFleet=(s:any)=>Boolean(s.confirmed_ship||s.fleet_pending);
@@ -48,6 +58,9 @@ export default function PortBattlesDashboard(p:Props){
  const b=detail?.battle?.id===selected?detail.battle:battles.find(x=>x.id===selected);
  const config=p.initialConfig??{},schedulerTags:string[]=config.schedulerTags??[];
  const officer=p.admin&&!config.pbOnly,manager=officer||(detail?.battle?.id===selected&&detail.manager===true);
+ const canSchedule=officer||schedulerTags.length>0;
+ const guilds=config.guilds??[];
+ const webhookTags=officer?portBattleSignupGuildTags(guilds).filter(tag=>tagKey(tag)!=='BOM'):schedulerTags;
  const editable=manager&&b&&['OPEN','CLOSED'].includes(b.status);
  // Captains sign up for roles, and officers place each one in the fleet under a role (stored where the ship used to be).
  const ships:string[]=[...PB_ROLES];
@@ -131,14 +144,14 @@ export default function PortBattlesDashboard(p:Props){
  }
 
  return <div className={styles.experience}>
-  <header className={styles.hero}><div><span className={styles.kicker}>Fleet command</span><h1>Port Battles</h1><p>Plan the fleet. Place the captains. Lead the fight.</p></div><div className={styles.actions}>{schedulerTags.length>0&&!officer?<Link href="/dashboard/port-battles/alliance">+ Schedule for your guild</Link>:officer&&<button onClick={()=>setCreate(true)}>+ Schedule battle</button>}</div></header>
-  <nav className={styles.battles} aria-label="Select Port Battle">{battles.map(x=><button key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}><strong>{x.port_name}</strong><small>{rateLabel(x.rate)} · {fmt(x.starts_at)}</small></button>)}</nav>
+  <header className={styles.hero}><div><span className={styles.kicker}>Fleet command</span><h1>Port Battles</h1><p>Plan the fleet. Place the captains. Lead the fight.</p></div><div className={styles.actions}>{canSchedule&&<button className={styles.scheduleButton} onClick={()=>setCreate(true)}>+ Schedule Battle</button>}</div></header>
+  <nav className={styles.battles} aria-label="Select Port Battle">{battles.map(x=><button key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}><span className={styles.battleTag}>{battleGuildLabel(x,guilds)}</span><strong>{x.port_name}</strong><small>{rateLabel(x.rate)} · {fmt(x.starts_at)}</small></button>)}</nav>
   {error&&<p className={styles.error} role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {!b?<section className={styles.empty}><h2>No active Port Battles</h2><p>Scheduled battles will appear here.</p></section>:<>
    <section className={styles.summary}><div><h2>{b.port_name}</h2><p>{b.attacker} <span>vs</span> {b.defender} · {rateLabel(b.rate)} · {fmt(b.starts_at)}</p><small>Signups remain available after start time until the battle is closed.</small></div><div className={styles.count}><b>{fleet.length}</b><span>confirmed / {b.team_size}</span></div></section>
    <div className={styles.toolbar}>
-    {p.signupAllowed&&b.status==='OPEN'&&<><button className="goldButton" onClick={()=>setSignup(true)}>{self?'Edit my signups':'Sign up'}</button>{self&&<button className="outlineButton" disabled={busy} onClick={()=>void perform(async()=>{await api(`/port-battles/${b.id}/signup`,{method:'DELETE'});await load();setNotice('Your signup was removed.');})}>I can no longer attend</button>}</>}
-    {editable&&<><button className="outlineButton" onClick={()=>setGuest(true)}>{officer?'Add Guest / Discord member':'Add a captain'}</button><button className="outlineButton" onClick={()=>setManage(true)}>Manage Battle / AAR</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}
+    {p.signupAllowed&&b.status==='OPEN'&&detail?.battle?.id===b.id&&!self&&<button className="goldButton" onClick={()=>setSignup(true)}>Sign up</button>}
+    {editable&&<><button className="outlineButton" onClick={()=>setGuest(true)}>Manually Add Guests/Members</button><button className="outlineButton" onClick={()=>setManage(true)}>Manage/Edit Battle</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}
     <button className="outlineButton" disabled={busy} onClick={()=>void perform(()=>load())}>Refresh</button>
    </div>
    {detail&&<div className={styles.board}>
@@ -160,9 +173,10 @@ export default function PortBattlesDashboard(p:Props){
    </div>}
    {officer&&b.status==='OPEN'&&<PortBattleInvitations battleId={b.id}/>}
   </>}
-  {create&&officer&&<CreateBattle activeBattles={battles} ports={config.ports??p.ports} guilds={config.guilds??[]} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} onClose={()=>setCreate(false)} onSubmit={v=>void perform(async()=>{const r=await api('/port-battles',{method:'POST',body:JSON.stringify(v)});setCreate(false);setBattles(await api('/port-battles'));setSelected(r.id);})}/>}
+  {(officer||webhookTags.length>0)&&<details><summary>Alliance Discord webhooks</summary><AllianceWebhooks tags={webhookTags}/></details>}
+  {create&&canSchedule&&<CreateBattle activeBattles={battles} ports={config.ports??p.ports} guilds={guilds} ownerTags={officer?undefined:schedulerTags} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} onClose={()=>setCreate(false)} onSubmit={v=>void perform(async()=>{const r=await api('/port-battles',{method:'POST',body:JSON.stringify(v)});setCreate(false);setBattles(await api('/port-battles'));setSelected(r.id);})}/>}
   {signup&&b&&<RoleSignup battles={battles} focusId={b.id} viewerId={p.viewer.id} viewerName={p.viewer.name} onClose={()=>setSignup(false)} onDone={msg=>{setSignup(false);setNotice(msg);void load();}}/>}
-  {manage&&b&&<div className="modalBackdrop"><section className={`panel ${styles.manageDialog}`}><div className={styles.actions}><h2>Manage Battle / AAR · {b.port_name}</h2><button onClick={()=>setManage(false)}>Close</button></div><PBReportEditor battleId={b.id} onChanged={()=>void load()}/><button onClick={()=>{setManage(false);setEditSchedule(true);}}>Edit schedule & battle details</button></section></div>}
+  {manage&&b&&<div className="modalBackdrop"><section className={`panel ${styles.manageDialog}`}><div className={styles.actions}><h2>Manage/Edit Battle · {b.port_name}</h2><button onClick={()=>setManage(false)}>Close</button></div><PBReportEditor battleId={b.id} onChanged={()=>void load()}/><button onClick={()=>{setManage(false);setEditSchedule(true);}}>Edit schedule & battle details</button></section></div>}
   {editSchedule&&b&&<ManageBattleModal battle={{...b,review:detail?.review??undefined}} ports={config.ports??p.ports} guilds={config.guilds??[]} gameTimeOffsetMinutes={Number(config.gameTimeOffsetMinutes??60)} allowOwnerChange={officer} onClose={()=>setEditSchedule(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}`,{method:'PATCH',body:JSON.stringify({...v,revision:b.revision})});setEditSchedule(false);await load();})}/>}
   {editing&&b&&<EditSignup battleId={b.id} signup={editing} name={shownName(editing)} onClose={()=>setEditing(null)} onDone={msg=>{setEditing(null);setNotice(msg);void load();}}/>}
   {guest&&b&&<PBGuestDialog searchDiscord={officer} battle={b} ships={ships} onClose={()=>setGuest(false)} onSave={v=>void perform(async()=>{await api(`/port-battles/${b.id}/manager-signup`,{method:'POST',body:JSON.stringify(v)});setGuest(false);await load();})}/>}
@@ -173,7 +187,7 @@ function PBGuestDialog({battle,ships,onClose,onSave,searchDiscord=true}:{searchD
  const [members,setMembers]=useState<any[]>([]),[search,setSearch]=useState(''),[user,setUser]=useState(''),[name,setName]=useState(''),[ship,setShip]=useState(''),[error,setError]=useState('');
  useEffect(()=>{if(searchDiscord)void api(`/port-battles/${battle.id}/invitations`).then(x=>setMembers(x.members??[])).catch(e=>setError(e.message));},[battle.id,searchDiscord]);
  return <div className="modalBackdrop"><form className="panel pbModal" onSubmit={e=>{e.preventDefault();onSave({name,role:ship,...(user?{userId:user}:{})});}}>
-  <h2>{searchDiscord?'Add Guest / Discord member':'Add a captain'}</h2>
+  <h2>Manually Add Guests/Members</h2>
   <p>{searchDiscord?'Enter a guest name, or search the server to link a Discord member.':'Add someone from your guild by captain name.'}</p>
   {searchDiscord&&<label>Search Discord<input value={search} placeholder="Name or username" onChange={e=>setSearch(e.target.value)}/></label>}
   {search&&members.filter(m=>`${m.name} ${m.username}`.toLowerCase().includes(search.toLowerCase())).slice(0,12).map(m=><button type="button" key={m.userId} onClick={()=>{setUser(m.userId);setName(m.name);setSearch('');}}>{m.name} · {m.username}</button>)}

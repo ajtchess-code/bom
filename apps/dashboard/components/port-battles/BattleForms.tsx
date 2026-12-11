@@ -32,7 +32,7 @@ export function CreateBattle({
 }) {
   const [signupGuild, setSignupGuild] = useState(ownerTags?.[0] ?? "BOM");
   const [portName, setPortName] = useState(""),
-    [attacker, setAttacker] = useState("BOM"),
+    [attacker, setAttacker] = useState(ownerTags?.[0] ?? "BOM"),
     [defender, setDefender] = useState(""),
     [date, setDate] = useState(shiftedLocalDate()),
     [hour, setHour] = useState(19);
@@ -266,7 +266,7 @@ export function ManageBattleModal({
         <div className="panelHead">
           <div>
             <span className="cardKicker">OFFICER TOOL</span>
-            <h2>Manage Battle</h2>
+            <h2>Manage/Edit Battle</h2>
           </div>
           <button type="button" className="dangerGhost pbDismiss" aria-label="Close" onClick={onClose}>
             ×
