@@ -71,6 +71,16 @@ export default function DashboardModules({
         statusTone: "good",
       },
       {
+        href: "/dashboard/rankings",
+        title: "Rankings",
+        description: "Leaderboards, ship & port splits, attendance and auto-ratings from AAR screenshots.",
+        category: "operations",
+        icon: "star",
+        badge: "Leaderboard",
+        status: "Ready",
+        statusTone: "good",
+      },
+      {
         href: "/dashboard/battle-prep",
         title: "Battle Prep",
         description: "Prepare tactical plans, review VODs and keep battle prep in one workspace.",

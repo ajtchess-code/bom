@@ -2,21 +2,23 @@
 import {db,oneOrNone,many} from '@bom/db';
 import {redis,stateBackend,reserveCounters} from '@bom/redis';
 
-type Feature='banter'|'wiki'|'sentinel';
+type Feature='banter'|'wiki'|'sentinel'|'aar';
 type Provider='groq'|'gemini'|'openai'|'none';
 export type AiFeature=Feature;
 export type AiProvider=Provider;
+export type AiGatewayImage={mime:string;base64:string};
 export type AiGatewayResult={text:string;requestId:string|null;urls:{url:string;title:string|null}[];provider:Exclude<Provider,'none'>;model:string};
-export type AiGenerateArgs={feature:Feature;instructions?:string;input:string;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private';providerOnly?:Exclude<Provider,'none'>};
+export type AiGenerateArgs={feature:Feature;instructions?:string;input:string;images?:AiGatewayImage[];jsonMode?:boolean;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private';providerOnly?:Exclude<Provider,'none'>};
 export type AiRoute={feature:Feature;enabled:boolean;primary_provider:Provider;fallback_provider:Provider;groq_model:string;gemini_model:string;openai_model:string;allow_gemini_fallback:boolean;allow_private_gemini:boolean;daily_limit:number;minute_limit:number;updated_at?:string};
 const GUILD_ID=process.env.DISCORD_GUILD_ID??'';
-const FEATURES:Feature[]=['banter','wiki','sentinel'];
+const FEATURES:Feature[]=['banter','wiki','sentinel','aar'];
 const PROVIDERS:Provider[]=['groq','gemini','openai','none'];
 const MODEL_IDS:Record<Exclude<Provider,'none'>,string>={groq:'openai/gpt-oss-20b',gemini:'gemini-3.5-flash-lite',openai:'gpt-4.1-mini'};
 const BASE:Record<Feature,AiRoute>={
   banter:{feature:'banter',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:80,minute_limit:8},
   wiki:{feature:'wiki',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-120b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:true,allow_private_gemini:false,daily_limit:150,minute_limit:12},
-  sentinel:{feature:'sentinel',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-120b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:60,minute_limit:8}
+  sentinel:{feature:'sentinel',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-120b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:60,minute_limit:8},
+  aar:{feature:'aar',enabled:true,primary_provider:'gemini',fallback_provider:'openai',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash',openai_model:'gpt-4.1-mini',allow_gemini_fallback:true,allow_private_gemini:true,daily_limit:200,minute_limit:15}
 };
 const TOKEN_ESTIMATE=(s:string)=>Math.ceil(s.length/4);
 const cooldownLocal=new Map<string,number>();
@@ -79,7 +81,7 @@ class ProviderError extends Error{
 }
 async function requestJson(provider:Exclude<Provider,'none'>,url:string,headers:Record<string,string>,payload:unknown,timeout:number){
   let response:Response;
-  try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(payload),signal:AbortSignal.timeout(Math.max(1500,Math.min(25000,timeout)))});}
+  try{response=await fetch(url,{method:'POST',headers:{'content-type':'application/json',...headers},body:JSON.stringify(payload),signal:AbortSignal.timeout(Math.max(1500,Math.min(45000,timeout)))});}
   catch{throw new ProviderError(provider,'transient',0,35);}
   if(!response.ok){
     const status=response.status;
@@ -92,7 +94,7 @@ async function requestJson(provider:Exclude<Provider,'none'>,url:string,headers:
 }
 async function callProvider(provider:Exclude<Provider,'none'>,model:string,args:AiGenerateArgs):Promise<AiGatewayResult>{
   const key=credentials(provider);if(!key)throw new ProviderError(provider,'auth',0,600);
-  const maxOutput=Math.max(32,Math.min(1600,Math.floor(Number(args.maxOutputTokens??320))));
+  const maxOutput=Math.max(32,Math.min(4096,Math.floor(Number(args.maxOutputTokens??320))));
   const timeout=args.timeoutMs??11000;
   if(provider==='groq'){
     const {body,requestId}=await requestJson(provider,'https://api.groq.com/openai/v1/chat/completions',{'authorization':`Bearer ${key}`},{model,messages:[{role:'system',content:args.instructions??'Answer clearly and concisely.'},{role:'user',content:args.input}],max_completion_tokens:maxOutput,temperature:args.feature==='banter'?0.85:0.15,...(model.startsWith('openai/gpt-oss-')?{reasoning_effort:'low'}:{})},timeout);
@@ -101,13 +103,19 @@ async function callProvider(provider:Exclude<Provider,'none'>,model:string,args:
   }
   if(provider==='gemini'){
     if(!/^[a-zA-Z0-9._-]{3,90}$/.test(model))throw new ProviderError(provider,'bad_request',400);
-    const {body,requestId}=await requestJson(provider,`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{'x-goog-api-key':key},{systemInstruction:{parts:[{text:args.instructions??'Answer clearly and concisely.'}]},contents:[{role:'user',parts:[{text:args.input}]}],generationConfig:{maxOutputTokens:maxOutput,temperature:args.feature==='banter'?0.85:0.15}},timeout);
+    const parts:any[]=[{text:args.input},...(args.images??[]).map(img=>({inline_data:{mime_type:img.mime,data:img.base64}}))];
+    const generationConfig:any={maxOutputTokens:maxOutput,temperature:args.feature==='banter'?0.85:0.15};
+    if(args.jsonMode)generationConfig.responseMimeType='application/json';
+    const {body,requestId}=await requestJson(provider,`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{'x-goog-api-key':key},{systemInstruction:{parts:[{text:args.instructions??'Answer clearly and concisely.'}]},contents:[{role:'user',parts}],generationConfig},timeout);
     const text=(body?.candidates?.[0]?.content?.parts??[]).filter((p:any)=>typeof p?.text==='string').map((p:any)=>p.text).join('\n').trim();
     if(!text)throw new ProviderError(provider,'empty',200,20);
     return {text,requestId,urls:[],provider,model};
   }
   const base='https://api.openai.com/v1';
-  const {body,requestId}=await requestJson(provider,`${base}/responses`,{'authorization':`Bearer ${key}`},{model,instructions:args.instructions,input:args.input,max_output_tokens:maxOutput},timeout);
+  const inputPayload=args.images?.length?[{role:'user',content:[{type:'input_text',text:args.input},...args.images.map(img=>({type:'input_image',image_url:`data:${img.mime};base64,${img.base64}`}))]}]:args.input;
+  const openAiBody:any={model,instructions:args.instructions,input:inputPayload,max_output_tokens:maxOutput};
+  if(args.jsonMode)openAiBody.text={format:{type:'json_object'}};
+  const {body,requestId}=await requestJson(provider,`${base}/responses`,{'authorization':`Bearer ${key}`},openAiBody,timeout);
   const text=String(body?.output_text??(body?.output??[]).flatMap((x:any)=>x?.content??[]).map((x:any)=>x?.text??x?.output_text??'').join('\n')).trim();
   if(!text)throw new ProviderError(provider,'empty',200,20);
   return {text,requestId,urls:[],provider,model};
@@ -126,6 +134,7 @@ export async function generateAi(args:AiGenerateArgs):Promise<AiGatewayResult|nu
   const visited=new Set<Provider>();
   for(const provider of order){
     if(provider==='none'||visited.has(provider)||!providerConfigured(provider))continue;
+    if(args.images?.length&&provider==='groq')continue;
     visited.add(provider);
     // Public Wiki can fall back by default. Banter/Sentinel must be explicitly opted in.
     if(provider==='gemini'&&!args.providerOnly&&((provider!==route.primary_provider&&!route.allow_gemini_fallback)||(args.sensitivity==='private'&&!route.allow_private_gemini)))continue;
@@ -163,7 +172,7 @@ export async function aiAvailability(feature:Feature,sensitivity:'public'|'priva
   const providers=[...new Set([route.primary_provider,route.fallback_provider])].filter((p):p is Exclude<Provider,'none'>=>p!=='none');
   const configured=providers.filter(providerConfigured);
   if(!configured.length)return {available:false,reason:'provider_not_configured'};
-  const allowed=configured.filter(p=>p!=='gemini'||((p===route.primary_provider||route.allow_gemini_fallback)&&(sensitivity!=='private'||route.allow_private_gemini)));
+  const allowed=configured.filter(p=>(feature!=='aar'||p!=='groq')&&(p!=='gemini'||((p===route.primary_provider||route.allow_gemini_fallback)&&(sensitivity!=='private'||route.allow_private_gemini))));
   if(!allowed.length)return {available:false,reason:'provider_policy_blocked'};
   if(Number(await redis.get(`ai:day:feature:${GUILD_ID}:${feature}:${today()}`)??0)>=route.daily_limit)return {available:false,reason:'daily_budget_exhausted'};
   if(Number(await redis.get(`ai:minute:feature:${GUILD_ID}:${feature}:${minute()}`)??0)>=route.minute_limit)return {available:false,reason:'minute_budget_exhausted'};

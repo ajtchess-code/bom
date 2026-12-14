@@ -1,0 +1,439 @@
+export const LETTER_RATINGS = ['S+', 'S', 'A', 'B', 'C', 'D', 'F', 'F-'] as const;
+export type LetterRating = (typeof LETTER_RATINGS)[number];
+
+export type ExtractedScoreboardPlayer = {
+  name: string;
+  xp: number | string;
+  damage: number | string;
+  kills?: number | string;
+  deaths?: number | string;
+  kd?: string;
+  highlighted?: boolean;
+};
+
+export type ExtractedScreenshot = {
+  isScoreboard: boolean;
+  portName?: string | null;
+  outcome?: 'WIN' | 'LOSS' | 'DRAW' | string | null;
+  topMedal?: string | null;
+  reporterName?: string | null;
+  reporterShip?: string | null;
+  reporterSide?: 'left' | 'right' | null;
+  rewards?: {
+    gold?: number | string | null;
+    xp?: number | string | null;
+    medals?: number | string | null;
+    warPoints?: number | string | null;
+  } | null;
+  left?: ExtractedScoreboardPlayer[];
+  right?: ExtractedScoreboardPlayer[];
+};
+
+export type MergedScoreboardPlayer = {
+  ign: string;
+  ignKey: string;
+  rankInSide: number;
+  xp: number;
+  damage: number;
+  kills: number;
+  deaths: number;
+  highlighted: boolean;
+};
+
+export type MergedScoreboard = {
+  portName: string | null;
+  outcome: 'WIN' | 'LOSS' | 'DRAW' | null;
+  topMedal: string | null;
+  reporterName: string | null;
+  reporterShip: string | null;
+  reporterSide: 'left' | 'right' | null;
+  rewards: {
+    gold: number | null;
+    xp: number | null;
+    medals: number | null;
+    warPoints: number | null;
+  };
+  left: MergedScoreboardPlayer[];
+  right: MergedScoreboardPlayer[];
+};
+
+const TAG_PREFIX = /^\s*[\[(【]\s*([A-Za-z0-9_-]{2,8})\s*[\])】]\s*/;
+
+export function cleanIgnDisplay(name: unknown): string {
+  return String(name ?? '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .slice(0, 120);
+}
+
+/** Extract any leading guild tag like `[BOM]` or `(DED)` from an in-game name if present. */
+export function extractIgnGuildTag(name: unknown): string | null {
+  const m = String(name ?? '').match(TAG_PREFIX);
+  return m ? m[1].toUpperCase() : null;
+}
+
+/**
+ * Canonical comparison key for an in-game name: strips leading [TAG] prefixes, NFKD-normalizes,
+ * removes decorative non-alphanumeric glyphs (e.g. `⚔Slice⚔` -> `slice`), and lowercases.
+ * Falls back to stripped lowercase non-whitespace if no ASCII/Unicode letters/digits exist.
+ */
+export function normalizeIgn(name: unknown): string {
+  const withoutTag = String(name ?? '')
+    .replace(TAG_PREFIX, '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '');
+  const alnum = withoutTag.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  if (alnum) return alnum;
+  return withoutTag.toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * Parse scoreboard numeric formats such as `41.7k`, `41,0k`, `18,0k`, `1.25m`, `24,455`, `18 554`, `12810`.
+ */
+export function parseScoreboardNumber(raw: unknown): number {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  let s = String(raw ?? '').trim().toLowerCase();
+  if (!s) return 0;
+  s = s.replace(/\s+/g, '');
+
+  let mult = 1;
+  if (s.endsWith('k')) {
+    mult = 1000;
+    s = s.slice(0, -1);
+  } else if (s.endsWith('m')) {
+    mult = 1_000_000;
+    s = s.slice(0, -1);
+  }
+
+  // Strip stray non-numeric characters except '.' and ','
+  s = s.replace(/[^0-9.,]/g, '');
+  if (!s) return 0;
+
+  if (mult > 1) {
+    // With a k/m suffix, commas like "41,0" or "18,0" are decimal separators in WoSB EU/RU locales.
+    const normalized = s.replace(/,/g, '.');
+    const n = Number(normalized);
+    return Number.isFinite(n) ? Math.max(0, Math.round(n * mult)) : 0;
+  }
+
+  // Without k/m suffix: treat comma/dot followed by exactly 3 digits as thousands separator (e.g. "24,455").
+  if (/^\d{1,3}([.,]\d{3})+$/.test(s)) {
+    const n = Number(s.replace(/[.,]/g, ''));
+    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  }
+  const n = Number(s.replace(/,/g, ''));
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+}
+
+export function parseKd(raw: unknown, killsRaw?: unknown, deathsRaw?: unknown): { kills: number; deaths: number } {
+  if (killsRaw !== undefined || deathsRaw !== undefined) {
+    const k = Number(killsRaw);
+    const d = Number(deathsRaw);
+    if (Number.isFinite(k) && Number.isFinite(d)) {
+      return { kills: Math.max(0, Math.round(k)), deaths: Math.max(0, Math.round(d)) };
+    }
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as any;
+    const k = Number(obj.kills);
+    const d = Number(obj.deaths);
+    if (Number.isFinite(k) && Number.isFinite(d)) {
+      return { kills: Math.max(0, Math.round(k)), deaths: Math.max(0, Math.round(d)) };
+    }
+  }
+  const s = String(raw ?? '').trim();
+  const m = /(\d+)\s*[/|\\-]\s*(\d+)/.exec(s);
+  if (m) {
+    return { kills: Math.max(0, Number(m[1])), deaths: Math.max(0, Number(m[2])) };
+  }
+  return { kills: 0, deaths: 0 };
+}
+
+function normalizeOutcome(raw: unknown): 'WIN' | 'LOSS' | 'DRAW' | null {
+  const s = String(raw ?? '').trim().toUpperCase();
+  if (!s) return null;
+  if (s === 'WIN' || s.includes('VICTORY') || s.includes('ПОБЕД')) return 'WIN';
+  if (s === 'LOSS' || s.includes('DEFEAT') || s.includes('ПОРАЖ')) return 'LOSS';
+  if (s === 'DRAW') return 'DRAW';
+  return null;
+}
+
+function coerceOptionalInt(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = parseScoreboardNumber(raw);
+  return n > 0 ? n : 0;
+}
+
+function mergeColumn(
+  lists: ExtractedScoreboardPlayer[][],
+  reporterNameKey: string | null,
+): MergedScoreboardPlayer[] {
+  const merged: MergedScoreboardPlayer[] = [];
+  const byKey = new Map<string, number>();
+
+  for (const list of lists) {
+    for (const raw of list) {
+      const ign = cleanIgnDisplay(raw?.name);
+      const ignKey = normalizeIgn(ign);
+      if (!ign || !ignKey) continue;
+
+      const xp = parseScoreboardNumber(raw.xp);
+      const damage = parseScoreboardNumber(raw.damage);
+      const { kills, deaths } = parseKd(raw.kd, raw.kills, raw.deaths);
+      const highlighted = Boolean(raw.highlighted) || (reporterNameKey !== null && ignKey === reporterNameKey);
+
+      const existingIdx = byKey.get(ignKey);
+      if (existingIdx !== undefined) {
+        const prev = merged[existingIdx];
+        // Keep the fuller/non-zero stats when overlapping rows appear across scrolled screenshots.
+        merged[existingIdx] = {
+          ign: ign.length > prev.ign.length ? ign : prev.ign,
+          ignKey,
+          rankInSide: prev.rankInSide,
+          xp: Math.max(prev.xp, xp),
+          damage: Math.max(prev.damage, damage),
+          kills: Math.max(prev.kills, kills),
+          deaths: Math.max(prev.deaths, deaths),
+          highlighted: prev.highlighted || highlighted,
+        };
+      } else {
+        byKey.set(ignKey, merged.length);
+        merged.push({
+          ign,
+          ignKey,
+          rankInSide: merged.length + 1,
+          xp,
+          damage,
+          kills,
+          deaths,
+          highlighted,
+        });
+      }
+    }
+  }
+  return merged;
+}
+
+/**
+ * Merge 1..N ordered scoreboard screenshots from the same battle into deduplicated left & right columns.
+ * Overlapping rows from scrolled screenshots are deduplicated by `normalizeIgn` while preserving row order.
+ */
+export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreboard | null {
+  const boards = parts.filter((p) => p && p.isScoreboard);
+  if (!boards.length) return null;
+
+  let portName: string | null = null;
+  let outcome: 'WIN' | 'LOSS' | 'DRAW' | null = null;
+  let topMedal: string | null = null;
+  let reporterName: string | null = null;
+  let reporterShip: string | null = null;
+  let reporterSide: 'left' | 'right' | null = null;
+  let gold: number | null = null;
+  let xp: number | null = null;
+  let medals: number | null = null;
+  let warPoints: number | null = null;
+
+  for (const p of boards) {
+    if (!portName && p.portName) portName = cleanIgnDisplay(p.portName) || null;
+    if (!outcome && p.outcome) outcome = normalizeOutcome(p.outcome);
+    if (!topMedal && p.topMedal) topMedal = cleanIgnDisplay(p.topMedal) || null;
+    if (!reporterName && p.reporterName) reporterName = cleanIgnDisplay(p.reporterName) || null;
+    if (!reporterShip && p.reporterShip) reporterShip = cleanIgnDisplay(p.reporterShip) || null;
+    if (!reporterSide && (p.reporterSide === 'left' || p.reporterSide === 'right')) reporterSide = p.reporterSide;
+    if (gold === null && p.rewards?.gold != null) gold = coerceOptionalInt(p.rewards.gold);
+    if (xp === null && p.rewards?.xp != null) xp = coerceOptionalInt(p.rewards.xp);
+    if (medals === null && p.rewards?.medals != null) medals = coerceOptionalInt(p.rewards.medals);
+    if (warPoints === null && p.rewards?.warPoints != null) warPoints = coerceOptionalInt(p.rewards.warPoints);
+  }
+
+  const reporterKey = reporterName ? normalizeIgn(reporterName) : null;
+  const left = mergeColumn(
+    boards.map((b) => (Array.isArray(b.left) ? b.left : [])),
+    reporterKey,
+  );
+  const right = mergeColumn(
+    boards.map((b) => (Array.isArray(b.right) ? b.right : [])),
+    reporterKey,
+  );
+
+  if (!reporterSide && reporterKey) {
+    if (left.some((r) => r.ignKey === reporterKey)) reporterSide = 'left';
+    else if (right.some((r) => r.ignKey === reporterKey)) reporterSide = 'right';
+  }
+  if (!reporterSide) {
+    if (left.some((r) => r.highlighted) && !right.some((r) => r.highlighted)) reporterSide = 'left';
+    else if (right.some((r) => r.highlighted) && !left.some((r) => r.highlighted)) reporterSide = 'right';
+  }
+
+  return {
+    portName,
+    outcome,
+    topMedal,
+    reporterName,
+    reporterShip,
+    reporterSide,
+    rewards: { gold, xp, medals, warPoints },
+    left,
+    right,
+  };
+}
+
+/** Determine whether the friendly fleet is the left or right column of the scoreboard. */
+export function determineFriendlySide(
+  merged: Pick<MergedScoreboard, 'reporterSide' | 'outcome'>,
+  matchCounts: { left: number; right: number },
+  battleResult?: string | null,
+): 'left' | 'right' {
+  if (matchCounts.left !== matchCounts.right) {
+    return matchCounts.left > matchCounts.right ? 'left' : 'right';
+  }
+  if (merged.reporterSide && (!battleResult || !merged.outcome || merged.outcome === battleResult)) {
+    return merged.reporterSide;
+  }
+  return merged.reporterSide ?? 'right';
+}
+
+export type SideStatsSummary = {
+  count: number;
+  avgDamage: number;
+  avgXp: number;
+  avgKills: number;
+};
+
+/**
+ * Compute a side-normalized per-battle performance score (0–100).
+ * Weights: 40% Damage vs side avg, 30% XP vs side avg, 20% Combat impact (kills & survival), 10% Placement percentile.
+ */
+export function computeBattlePerformanceScore(
+  row: { damage: number; xp: number; kills: number; deaths: number; rankInSide: number },
+  sideStats: SideStatsSummary,
+): number {
+  const avgDmg = Math.max(1, sideStats.avgDamage);
+  const avgXp = Math.max(1, sideStats.avgXp);
+  const avgKills = Math.max(0.5, sideStats.avgKills);
+  const count = Math.max(1, sideStats.count);
+
+  const dmgRatio = Math.min(2.2, Math.max(0, row.damage) / avgDmg);
+  const xpRatio = Math.min(2.2, Math.max(0, row.xp) / avgXp);
+  const killRatio = Math.min(2.2, Math.max(0, row.kills) / avgKills);
+  const survival = 1 / (1 + Math.max(0, row.deaths) * 0.3);
+  const combatRatio = killRatio * 0.65 + survival * 0.55;
+  const placement = count > 1 ? 1 - (Math.max(1, row.rankInSide) - 1) / (count - 1) : 0.7;
+
+  // Map weighted composite around 1.0 (average captain) -> ~58, scaling up to 100 for dominant performances.
+  const composite = dmgRatio * 0.4 + xpRatio * 0.3 + combatRatio * 0.2 + (0.4 + placement * 1.1) * 0.1;
+  const scaled = 58 * composite;
+  return Math.round(Math.min(100, Math.max(0, scaled)) * 100) / 100;
+}
+
+export function scoreToLetterRating(score: number): LetterRating {
+  if (score >= 88) return 'S+';
+  if (score >= 78) return 'S';
+  if (score >= 66) return 'A';
+  if (score >= 54) return 'B';
+  if (score >= 42) return 'C';
+  if (score >= 30) return 'D';
+  if (score >= 18) return 'F';
+  return 'F-';
+}
+
+/**
+ * Aggregate per-battle scores into an overall score & letter rating using Bayesian shrinkage
+ * toward a neutral prior (55, weight k = 2) so 1-battle outliers don't prematurely lock S+.
+ */
+export function computeOverallRating(battleScores: number[]): { score: number; rating: LetterRating } {
+  if (!battleScores.length) return { score: 0, rating: 'C' };
+  const PRIOR_SCORE = 55;
+  const PRIOR_WEIGHT = 1.5;
+  const sum = battleScores.reduce((acc, s) => acc + s, 0);
+  const score = Math.round(((sum + PRIOR_SCORE * PRIOR_WEIGHT) / (battleScores.length + PRIOR_WEIGHT)) * 100) / 100;
+  return { score, rating: scoreToLetterRating(score) };
+}
+
+export type MatchMethod = 'manual_link' | 'profile_ign' | 'signup' | 'discord_nick' | 'fuzzy' | 'unmatched';
+
+export type IgnCandidate = {
+  discordUserId: string | null;
+  playerKey: string;
+  key: string;
+  source: Exclude<MatchMethod, 'fuzzy' | 'unmatched'>;
+  guildTag?: string | null;
+};
+
+const SOURCE_PRIORITY: Record<Exclude<MatchMethod, 'fuzzy' | 'unmatched'>, number> = {
+  manual_link: 0,
+  profile_ign: 1,
+  signup: 2,
+  discord_nick: 3,
+};
+
+function levenshtein(a: string, b: string): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 2) return 99;
+  const dp = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = dp[j];
+      dp[j] = a[i - 1] === b[j - 1] ? prev : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return dp[b.length];
+}
+
+export function matchIgnToCandidates(
+  ign: string,
+  candidates: IgnCandidate[],
+): {
+  discordUserId: string | null;
+  playerKey: string | null;
+  method: MatchMethod;
+  confidence: number;
+  guildTag: string | null;
+} {
+  const ignKey = normalizeIgn(ign);
+  if (!ignKey) return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
+
+  const exact = candidates
+    .filter((c) => c.key === ignKey)
+    .sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source]);
+
+  if (exact.length > 0) {
+    const distinctTargets = new Set(exact.map((c) => c.playerKey));
+    const best = exact[0];
+    if (best.source === 'manual_link' || distinctTargets.size === 1 || best.source === 'profile_ign') {
+      const conf = best.source === 'manual_link' ? 1 : best.source === 'profile_ign' ? 0.98 : best.source === 'signup' ? 0.92 : 0.85;
+      return {
+        discordUserId: best.discordUserId,
+        playerKey: best.playerKey,
+        method: best.source,
+        confidence: conf,
+        guildTag: best.guildTag ?? null,
+      };
+    }
+  }
+
+  // Tier 2: safe 1-character typo tolerance for longer IGNs only when there is a single unambiguous target.
+  if (ignKey.length >= 6) {
+    const near: IgnCandidate[] = [];
+    for (const c of candidates) {
+      if (!c.key || c.key.length < 5) continue;
+      if (levenshtein(ignKey, c.key) === 1) near.push(c);
+    }
+    const uniquePlayers = new Set(near.map((c) => c.playerKey));
+    if (uniquePlayers.size === 1 && near.length > 0) {
+      const best = near.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
+      return {
+        discordUserId: best.discordUserId,
+        playerKey: best.playerKey,
+        method: 'fuzzy',
+        confidence: 0.72,
+        guildTag: best.guildTag ?? null,
+      };
+    }
+  }
+
+  return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
+}

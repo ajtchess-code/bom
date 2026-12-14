@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { api, fmt, rateLabel } from "./port-battles/helpers";
 import PBReportEditor from "./PBReportEditor";
+import BattleScoreboard from "./BattleScoreboard";
 import styles from "./AfterActionReports.module.css";
 
 type Report = {
@@ -283,6 +284,7 @@ function ReportView({ id, onBack, onCopy, onSend, notice }: { id: string; onBack
                   ))}
                 </ul>
               </section>
+              <BattleScoreboard battleId={id} />
             </>
           )}
         </>

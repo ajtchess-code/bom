@@ -98,6 +98,12 @@ span.duty{cursor:default}
 /* Pool: a thin divider between guilds */
 .guildDivider{display:flex;align-items:center;gap:8px;margin:8px 0 4px;font-size:.66rem;font-weight:700;letter-spacing:.04em;color:var(--cc-muted)}
 .guildDivider::after{content:"";flex:1;height:1px;background:var(--cc-border)}
+/* Allied guild 2-member influence tracker above the signup/fleet board */
+.alliedBar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;background:var(--cc-surface);border:1px solid var(--cc-border);border-radius:12px}
+.alliedLabel{font-size:.74rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--cc-muted);margin-right:4px}
+.alliedPill{font-size:.78rem;font-weight:700;padding:4px 10px;border-radius:999px;border:1px solid var(--cc-border);color:var(--cc-muted);background:var(--cc-surface-2)}
+.alliedPill[data-state="full"]{border-color:#4f9d6a;color:#8fdcaa;background:rgb(79 157 106 / .12)}
+.alliedPill[data-state="partial"]{border-color:#c98b2b;color:#f2c46d;background:rgb(201 139 43 / .12)}
 .guildDivider span{display:flex;align-items:center;gap:5px;order:0}
 .guildDivider em{font-style:normal;font-weight:700;font-size:.6rem;padding:0 5px;border-radius:999px;background:rgb(92 196 122 / .16);color:#74d491}
 .guildDivider b{order:2;font-weight:600}

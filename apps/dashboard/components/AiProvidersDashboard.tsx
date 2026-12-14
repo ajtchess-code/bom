@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 
-type Feature = "banter" | "wiki" | "sentinel";
+type Feature = "banter" | "wiki" | "sentinel" | "aar";
 type Provider = "groq" | "gemini" | "openai" | "none";
 type Route = {
   feature: Feature;
@@ -34,7 +34,7 @@ type Initial = {
   routes: Route[];
   usage: Usage[];
 };
-const features: Feature[] = ["banter", "wiki", "sentinel"];
+const features: Feature[] = ["banter", "wiki", "sentinel", "aar"];
 const labels: { [P in Provider]: string } = {
   groq: "Groq",
   gemini: "Google Gemini",
@@ -46,6 +46,7 @@ const help: Record<Feature, string> = {
   banter: "Short, sarcastic guild responses. Lowest priority and strict anti-spam limits.",
   wiki: "Grounded ship data, guides, follow-up questions and explanations. Database-first.",
   sentinel: "Guild permissions, logs and administrative analysis. Keep private data protected.",
+  aar: "Reads uploaded AAR battle report screenshots with AI vision (Gemini 3.5 Flash default, OpenAI fallback).",
 };
 const modelHelp: Record<"groq" | "gemini" | "openai", string> = {
   groq: "Groq model ID (for example openai/gpt-oss-20b)",
