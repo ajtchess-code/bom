@@ -9,7 +9,7 @@ import {api,fmt,rateLabel} from './port-battles/helpers';
 import {CreateBattle,ManageBattleModal} from './port-battles/BattleForms';
 import {RoleSignup} from './port-battles/RoleSignup';
 import {EditSignup} from './port-battles/EditSignup';
-import {PB_ROLES,pbRoleOrder,portBattleSignupGuildTags,resolveCatalogueGuild} from '@bom/shared';
+import {PB_ROLES,computeAlliedInfluence,pbRoleOrder,portBattleSignupGuildTags,resolveCatalogueGuild} from '@bom/shared';
 import CancelPortBattle from './CancelPortBattle';
 import PortBattleInvitations from './PortBattleInvitations';
 import PBReportEditor from './PBReportEditor';
@@ -117,6 +117,7 @@ export default function PortBattlesDashboard(p:Props){
  const otherChip=(s:any)=>s.in_other_pb?<button type="button" className={styles.otherPb} disabled={!officer||busy||!editable} title={officer&&editable?`In the ${s.in_other_pb.portName} fleet. Click to move them to this battle.`:`In the ${s.in_other_pb.portName} fleet`} onClick={()=>{if(window.confirm(`Move ${s.display_name} to ${b.port_name}?\n\nThey'll leave the ${s.in_other_pb.portName} fleet and stay signed up there on Standby.`))void perform(async()=>{await api(`/port-battles/${b.id}/claim/${s.id}`,{method:'POST'});await load();setNotice(`${s.display_name} moved here from ${s.in_other_pb.portName}.`);});}}>In Another PB</button>:null;
  const roleHint=(s:any)=>(s.ships??[]).filter((r:string)=>ships.includes(r)).length?<small className={styles.roleHint}>{(s.ships??[]).filter((r:string)=>ships.includes(r)).join(' · ')}</small>:null;
  const reserved=Number(b?.team_size)===20&&tagKey(b?.defender)==='BOM'?10:0,bomInFleet=fleet.filter(isBom).length;
+ const alliedInfluence=b&&detail?.battle?.id===b.id?computeAlliedInfluence(b,rows,config.diplomacy,guilds):null;
 
  // Officers can open anyone's signup to change their roles and status, or remove it.
  const editChip=(s:any)=>editable?<button type="button" className={styles.nameEdit} disabled={busy} aria-label={`Edit ${s.display_name}'s signup`} title="Edit signup" onClick={()=>setEditing(s)}>Edit</button>:null;
@@ -154,6 +155,21 @@ export default function PortBattlesDashboard(p:Props){
     {editable&&<><button className="outlineButton" onClick={()=>setGuest(true)}>Manually Add Guests/Members</button><button className="outlineButton" onClick={()=>setManage(true)}>Manage/Edit Battle</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}
     <button className="outlineButton" disabled={busy} onClick={()=>void perform(()=>load())}>Refresh</button>
    </div>
+   {detail&&alliedInfluence&&alliedInfluence.allies.length>0&&(
+    <div className={styles.alliedBar} aria-label={`Allied guilds needing ${alliedInfluence.minRequired} members in fleet for influence (${alliedInfluence.ownerTag} battle)`}>
+     <span className={styles.alliedLabel}>Allied influence ({alliedInfluence.minRequired} min)</span>
+     {alliedInfluence.allies.map(a=>(
+      <span
+       key={a.tag}
+       className={styles.alliedPill}
+       data-state={a.qualified?'full':a.inFleet>0||a.signedUp>=a.minRequired?'partial':'empty'}
+       title={`${a.tag}: ${a.inFleet} in fleet · ${a.signedUp} signed up (${a.minRequired} in fleet required for guild influence)`}
+      >
+       {a.tag} {a.inFleet}/{a.minRequired}
+      </span>
+     ))}
+    </div>
+   )}
    {detail&&<div className={styles.board}>
     <aside className={styles.pool} onDragOver={e=>{if(editable&&drag?.from==='fleet')e.preventDefault();}} onDrop={e=>{e.preventDefault();dropOn('list');}}>
      <header><h3>Available for Fleet</h3><span>{rows.length}</span></header>

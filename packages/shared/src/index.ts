@@ -194,6 +194,8 @@ export * from './eventRanks.js';
 
 export * from './pbPresentation.js';
 export * from './pbRoles.js';
+export * from './pbAlliedInfluence.js';
+export * from './pbRankingsMath.js';
 export * from './wikiVisuals.js';
 export * from './wikiPlanning.js';
 

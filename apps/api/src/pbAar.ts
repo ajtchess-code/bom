@@ -39,7 +39,7 @@ export async function syncAttendanceFromFleet(q:{query:(sql:string,args:any[])=>
   for(const f of fleet){const late=Number(f.late_minutes)||0;await q.query(`INSERT INTO pb_attendance_outcomes(battle_id,guild_id,user_id,outcome,minutes_late,note,recorded_by,recorded_at) VALUES($1,$2,$3,$4,$5,'From the AAR fleet',$6,now()) ON CONFLICT(battle_id,user_id) DO UPDATE SET outcome=EXCLUDED.outcome,minutes_late=EXCLUDED.minutes_late,note=EXCLUDED.note,recorded_by=EXCLUDED.recorded_by,recorded_at=now()`,[battleId,guildId,String(f.user_id),late?'LATE':'ATTENDED',late,actor]);}
 }
 
-export function registerAar(app:any,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer}:{guildId:string;requireMember:any;pbManager:any;userId:(req:any)=>string;isOfficer:(access:any,uid:string)=>Promise<boolean>;closePBResult:(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport?:boolean)=>Promise<any>}){
+export function registerAar(app:any,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer,onImagesChanged}:{guildId:string;requireMember:any;pbManager:any;userId:(req:any)=>string;isOfficer:(access:any,uid:string)=>Promise<boolean>;closePBResult:(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport?:boolean)=>Promise<any>;onImagesChanged?:(battleId:string)=>void}){
   async function payload(battleId:string){
     const battle=await oneOrNone<any>('SELECT id,port_name,attacker,defender,starts_at,status,rate,team_size FROM pb_battles WHERE guild_id=$1 AND id=$2',[guildId,battleId]);if(!battle)return null;
     const [review,images,signups,settings]=await Promise.all([
@@ -116,6 +116,7 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
     await closePBResult(guildId,battleId,userId(req),result,notes,undefined,true);
     await db.query(`UPDATE pb_battle_reviews SET notes=$3,aar_revision=aar_revision+1,aar_post_error=NULL,updated_at=now() WHERE guild_id=$1 AND battle_id=$2`,[guildId,battleId,notes]);
     await syncAttendanceFromFleet(db as any,guildId,battleId,userId(req));
+    onImagesChanged?.(battleId);
     return payload(battleId);
   });
 
@@ -131,17 +132,17 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
     const count=await oneOrNone<any>('SELECT COUNT(*)::int n,COALESCE(MAX(position),-1)::int last FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2',[guildId,battleId]);
     if(Number(count?.n)>=AAR_MAX_IMAGES)return reply.code(409).send({error:'too_many_images',message:`An AAR can have up to ${AAR_MAX_IMAGES} screenshots.`});
     const id=randomUUID();await db.query('INSERT INTO pb_aar_images(id,guild_id,battle_id,position,mime,bytes,created_by) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,guildId,battleId,Number(count?.last)+1,img.mime,img.bytes,userId(req)]);
-    await bump(battleId);return payload(battleId);
+    await bump(battleId);onImagesChanged?.(battleId);return payload(battleId);
   });
   app.delete('/v1/wosb/port-battles/:id/aar/images/:imageId',async(req:any,reply:any)=>{
     if(!await pbManager(req,reply))return;if(!okId(req.params.id)||!okId(req.params.imageId))return reply.code(400).send({error:'invalid_image'});
-    await db.query('DELETE FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 AND id=$3',[guildId,String(req.params.id),String(req.params.imageId)]);await bump(String(req.params.id));return payload(String(req.params.id));
+    await db.query('DELETE FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 AND id=$3',[guildId,String(req.params.id),String(req.params.imageId)]);await bump(String(req.params.id));onImagesChanged?.(String(req.params.id));return payload(String(req.params.id));
   });
   app.put('/v1/wosb/port-battles/:id/aar/images',async(req:any,reply:any)=>{
     if(!await pbManager(req,reply))return;const battleId=String(req.params.id);if(!okId(battleId))return reply.code(400).send({error:'invalid_battle'});
     const ids=(Array.isArray(req.body?.order)?req.body.order:[]).map(String).filter(okId);
     for(const [i,id] of ids.entries())await db.query('UPDATE pb_aar_images SET position=$4 WHERE guild_id=$1 AND battle_id=$2 AND id=$3',[guildId,battleId,id,i]);
-    await bump(battleId);return payload(battleId);
+    await bump(battleId);onImagesChanged?.(battleId);return payload(battleId);
   });
 
   // Swap one captain in the fleet for someone else: another signup, a Discord member, or a name-only guest.

@@ -7,7 +7,7 @@ import { api } from "./helpers";
 import styles from "./RatingsRoster.module.css";
 
 const RATINGS = ["S+", "S", "A", "B", "C", "D", "F", "F-"];
-type Player = { playerKey: string; name: string; username: string | null; guild: string; side: "BOM" | "ALLY" | "GUEST"; rating: string | null };
+type Player = { playerKey: string; name: string; username: string | null; guild: string; side: "BOM" | "ALLY" | "GUEST"; rating: string | null; source?: string | null; autoScore?: number | null; autoBattles?: number };
 type Show = "all" | "BOM" | "ALLY" | "unrated";
 
 export default function RatingsRoster() {
@@ -41,12 +41,13 @@ export default function RatingsRoster() {
     return () => es?.close();
   }, []);
 
-  function setRating(p: Player, rating: string) {
-    setPlayers((list) => list?.map((x) => (x.playerKey === p.playerKey ? { ...x, rating: rating || null } : x)) ?? null);
+  function setRating(p: Player, rating: string, resetToAuto = false) {
+    setPlayers((list) => list?.map((x) => (x.playerKey === p.playerKey ? { ...x, rating: rating || null, source: resetToAuto ? "auto" : rating ? "manual" : null } : x)) ?? null);
     clearTimeout(pending.current[p.playerKey]?.timer);
     const timer = setTimeout(async () => {
       try {
-        await api("/player-ratings", { method: "PUT", body: JSON.stringify({ playerKey: p.playerKey, rating: rating || null }) });
+        await api("/player-ratings", { method: "PUT", body: JSON.stringify(resetToAuto ? { playerKey: p.playerKey, resetToAuto: true } : { playerKey: p.playerKey, rating: rating || null }) });
+        if (resetToAuto) void load();
       } catch (e: any) {
         setError(e.message);
       } finally {
@@ -123,7 +124,11 @@ export default function RatingsRoster() {
                     className={styles.rating}
                     data-rating={p.rating ?? ""}
                     aria-label={`Rating for ${p.name}: ${p.rating ?? "none"}. Click for the next one down; right-click to clear.`}
-                    title={p.rating ? `Click for ${next(p.rating)}, right-click to clear` : "Click to rate S+"}
+                    title={
+                      p.rating
+                        ? `${p.source === "auto" ? "Auto from AARs" : p.source === "manual" ? "Manual override" : "Rating"}${p.autoBattles ? ` · ${p.autoBattles} battles (${p.autoScore ?? ""} pts)` : ""} — click for ${next(p.rating)}, right-click to clear`
+                        : "Click to rate S+"
+                    }
                     onClick={() => setRating(p, next(p.rating))}
                     onContextMenu={(e) => {
                       e.preventDefault();
@@ -135,6 +140,12 @@ export default function RatingsRoster() {
                   <span className={styles.name}>
                     {p.name}
                     {p.username && p.username !== p.name && <small>@{p.username}</small>}
+                    {p.source === "auto" && <small className={styles.badge}>Auto</small>}
+                    {p.source === "manual" && (p.autoBattles ?? 0) > 0 && (
+                      <button type="button" className={styles.resetAuto} title="Revert to auto-calculated AAR rating" onClick={() => setRating(p, "", true)}>
+                        Reset auto
+                      </button>
+                    )}
                   </span>
                 </li>
               ))}

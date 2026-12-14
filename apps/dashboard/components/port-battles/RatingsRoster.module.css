@@ -26,3 +26,6 @@
 .rating[data-rating="D"]{background:#c98a4a;color:#241303;border-color:#c98a4a}
 .rating[data-rating="F"]{background:#d9534f;color:#fff;border-color:#d9534f}
 .rating[data-rating="F-"]{background:#8b1e1e;color:#fff;border-color:#8b1e1e}
+.badge{padding:1px 5px;border-radius:999px;border:1px solid var(--cc-border);font-size:.66rem!important}
+.resetAuto{margin-left:6px;padding:1px 6px;border-radius:999px;border:1px solid var(--cc-border);background:transparent;color:var(--cc-muted);font-size:.66rem;cursor:pointer}
+.resetAuto:hover{border-color:var(--cc-accent);color:var(--cc-text)}

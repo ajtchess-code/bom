@@ -526,4 +526,6 @@ let alliedSyncing=false,lastForced=Date.now();
 setInterval(()=>{if(alliedSyncing)return;alliedSyncing=true;const force=Date.now()-lastForced>=600_000;if(force)lastForced=Date.now();void wosbWorkspace.syncAllianceWebhooks(force?'refresh':false).catch(err=>app.log.warn({err},"allied schedule sync failed")).finally(()=>{alliedSyncing=false;});},15_000).unref();
 // Clash of Clans: refresh the clan and record finished wars every 20 minutes (only when COC_API_TOKEN is set).
 if(clash.configured){let clashSyncing=false;const clashSync=()=>{if(clashSyncing)return;clashSyncing=true;void clash.sync().catch(err=>app.log.warn({err},"clash of clans sync failed")).finally(()=>{clashSyncing=false;});};setTimeout(clashSync,10_000).unref();setInterval(clashSync,20*60_000).unref();}
+// Retroactively parse any existing AAR screenshots that haven't been scored yet.
+setTimeout(()=>{wosbWorkspace.startRankingsBackfill(false);},10_000).unref();
 void bootstrapBrandingDefaults(guildId).catch(err=>app.log.warn({err},"music worker branding bootstrap failed"));

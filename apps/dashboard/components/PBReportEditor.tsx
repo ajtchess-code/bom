@@ -4,6 +4,7 @@
 // changes and swaps edit that same post.
 import { useEffect, useRef, useState } from "react";
 import { api } from "./port-battles/helpers";
+import BattleScoreboard from "./BattleScoreboard";
 import styles from "./AarEditor.module.css";
 
 const RESULTS = [
@@ -308,6 +309,7 @@ export default function PBReportEditor({ battleId, onChanged }: { battleId: stri
           <small className={styles.muted}>Saving also closes the battle. Screenshots and swaps update the post on their own once it's up.</small>
         )}
       </div>
+      <BattleScoreboard battleId={battleId} refreshKey={(data?.images?.length ?? 0) * 100 + (review?.revision ?? 0)} />
     </section>
   );
 }

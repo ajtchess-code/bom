@@ -1,0 +1,85 @@
+import type { ExtractedScreenshot } from '@bom/shared';
+
+const VISION_INSTRUCTIONS = `You are a high-precision OCR/vision parser for World of Sea Battles (WoSB) Port Battle result screenshots.
+Return ONLY valid JSON matching the exact schema requested. Do not wrap in markdown or add commentary.
+If the image is NOT a WoSB battle result/scoreboard screen (for example, a world map, ship loadout, or chat), set "isScoreboard": false and leave lists empty.
+
+How to read a WoSB Port Battle scoreboard screenshot:
+1. Top banner: "Port <Port Name>, Victory!" or "Port <Port Name>, Defeat!" (sometimes localized). Extract portName without the word "Port" or outcome, and set outcome to "WIN" or "LOSS".
+2. Optional top medal badge above banner: e.g. "Fleet Admiral". Put the medal title in topMedal if visible.
+3. Below the banner: "<CaptainName> (<ShipName>)" e.g. "Handsaw (12 Apostolov)". Put these in reporterName and reporterShip.
+4. Two side-by-side scoreboard tables: left column and right column. Each row has:
+   - Name (player in-game name; preserve exact spelling including symbols like ⚔ or [TAG])
+   - XP (integer, e.g. 18554)
+   - Damage (often abbreviated like "41.7k", "41,0k", "18,0k", or full integer; copy the exact value or integer)
+   - K / D (kills / deaths, e.g. "12 / 2", "0 / 0")
+   - highlighted: true if that player's row is highlighted in gold/yellow (usually the reporter's row).
+5. reporterSide: "left" or "right" depending on which column contains the highlighted row / reporterName.
+6. Bottom bar rewards (if visible): gold coin amount, XP amount, medals/swords count, war points (bottom right number).
+
+Important:
+- Read EVERY visible row in both left and right columns from top to bottom.
+- Some battles are split across 2 or 3 scrolled screenshots; just transcribe all rows visible in THIS screenshot accurately.`;
+
+const VISION_PROMPT = `Extract the Port Battle scoreboard from this screenshot into JSON with this exact structure:
+{
+  "isScoreboard": boolean,
+  "portName": string | null,
+  "outcome": "WIN" | "LOSS" | null,
+  "topMedal": string | null,
+  "reporterName": string | null,
+  "reporterShip": string | null,
+  "reporterSide": "left" | "right" | null,
+  "rewards": {
+    "gold": number | null,
+    "xp": number | null,
+    "medals": number | null,
+    "warPoints": number | null
+  },
+  "left": [{ "name": string, "xp": string | number, "damage": string | number, "kd": string, "highlighted": boolean }],
+  "right": [{ "name": string, "xp": string | number, "damage": string | number, "kd": string, "highlighted": boolean }]
+}`;
+
+function parseVisionJson(rawText: string): ExtractedScreenshot {
+  const cleaned = String(rawText ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  const parsed = JSON.parse(cleaned);
+  return {
+    isScoreboard: Boolean(parsed?.isScoreboard),
+    portName: parsed?.portName ?? null,
+    outcome: parsed?.outcome ?? null,
+    topMedal: parsed?.topMedal ?? null,
+    reporterName: parsed?.reporterName ?? null,
+    reporterShip: parsed?.reporterShip ?? null,
+    reporterSide: parsed?.reporterSide === 'left' || parsed?.reporterSide === 'right' ? parsed.reporterSide : null,
+    rewards: parsed?.rewards ?? null,
+    left: Array.isArray(parsed?.left) ? parsed.left : [],
+    right: Array.isArray(parsed?.right) ? parsed.right : [],
+  };
+}
+
+export async function extractAarScreenshot(mime: string, bytes: Buffer): Promise<{
+  extracted: ExtractedScreenshot;
+  provider: string;
+  model: string;
+}> {
+  const { generateAi } = await import('./aiGateway.js');
+  const result = await generateAi({
+    feature: 'aar',
+    instructions: VISION_INSTRUCTIONS,
+    input: VISION_PROMPT,
+    images: [{ mime, base64: bytes.toString('base64') }],
+    jsonMode: true,
+    maxOutputTokens: 3500,
+    timeoutMs: 40000,
+    sensitivity: 'private',
+  });
+  if (!result) {
+    throw new Error('AI vision provider is unavailable or rate-limited. Check Admin -> AI Providers (Gemini/OpenAI).');
+  }
+  const extracted = parseVisionJson(result.text);
+  return { extracted, provider: result.provider, model: result.model };
+}

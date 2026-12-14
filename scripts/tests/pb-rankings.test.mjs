@@ -1,0 +1,225 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  alliedGuildsForBattle,
+  computeAlliedInfluence,
+  computeBattlePerformanceScore,
+  computeOverallRating,
+  determineFriendlySide,
+  matchIgnToCandidates,
+  mergeScoreboardParts,
+  normalizeIgn,
+  parseKd,
+  parseScoreboardNumber,
+} from '../../packages/shared/dist/index.js';
+
+test('parseScoreboardNumber and parseKd handle dot/comma k/m suffixes and K/D strings', () => {
+  assert.equal(parseScoreboardNumber('41.7k'), 41700);
+  assert.equal(parseScoreboardNumber('41,0k'), 41000);
+  assert.equal(parseScoreboardNumber('18,0k'), 18000);
+  assert.equal(parseScoreboardNumber('1.25m'), 1250000);
+  assert.equal(parseScoreboardNumber('24,455'), 24455);
+  assert.equal(parseScoreboardNumber('18 554'), 18554);
+  assert.equal(parseScoreboardNumber('0'), 0);
+  assert.equal(parseScoreboardNumber(''), 0);
+  assert.deepEqual(parseKd('12 / 2'), { kills: 12, deaths: 2 });
+  assert.deepEqual(parseKd('1/0'), { kills: 1, deaths: 0 });
+  assert.deepEqual(parseKd('0 / 0'), { kills: 0, deaths: 0 });
+});
+
+test('mergeScoreboardParts deduplicates overlapping 20v20 Port Nevis screenshots in order', () => {
+  const shot1 = {
+    isScoreboard: true,
+    portName: 'Nevis',
+    outcome: 'WIN',
+    topMedal: 'Fleet Admiral',
+    reporterName: 'Handsaw',
+    reporterShip: '12 Apostolov',
+    reporterSide: 'right',
+    rewards: { gold: 231929, xp: 18554, medals: 12, warPoints: 2933 },
+    left: [
+      { name: 'Mendo Gangica', xp: 12810, damage: '41.7k', kd: '3 / 2' },
+      { name: 'Reonhato', xp: 11343, damage: '24.7k', kd: '0 / 1' },
+      { name: 'Kpop', xp: 10906, damage: '39.8k', kd: '4 / 4' },
+      { name: 'Pyrate', xp: 10566, damage: '32.5k', kd: '1 / 0' },
+      { name: 'Cpt RedBeard', xp: 9749, damage: '30.6k', kd: '5 / 7' },
+      { name: 'R3LENTLES5', xp: 9655, damage: '33.3k', kd: '4 / 1' },
+      { name: '⚔Slice⚔', xp: 9257, damage: '31.3k', kd: '5 / 8' },
+      { name: 'Intruder63', xp: 9231, damage: '30.2k', kd: '0 / 0' },
+      { name: 'Sylvie Abyss', xp: 6044, damage: '19.1k', kd: '2 / 6' },
+      { name: 'TEMPLAR_XoX', xp: 5977, damage: '18,0k', kd: '3 / 5' },
+      { name: 'Zapron01', xp: 4020, damage: '31.7k', kd: '3 / 3' },
+      { name: 'SkidKidd', xp: 5600, damage: '23.7k', kd: '3 / 6' },
+    ],
+    right: [
+      { name: 'Boats', xp: 18764, damage: '54.4k', kd: '12 / 2' },
+      { name: 'Puppets', xp: 24455, damage: '47.2k', kd: '10 / 2' },
+      { name: 'Slick Willy', xp: 16421, damage: '41,0k', kd: '6 / 2' },
+      { name: 'TaiRong', xp: 22361, damage: '45.5k', kd: '6 / 1' },
+      { name: 'Gerald432', xp: 20933, damage: '41.9k', kd: '7 / 3' },
+      { name: 'BedlamBrad', xp: 18770, damage: '27.6k', kd: '1 / 0' },
+      { name: 'Handsaw', xp: 18554, damage: '27.8k', kd: '5 / 2', highlighted: true },
+      { name: 'Rockerboyohio', xp: 18316, damage: '30,0k', kd: '2 / 3' },
+      { name: 'SaltyBall', xp: 11956, damage: '35.9k', kd: '6 / 6' },
+      { name: 'SilverLion', xp: 11783, damage: '39.1k', kd: '2 / 3' },
+      { name: 'Masca', xp: 11350, damage: '32.2k', kd: '3 / 0' },
+      { name: 'WIZARD', xp: 11007, damage: '29.4k', kd: '3 / 2' },
+    ],
+  };
+
+  const shot2 = {
+    isScoreboard: true,
+    portName: 'Nevis',
+    outcome: 'WIN',
+    reporterName: 'Handsaw',
+    reporterShip: '12 Apostolov',
+    left: [
+      { name: 'Intruder63', xp: 9231, damage: '30.2k', kd: '0 / 0' },
+      { name: 'Sylvie Abyss', xp: 6044, damage: '19.1k', kd: '2 / 6' },
+      { name: 'TEMPLAR_XoX', xp: 5977, damage: '18,0k', kd: '3 / 5' },
+      { name: 'Zapron01', xp: 4020, damage: '31.7k', kd: '3 / 3' },
+      { name: 'SkidKidd', xp: 5600, damage: '23.7k', kd: '3 / 6' },
+      { name: 'Angron', xp: 5393, damage: '23.7k', kd: '1 / 5' },
+      { name: 'Dr Chaos', xp: 5357, damage: '18.2k', kd: '1 / 4' },
+      { name: 'Paddy_G', xp: 5152, damage: '17,0k', kd: '1 / 6' },
+      { name: 'King of Crowns', xp: 4928, damage: '17.2k', kd: '1 / 6' },
+      { name: 'Anneiv', xp: 3500, damage: '14.7k', kd: '1 / 5' },
+      { name: 'Pitfall', xp: 4897, damage: '27.7k', kd: '1 / 2' },
+      { name: 'Cpt James T Duck', xp: 4475, damage: '11.2k', kd: '1 / 5' },
+      { name: 'Fulgrim', xp: 3450, damage: '32.4k', kd: '2 / 6' },
+    ],
+    right: [
+      { name: 'Rockerboyohio', xp: 18316, damage: '30,0k', kd: '2 / 3' },
+      { name: 'SaltyBall', xp: 11956, damage: '35.9k', kd: '6 / 6' },
+      { name: 'SilverLion', xp: 11783, damage: '39.1k', kd: '2 / 3' },
+      { name: 'Masca', xp: 11350, damage: '32.2k', kd: '3 / 0' },
+      { name: 'WIZARD', xp: 11007, damage: '29.4k', kd: '3 / 2' },
+      { name: 'Plax', xp: 7302, damage: '24.7k', kd: '3 / 2' },
+      { name: 'Sir Litefoot', xp: 9833, damage: '19.9k', kd: '3 / 2' },
+      { name: 'Joedonkulous', xp: 9758, damage: '30.1k', kd: '3 / 0' },
+      { name: 'Dahc', xp: 9319, damage: '26.1k', kd: '0 / 0' },
+      { name: 'saxual', xp: 8223, damage: '25.9k', kd: '1 / 3' },
+      { name: 'Tyberos Red Wake', xp: 7332, damage: '14.8k', kd: '0 / 4' },
+      { name: 'Primenox', xp: 6778, damage: '21.4k', kd: '1 / 0' },
+      { name: 'Cyborg Sallie', xp: 5684, damage: '15.8k', kd: '2 / 3' },
+    ],
+  };
+
+  const merged = mergeScoreboardParts([shot1, shot2, { isScoreboard: false }]);
+  assert.ok(merged);
+  assert.equal(merged.portName, 'Nevis');
+  assert.equal(merged.reporterName, 'Handsaw');
+  assert.equal(merged.reporterShip, '12 Apostolov');
+  assert.equal(merged.reporterSide, 'right');
+  assert.equal(merged.rewards.gold, 231929);
+  assert.equal(merged.rewards.warPoints, 2933);
+  assert.equal(merged.left.length, 20);
+  assert.equal(merged.right.length, 20);
+  assert.equal(merged.left[0].ign, 'Mendo Gangica');
+  assert.equal(merged.left[19].ign, 'Fulgrim');
+  assert.equal(merged.right[0].ign, 'Boats');
+  assert.equal(merged.right[6].highlighted, true);
+  assert.equal(merged.right[19].ign, 'Cyborg Sallie');
+  assert.equal(merged.left[6].ignKey, 'slice');
+
+  assert.equal(determineFriendlySide(merged, { left: 1, right: 8 }, 'WIN'), 'right');
+});
+
+test('matchIgnToCandidates handles [TAG] prefixes, symbols, fuzzy unique matches and ambiguous misses', () => {
+  const candidates = [
+    { discordUserId: '111111111111111111', playerKey: '111111111111111111', key: normalizeIgn('[BOM] Sir Litefoot'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '222222222222222222', playerKey: '222222222222222222', key: normalizeIgn('Handsaw'), source: 'signup', guildTag: 'BOM' },
+    { discordUserId: '333333333333333333', playerKey: '333333333333333333', key: normalizeIgn('[DED] SaltyBall'), source: 'discord_nick', guildTag: 'DED' },
+  ];
+
+  const m1 = matchIgnToCandidates('Sir Litefoot', candidates);
+  assert.equal(m1.discordUserId, '111111111111111111');
+  assert.equal(m1.method, 'profile_ign');
+
+  const m2 = matchIgnToCandidates('SaltyBal', candidates);
+  assert.equal(m2.discordUserId, '333333333333333333');
+  assert.equal(m2.method, 'fuzzy');
+
+  const m3 = matchIgnToCandidates('UnknownCaptain', candidates);
+  assert.equal(m3.discordUserId, null);
+  assert.equal(m3.method, 'unmatched');
+});
+
+test('computeBattlePerformanceScore and computeOverallRating produce S+..F- grades with shrinkage', () => {
+  const side = { count: 20, avgDamage: 30000, avgXp: 12000, avgKills: 3 };
+  const topPerf = computeBattlePerformanceScore({ damage: 55000, xp: 24000, kills: 10, deaths: 1, rankInSide: 1 }, side);
+  const lowPerf = computeBattlePerformanceScore({ damage: 6000, xp: 3000, kills: 0, deaths: 5, rankInSide: 20 }, side);
+  assert.ok(topPerf >= 90);
+  assert.ok(lowPerf <= 30);
+
+  const singleTop = computeOverallRating([topPerf]);
+  const multiTop = computeOverallRating([topPerf, topPerf, topPerf, topPerf, topPerf]);
+  assert.ok(multiTop.score > singleTop.score);
+  assert.equal(multiTop.rating, 'S+');
+
+  const multiLow = computeOverallRating([lowPerf, lowPerf, lowPerf, lowPerf, lowPerf]);
+  assert.ok(['D', 'F', 'F-'].includes(multiLow.rating));
+});
+
+test('alliedGuildsForBattle and computeAlliedInfluence switch allies dynamically by battle owner and track 2-member threshold', () => {
+  const guilds = [
+    { tag: 'BOM', name: 'Band of Misfits', allied: false },
+    { tag: 'DED', name: 'Dead Mans Chest', allied: true },
+    { tag: 'FAT', name: 'Plus Sized Pirates', allied: true },
+    { tag: 'PAL', name: 'Paladins', allied: true },
+    { tag: 'WO', name: 'Wooden Overlords', allied: false },
+  ];
+  const diplomacy = {
+    trackedGuilds: ['BOM', 'DED', 'FAT', 'PAL', 'WO'],
+    alliances: [{ id: 'ks', name: 'K&S Coalition', color: '#60dac2' }],
+    memberships: [
+      { guildTag: 'BOM', allianceId: 'ks' },
+      { guildTag: 'DED', allianceId: 'ks' },
+      { guildTag: 'FAT', allianceId: 'ks' },
+    ],
+    relations: [
+      { from: 'guild:BOM', to: 'guild:PAL', status: 'ALLIED', directed: false },
+      { from: 'guild:BOM', to: 'guild:WO', status: 'HOSTILE', directed: false },
+    ],
+  };
+
+  const bomBattle = { signup_guild: 'BOM', attacker: 'WO', defender: 'BOM' };
+  const bomAllies = alliedGuildsForBattle(bomBattle, diplomacy, guilds);
+  assert.deepEqual(bomAllies, ['DED', 'FAT', 'PAL']);
+
+  // FAT-owned battle: allied guilds are BOM and DED (not PAL, since PAL is only allied with BOM; not FAT itself)
+  const fatBattle = { signup_guild: 'FAT', attacker: 'FAT', defender: 'WO' };
+  const fatAllies = alliedGuildsForBattle(fatBattle, diplomacy, guilds);
+  assert.deepEqual(fatAllies, ['BOM', 'DED']);
+
+  const signups = [
+    { user_id: '1', display_name: '[DED] Alpha', guild_tag: 'DED', confirmed_ship: 'Heavy', signup_status: 'ATTENDING' },
+    { user_id: '2', display_name: '[DED] Bravo', guild_tag: 'DED', fleet_pending: true, signup_status: 'ATTENDING' },
+    { user_id: '3', display_name: '[FAT] Charlie', guild_tag: 'FAT', confirmed_ship: 'Combat', signup_status: 'ATTENDING' },
+    { user_id: '4', display_name: '[FAT] Delta', guild_tag: 'FAT', confirmed_ship: null, signup_status: 'ATTENDING' },
+  ];
+
+  const influence = computeAlliedInfluence(bomBattle, signups, diplomacy, guilds);
+  assert.equal(influence.ownerTag, 'BOM');
+  assert.deepEqual(influence.allies.find((a) => a.tag === 'DED'), {
+    tag: 'DED',
+    inFleet: 2,
+    signedUp: 2,
+    minRequired: 2,
+    qualified: true,
+  });
+  assert.deepEqual(influence.allies.find((a) => a.tag === 'FAT'), {
+    tag: 'FAT',
+    inFleet: 1,
+    signedUp: 2,
+    minRequired: 2,
+    qualified: false,
+  });
+  assert.deepEqual(influence.allies.find((a) => a.tag === 'PAL'), {
+    tag: 'PAL',
+    inFleet: 0,
+    signedUp: 0,
+    minRequired: 2,
+    qualified: false,
+  });
+});
