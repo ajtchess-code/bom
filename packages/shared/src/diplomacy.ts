@@ -170,5 +170,5 @@ export function allianceChartSvg(input:Diplomacy,guilds:DiplomacyGuild[]) {
   const y=height+30+i*21;
   return `<text x="30" y="${y}" fill="#e3edf3" font-size="13">${xml(truncate(row.name,45))}</text><text x="405" y="${y}" fill="#b9cbd6" font-size="13">${xml(row.members)}</text>`;
  }).join(''):'';
- return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${imageHeight}" viewBox="0 0 ${width} ${imageHeight}"><defs>${markers}</defs><rect width="100%" height="100%" fill="#0d1b26"/><g font-family="DejaVu Sans, sans-serif"><text x="30" y="38" fill="#f4d49b" font-size="25" font-weight="700">WoSB Guilds &amp; Alliances</text>${legend}${panels}<g data-external-treaties="true">${lines}</g>${cards}${membershipTable}</g></svg>`;
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${imageHeight}" viewBox="0 0 ${width} ${imageHeight}"><defs>${markers}</defs><rect width="100%" height="100%" fill="#0d1b26"/><g font-family="DejaVu Sans, sans-serif"><text x="30" y="38" fill="#f4d49b" font-size="25" font-weight="700">WoSB Guilds &amp; Alliances</text>${legend}${nodes.size?panels:'<text x="30" y="125" fill="#e3f4ff" font-size="20">No guilds or alliances tracked. Add them in the dashboard.</text>'}<g data-external-treaties="true">${lines}</g>${cards}${membershipTable}</g></svg>`;
 }
