@@ -187,6 +187,22 @@ test('S+ benchmark calibration lifts Hounnnd/Boats/ESBE/Dictator/Skibidi Pirate 
   }
   assert.equal(applySPlusCalibration(54.0, scale).score, 54.0);
   assert.equal(applySPlusCalibration(34.0, scale).score, 34.0);
+
+  // Also ensure Hounnd / Hound / [BOM] Hounnd with lower raw scores (e.g. 69.5) reach S+.
+  const hounndScale = computeSPlusCalibrationScale([
+    { rawScore: 69.5, battles: 2, names: ['[BOM] Hounnd'] },
+    { rawScore: 69.8, battles: 3, names: ['Hound'] },
+    { rawScore: 55.0, battles: 4, names: ['Baseline'] },
+  ]);
+  assert.equal(applySPlusCalibration(69.5, hounndScale).rating, 'S+');
+  assert.equal(applySPlusCalibration(55.0, hounndScale).score, 55.0);
+
+  // Fallback when no named benchmark is present still lifts top fleet performer to S+.
+  const fallbackScale = computeSPlusCalibrationScale([
+    { rawScore: 76.0, battles: 3, names: ['SomeOtherCaptain'] },
+    { rawScore: 52.0, battles: 3, names: ['PeerCaptain'] },
+  ]);
+  assert.equal(applySPlusCalibration(76.0, fallbackScale).rating, 'S+');
 });
 
 test('buildTop10Leaderboards builds 6 positive and 6 negative boards capped at 10 entries', () => {

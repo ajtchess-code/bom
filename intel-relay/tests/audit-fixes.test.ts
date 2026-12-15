@@ -11,7 +11,7 @@ import { RelayDatabase } from '../src/database/database.js';
 import { RelayService } from '../src/relay/relayService.js';
 import { Logger } from '../src/logging/logger.js';
 import type { AppConfig } from '../src/config/env.js';
-import type { ManagedWebhook } from '../src/webhooks/webhookClient.js';
+import { ManagedWebhook } from '../src/webhooks/webhookClient.js';
 import type { AttachmentService } from '../src/relay/attachments.js';
 
 function fakeReq(remoteAddress: string, headers: Record<string, string> = {}): IncomingMessage {
@@ -108,4 +108,28 @@ test('RelayDatabase cleanup removes orphaned per-message settings while retainin
   assert.equal(db.getSetting('burst-for:orphan-msg'), null);
   assert.equal(db.getSetting('burst:orphan-msg'), null);
   assert.equal(db.getSetting('deleted:old-deleted'), null);
+});
+
+test('ManagedWebhook allows any non-source Discord server while still blocking monitored source servers', async () => {
+  const originalFetch = globalThis.fetch;
+  let webhookGuild = 'any-external-server-123';
+  try {
+    globalThis.fetch = async () => Response.json({ guild_id: webhookGuild, channel_id: 'dest-chan-1' });
+    const hook = new ManagedWebhook(
+      'https://discord.com/api/webhooks/123456789012345678/' + 'x'.repeat(68),
+      new Logger('error'),
+      'voice',
+      { blockedGuildIds: new Set(['source-server-999']) },
+    );
+    (hook as any).client = { send: async () => ({ id: 'msg-1' }), destroy() {} };
+
+    const sent = await hook.send({ content: 'hello voice' });
+    assert.equal(sent.id, 'msg-1');
+
+    webhookGuild = 'source-server-999';
+    await assert.rejects(hook.send({ content: 'blocked back-relay' }), /monitored source server/i);
+    hook.destroy();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

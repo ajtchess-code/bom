@@ -337,40 +337,52 @@ export function scoreToLetterRating(score: number): LetterRating {
 
 /**
  * Aggregate per-battle scores into an overall score & letter rating using Bayesian shrinkage
- * toward a neutral prior (55, weight 0.75) so 1-battle outliers don't prematurely lock S+.
+ * toward a neutral prior (55, weight 0.5) so 1-battle outliers don't prematurely lock S+.
  */
 export function computeOverallRating(battleScores: number[]): { score: number; rating: LetterRating } {
   if (!battleScores.length) return { score: 0, rating: 'C' };
   const PRIOR_SCORE = 55;
-  const PRIOR_WEIGHT = 0.75;
+  const PRIOR_WEIGHT = 0.5;
   const sum = battleScores.reduce((acc, s) => acc + s, 0);
   const score = Math.round(((sum + PRIOR_SCORE * PRIOR_WEIGHT) / (battleScores.length + PRIOR_WEIGHT)) * 100) / 100;
   return { score, rating: scoreToLetterRating(score) };
 }
 
 /** Benchmark S+ captains used to anchor automatic fleet rating calibration. */
-export const S_PLUS_BENCHMARK_KEYS = ['hounnnd', 'hounnd', 'boats', 'esbe', 'dictator', 'skibidipirate'] as const;
+export const S_PLUS_BENCHMARK_KEYS = ['hound', 'hounnd', 'hounnnd', 'boats', 'esbe', 'dictator', 'skibidipirate'] as const;
 
 export function isSPlusBenchmarkName(names: Array<string | null | undefined>): boolean {
   for (const name of names) {
     const key = normalizeIgn(name);
     if (key && (S_PLUS_BENCHMARK_KEYS as readonly string[]).includes(key)) return true;
+    const tokens = String(name ?? '')
+      .replace(TAG_PREFIX, '')
+      .normalize('NFKD')
+      .replace(/\p{M}/gu, '')
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    if (tokens.some((t) => (S_PLUS_BENCHMARK_KEYS as readonly string[]).includes(t))) return true;
   }
   return false;
 }
 
 /**
- * Derive a scaling factor above the 55 baseline so proven S+ benchmark captains sit at >= 88.5 (S+).
+ * Derive a scaling factor above the 55 baseline so proven S+ benchmark captains sit at >= 89.5 (S+).
  */
 export function computeSPlusCalibrationScale(
   entries: Array<{ rawScore: number; battles: number; names: Array<string | null | undefined> }>,
 ): number {
   const benchScores = entries
-    .filter((e) => e.battles >= 1 && e.rawScore >= 62 && isSPlusBenchmarkName(e.names))
+    .filter((e) => e.battles >= 1 && e.rawScore >= 58 && isSPlusBenchmarkName(e.names))
     .map((e) => e.rawScore);
-  const anchorFloor = benchScores.length ? Math.min(...benchScores) : 82;
-  if (anchorFloor >= 88.5) return 1;
-  return Math.min(1.85, (88.5 - 55) / Math.max(8, anchorFloor - 55));
+  const allTopScores = entries
+    .filter((e) => e.battles >= 1 && e.rawScore >= 60)
+    .map((e) => e.rawScore);
+  const topScore = allTopScores.length ? Math.max(...allTopScores) : 0;
+  const anchorFloor = benchScores.length ? Math.min(...benchScores) : topScore > 0 ? Math.min(82, topScore) : 82;
+  if (anchorFloor >= 89.5) return 1;
+  return Math.min(3.0, (89.5 - 55) / Math.max(5, anchorFloor - 55));
 }
 
 export function applySPlusCalibration(rawScore: number, scale: number): { score: number; rating: LetterRating } {
