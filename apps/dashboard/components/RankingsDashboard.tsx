@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { stripDuplicateGuildPrefix } from "@bom/shared";
 import { api, fmt, rateLabel } from "./port-battles/helpers";
 import styles from "./RankingsDashboard.module.css";
 
@@ -189,6 +190,9 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
               <button type="button" className="outlineButton" disabled={busy} onClick={() => void recalculateRatings()}>
                 Recalculate Ratings
               </button>
+              <Link href="/dashboard/admin/rankings" className="outlineButton">
+                Manage Guilds
+              </Link>
             </>
           )}
         </div>
@@ -418,7 +422,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                       <td>
                         <button type="button" className={styles.playerBtn} onClick={() => setSelectedPlayerKey(p.playerKey)}>
                           {p.guildTag && <small>[{p.guildTag}]</small>}
-                          {p.name}
+                          {stripDuplicateGuildPrefix(p.name, p.guildTag)}
                           {p.unlinked && <span className={styles.unlinkedPill}>Unlinked</span>}
                         </button>
                         {p.ignAliases?.length > 0 && (
@@ -505,7 +509,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                             >
                               <span>
                                 {entry.guildTag && <small>[{entry.guildTag}]</small>}
-                                {entry.name}
+                                {stripDuplicateGuildPrefix(entry.name, entry.guildTag)}
                               </span>
                               <small className={styles.top10Sub}>{entry.subtext}</small>
                             </button>
@@ -553,7 +557,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                       <td>
                         <button type="button" className={styles.playerBtn} onClick={() => setSelectedPlayerKey(p.playerKey)}>
                           {p.guildTag && <small>[{p.guildTag}]</small>}
-                          {p.name}
+                          {stripDuplicateGuildPrefix(p.name, p.guildTag)}
                         </button>
                       </td>
                       <td className={styles.num}>

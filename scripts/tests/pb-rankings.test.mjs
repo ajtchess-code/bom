@@ -13,9 +13,11 @@ import {
   matchIgnToCandidates,
   mergeScoreboardParts,
   normalizeIgn,
+  normalizePlayerGuildTag,
   parseKd,
   parseScoreboardNumber,
   ratingToAnchorScore,
+  stripDuplicateGuildPrefix,
 } from '../../packages/shared/dist/index.js';
 
 test('parseScoreboardNumber and parseKd handle dot/comma/Cyrillic suffixes, negatives and INT4 clamp', () => {
@@ -370,4 +372,17 @@ test('mergeScoreboardParts prefers unclipped 5-digit XP and deduplicates 1-2 cha
   assert.equal(merged.left[0].xp, 11350);
   assert.equal(merged.right.length, 1);
   assert.equal(merged.right[0].ign, 'Joedonkulous');
+});
+
+test('normalizePlayerGuildTag and stripDuplicateGuildPrefix handle brackets, punctuation and repeated tags', () => {
+  assert.equal(normalizePlayerGuildTag('  [fat] '), 'FAT');
+  assert.equal(normalizePlayerGuildTag('wo.'), 'WO.');
+  assert.equal(normalizePlayerGuildTag('(AK+)'), 'AK+');
+  assert.equal(normalizePlayerGuildTag('  [ ] '), null);
+  assert.equal(normalizePlayerGuildTag('***'), null);
+
+  assert.equal(stripDuplicateGuildPrefix('[DED]MaJieMao', 'DED'), 'MaJieMao');
+  assert.equal(stripDuplicateGuildPrefix('[DED] [DED] MaJieMao', 'ded'), 'MaJieMao');
+  assert.equal(stripDuplicateGuildPrefix('[FAT]MaJieMao', 'DED'), '[FAT]MaJieMao');
+  assert.equal(stripDuplicateGuildPrefix('Hounnnd', null), 'Hounnnd');
 });

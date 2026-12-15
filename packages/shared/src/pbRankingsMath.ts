@@ -819,3 +819,32 @@ export function matchIgnToCandidates(
 
   return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
 }
+
+/**
+ * Normalize a manually entered or parsed player guild tag (supports tags like "WO." and "AK+").
+ */
+export function normalizePlayerGuildTag(raw: unknown): string | null {
+  const s = String(raw ?? '')
+    .trim()
+    .replace(/^[\[(【]+|[\])】]+$/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9._+-]/g, '')
+    .slice(0, 20);
+  return s || null;
+}
+
+/**
+ * Strip leading `[TAG]` / `(TAG)` prefixes from a display name when they match the resolved `guildTag`
+ * so UI badges never render duplicate `[DED][DED]MaJieMao` labels.
+ */
+export function stripDuplicateGuildPrefix(name: string, guildTag: string | null | undefined): string {
+  const rawName = String(name ?? '').trim();
+  const tag = normalizePlayerGuildTag(guildTag);
+  if (!rawName || !tag) return rawName;
+  const escaped = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const stripped = rawName
+    .replace(new RegExp(`^(?:[\\[(【]\\s*${escaped}\\s*[\\])】]\\s*)+`, 'i'), '')
+    .trim();
+  return stripped || rawName;
+}

@@ -139,6 +139,13 @@ export const ADMIN_SECTION_LIST: Section[] = [
     keywords: ["signup channel", "roster channel", "manager role", "ships", "fleet", "doctrine", "guilds"],
   },
   {
+    key: "rankings",
+    title: "Rankings",
+    description: "Manually adjust player guild tags for allies and enemies in Rankings",
+    group: "Port Battles",
+    keywords: ["rankings", "guild", "guild tag", "allies", "ally", "players", "leaderboard", "aar", "ocr"],
+  },
+  {
     key: "brand-kit",
     title: "Branding",
     description: "Bot identity, welcome art, logos and visuals",
