@@ -92,6 +92,6 @@ export async function extractAarScreenshot(mime: string, bytes: Buffer): Promise
     }
   }
   // Free, offline fallback that runs on the host itself.
-  const { extractAarScreenshotLocalOcr } = await import('./pbAarOcr.js');
-  return { extracted: await extractAarScreenshotLocalOcr(bytes), provider: 'local-ocr', model: 'tesseract-wosb-v1' };
+  const { extractAarScreenshotLocalOcr, LOCAL_OCR_MODEL_VERSION } = await import('./pbAarOcr.js');
+  return { extracted: await extractAarScreenshotLocalOcr(bytes), provider: 'local-ocr', model: LOCAL_OCR_MODEL_VERSION };
 }

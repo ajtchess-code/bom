@@ -29,6 +29,7 @@ import {
   type SideStatsSummary,
 } from '@bom/shared';
 import { extractAarScreenshot } from './pbAarVision.js';
+import { LOCAL_OCR_MODEL_VERSION } from './pbAarOcr.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationPath = join(here, '../../../packages/db/migrations/138_pb_rankings_and_vision.sql');
@@ -455,9 +456,21 @@ async function parseBattleAarScreenshotsInner(
 
   const hashes = images.map((img) => ({ img, hash: sha256(Buffer.from(img.bytes)) }));
   const fingerprint = sha256(hashes.map((x) => `${x.img.id}:${x.hash}`).join('|'));
-  const existingMeta = await oneOrNone<any>('SELECT * FROM pb_aar_scoreboard_meta WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]);
+  const [existingMeta, existingExtractions] = await Promise.all([
+    oneOrNone<any>('SELECT * FROM pb_aar_scoreboard_meta WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]),
+    many<any>('SELECT * FROM pb_aar_image_extractions WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]),
+  ]);
+  const hasStaleLocalOcr = existingExtractions.some(
+    (e) => e.provider === 'local-ocr' && e.model !== LOCAL_OCR_MODEL_VERSION,
+  );
 
-  if (!opts.force && !opts.flipSides && existingMeta?.status === 'parsed' && existingMeta?.images_fingerprint === fingerprint) {
+  if (
+    !opts.force &&
+    !opts.flipSides &&
+    !hasStaleLocalOcr &&
+    existingMeta?.status === 'parsed' &&
+    existingMeta?.images_fingerprint === fingerprint
+  ) {
     return { status: 'cached' };
   }
 
@@ -468,13 +481,13 @@ async function parseBattleAarScreenshotsInner(
   );
 
   try {
-    const existingExtractions = await many<any>('SELECT * FROM pb_aar_image_extractions WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]);
     const extMap = new Map(existingExtractions.map((e) => [String(e.image_id), e]));
     const parts: ExtractedScreenshot[] = [];
 
     for (const { img, hash } of hashes) {
       const cached = extMap.get(String(img.id));
-      if (!opts.force && cached && cached.image_hash === hash && cached.status === 'ok' && cached.raw_json) {
+      const cachedStaleLocal = cached?.provider === 'local-ocr' && cached?.model !== LOCAL_OCR_MODEL_VERSION;
+      if (!opts.force && !cachedStaleLocal && cached && cached.image_hash === hash && cached.status === 'ok' && cached.raw_json) {
         parts.push(jsonVal<ExtractedScreenshot>(cached.raw_json, { isScoreboard: false }));
         continue;
       }
@@ -809,9 +822,16 @@ export function registerRankings(app: any, deps: RankingsDeps) {
              FROM pb_aar_images i
              JOIN pb_battles b ON b.id=i.battle_id
              LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=i.battle_id
-             WHERE i.guild_id=$1 AND (m.battle_id IS NULL OR m.status IN ('pending','error'))
+             WHERE i.guild_id=$1 AND (
+               m.battle_id IS NULL
+               OR m.status IN ('pending','error')
+               OR EXISTS (
+                 SELECT 1 FROM pb_aar_image_extractions e
+                 WHERE e.battle_id=i.battle_id AND e.provider='local-ocr' AND (e.model IS NULL OR e.model <> $2)
+               )
+             )
              ORDER BY b.starts_at DESC NULLS LAST`,
-        [guildId],
+        force ? [guildId] : [guildId, LOCAL_OCR_MODEL_VERSION],
       );
       backfillState.totalBattles = battles.length;
       for (const row of battles) {
@@ -828,8 +848,9 @@ export function registerRankings(app: any, deps: RankingsDeps) {
           backfillState.lastError = res.error ?? 'Unknown vision error';
           if (res.error && /unavailable or rate-limited/i.test(res.error)) break;
         }
-        // Small gap between AI vision calls to respect rate limits.
-        await new Promise((r) => setTimeout(r, 1200));
+        // Brief yield between battles (longer when hitting remote AI vision APIs).
+        const gapMs = String(process.env.BOM_AAR_OCR_ENGINE ?? 'auto').toLowerCase() === 'local' ? 300 : 1200;
+        await new Promise((r) => setTimeout(r, gapMs));
       }
     } catch (err: any) {
       backfillState.lastError = String(err?.message ?? err).slice(0, 300);

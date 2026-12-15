@@ -386,3 +386,90 @@ test('normalizePlayerGuildTag and stripDuplicateGuildPrefix handle brackets, pun
   assert.equal(stripDuplicateGuildPrefix('[FAT]MaJieMao', 'DED'), '[FAT]MaJieMao');
   assert.equal(stripDuplicateGuildPrefix('Hounnnd', null), 'Hounnnd');
 });
+
+test('mergeScoreboardParts reconciles K/D ghosts, damage spikes, 3-shot consensus and rewards noise', () => {
+  const shot1 = {
+    isScoreboard: true,
+    portName: 'Nevis',
+    outcome: 'WIN',
+    reporterName: 'Handsaw',
+    rewards: { gold: 231929, xp: 18554, medals: 12, warPoints: 29335 },
+    left: [
+      { name: 'Sylvie Abyss', xp: 6044, damage: '19.1k', kd: '2 / 6' },
+      { name: '⚔Slice⚔', xp: 9257, damage: '31.3k', kd: '5 / 8' },
+      { name: 'Cpt James T Duck', xp: 4475, damage: '11.2k', kd: '1 / 5' },
+    ],
+    right: [
+      { name: 'Handsaw', xp: 18554, damage: '27.8k', kd: '5 / 2', highlighted: true },
+      { name: 'SilverLion', xp: 11783, damage: '39k', kd: '2 / 3' },
+      { name: 'Plax', xp: 7302, damage: '24.7k', kd: '37 / 2' },
+      { name: 'Cyborg: Sallie', xp: 5684, damage: '15.8k', kd: '2 / 3' },
+    ],
+  };
+  const shot2 = {
+    isScoreboard: true,
+    rewards: { gold: 251929, xp: 18554, medals: 12, warPoints: 2933 },
+    left: [
+      { name: 'Sylvie Abyss', xp: 6044, damage: '191k', kd: '2 / 6' },
+      { name: 'xSlicex', xp: 9257, damage: '31.3k', kd: '5 / 8' },
+      { name: 'Cpt James T Duck', xp: 4475, damage: '1.2k', kd: '1 / 5' },
+    ],
+    right: [
+      { name: 'SilverLion', xp: 11783, damage: '39.1k', kd: '2 / 3' },
+      { name: 'Plax', xp: 7302, damage: '24.7k', kd: '3 / 2' },
+      { name: 'Cyborg Sallie', xp: 5684, damage: '15.8k', kd: '2 / 3' },
+    ],
+  };
+  const shot3 = {
+    isScoreboard: true,
+    rewards: { gold: 231929, xp: 18554, medals: 12, warPoints: 2933 },
+    left: [{ name: 'Sylvie Abyss', xp: 6044, damage: '19.1k', kd: '2 / 6' }],
+    right: [{ name: 'Plax', xp: 7302, damage: '24.7k', kd: '3 / 2' }],
+  };
+
+  const merged = mergeScoreboardParts([shot1, shot2, shot3]);
+  assert.ok(merged);
+  assert.equal(merged.rewards.gold, 231929);
+  assert.equal(merged.rewards.xp, 18554);
+  assert.equal(merged.rewards.medals, 12);
+  assert.equal(merged.rewards.warPoints, 2933);
+
+  assert.equal(merged.left.length, 3);
+  assert.equal(merged.left[0].damage, 19100);
+  assert.equal(merged.left[1].ign, '⚔Slice⚔');
+  assert.equal(merged.left[2].damage, 11200);
+
+  const silver = merged.right.find((r) => r.ign === 'SilverLion');
+  assert.ok(silver);
+  assert.equal(silver.damage, 39100);
+
+  const plax = merged.right.find((r) => r.ign === 'Plax');
+  assert.ok(plax);
+  assert.equal(plax.kills, 3);
+  assert.equal(plax.deaths, 2);
+
+  const cyborg = merged.right.find((r) => /cyborg/i.test(r.ign));
+  assert.ok(cyborg);
+  assert.equal(cyborg.ign, 'Cyborg Sallie');
+});
+
+test('matchIgnToCandidates handles OCR-confusable glyphs and sword wrappers without false positives', () => {
+  const candidates = [
+    { discordUserId: '101', playerKey: '101', key: normalizeIgn('OG WAR'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '102', playerKey: '102', key: normalizeIgn('Joedonkulous'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '103', playerKey: '103', key: normalizeIgn('⚔Slice⚔'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '104', playerKey: '104', key: normalizeIgn('NFLD_KiNgZ'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '105', playerKey: '105', key: normalizeIgn('[DED]MaJieMao'), source: 'profile_ign', guildTag: 'DED' },
+    { discordUserId: '201', playerKey: '201', key: normalizeIgn('Ambiguous1'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '202', playerKey: '202', key: normalizeIgn('Ambiguousl'), source: 'profile_ign', guildTag: 'BOM' },
+  ];
+
+  assert.equal(matchIgnToCandidates('0G WAR', candidates).playerKey, '101');
+  assert.equal(matchIgnToCandidates('loedonkulous', candidates).playerKey, '102');
+  assert.equal(matchIgnToCandidates('xSlicex', candidates).playerKey, '103');
+  assert.equal(matchIgnToCandidates('NFLD_KIiNgZ', candidates).playerKey, '104');
+  assert.equal(matchIgnToCandidates('MadieMao', candidates).playerKey, '105');
+
+  // Ambiguous confusable targets must stay unmatched
+  assert.equal(matchIgnToCandidates('AmbiguousI', candidates).method, 'unmatched');
+});

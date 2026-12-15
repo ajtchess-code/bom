@@ -27,3 +27,16 @@ test('pbAarOcr sets 150 DPI metadata before png encoding and emits zero resoluti
   assert.doesNotMatch(run.stderr, /Invalid resolution|Estimating resolution/i);
   assert.equal(JSON.parse(run.stdout.trim()).isScoreboard, false);
 });
+
+test('pbAarOcr name and damage helpers clean underscore spaces, colons and Cyrillic units', async () => {
+  const { cleanOcrName, normalizeOcrDamage } = await import('../../apps/api/dist/pbAarOcr.js');
+  assert.equal(cleanOcrName('TEMPLAR _XoX'), 'TEMPLAR_XoX');
+  assert.equal(cleanOcrName('Paddy _G'), 'Paddy_G');
+  assert.equal(cleanOcrName('Cyborg: Sallie'), 'Cyborg Sallie');
+  assert.equal(cleanOcrName('NFLD _KiNgZ'), 'NFLD_KiNgZ');
+  assert.equal(cleanOcrName('Diablos_ poodle'), 'Diablos_poodle');
+
+  assert.deepEqual(normalizeOcrDamage('41,0\u043a'), { value: '41.0k', exact: true });
+  assert.deepEqual(normalizeOcrDamage('30.1'), { value: '30.1k', exact: true });
+  assert.deepEqual(normalizeOcrDamage('417k'), { value: '41.7k', exact: true });
+});
