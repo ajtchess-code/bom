@@ -113,6 +113,8 @@ function sectionFor(pathname: string) {
     return { title: "Brand Kit", subtitle: "BOM visual system" };
   if (pathname.startsWith("/dashboard/admin/port-battles"))
     return { title: "Port Battle Setup", subtitle: "Fleet catalogue, guilds and default doctrine" };
+  if (pathname.startsWith("/dashboard/admin/rankings"))
+    return { title: "Rankings Admin", subtitle: "Manually assign player guild tags across rankings and ratings" };
   if (pathname.startsWith("/dashboard/admin"))
     return { title: "Administration", subtitle: "Configuration and diagnostics" };
   return { title: "Dashboard", subtitle: "Band of Misfits dashboard" };

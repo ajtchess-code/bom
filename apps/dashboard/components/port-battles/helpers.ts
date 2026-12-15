@@ -10,10 +10,17 @@ export async function api(path: string, init: RequestInit = {}) {
   });
   const t = await r.text();
   let j: any = {};
-  try {
-    j = t ? JSON.parse(t) : {};
-  } catch {
-    j = { error: t };
+  if (!r.ok && t.trimStart().startsWith("<")) {
+    j = {
+      error: `http_${r.status}`,
+      message: `Server temporarily unavailable (HTTP ${r.status}). Please retry in a moment.`,
+    };
+  } else {
+    try {
+      j = t ? JSON.parse(t) : {};
+    } catch {
+      j = { error: t };
+    }
   }
   if (!r.ok)
     throw Object.assign(new Error(j.message ?? j.error ?? `Request failed (${r.status})`), {
