@@ -5,10 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { db, many, oneOrNone, pool } from '@bom/db';
 import { redis } from '@bom/redis';
 import {
+  applySPlusCalibration,
   battleOwnerGuildTag,
+  buildTop10Leaderboards,
   cleanIgnDisplay,
   computeBattlePerformanceScore,
   computeOverallRating,
+  computeSPlusCalibrationScale,
   determineFriendlySide,
   extractIgnGuildTag,
   matchIgnToCandidates,
@@ -194,25 +197,30 @@ export async function recomputeAutoRatings(
   options: { forceManual?: boolean; onlyPlayerKeys?: string[] } = {},
 ) {
   await ensureRankingsSchema();
-  const rows = await many<any>(
-    `SELECT battle_id, player_key, discord_user_id, damage, xp, kills, deaths, rank_in_side
-     FROM pb_aar_player_stats
-     WHERE guild_id=$1 AND side='ALLY' AND (discord_user_id IS NOT NULL OR player_key LIKE 'guest:%')`,
-    [guildId],
-  );
+  const [rows, allAllyRows, profilesRows, existing] = await Promise.all([
+    many<any>(
+      `SELECT battle_id, player_key, discord_user_id, ign, damage, kills, deaths, rank_in_side
+       FROM pb_aar_player_stats
+       WHERE guild_id=$1 AND side='ALLY' AND (discord_user_id IS NOT NULL OR player_key LIKE 'guest:%')`,
+      [guildId],
+    ),
+    many<any>(
+      `SELECT battle_id, damage, kills FROM pb_aar_player_stats WHERE guild_id=$1 AND side='ALLY'`,
+      [guildId],
+    ),
+    many<any>('SELECT user_id, display_name, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
+    many<any>('SELECT player_key, rating, source, auto_score, auto_battles FROM pb_player_ratings WHERE guild_id=$1', [guildId]),
+  ]);
+
+  const profileMap = new Map(profilesRows.map((p) => [String(p.user_id), p]));
 
   // Side averages per battle so each battle score is normalized against that battle's peer fleet.
-  const allAllyRows = await many<any>(
-    `SELECT battle_id, damage, xp, kills FROM pb_aar_player_stats WHERE guild_id=$1 AND side='ALLY'`,
-    [guildId],
-  );
   const sideByBattle = new Map<string, SideStatsSummary>();
-  const agg = new Map<string, { count: number; dmg: number; xp: number; kills: number }>();
+  const agg = new Map<string, { count: number; dmg: number; kills: number }>();
   for (const r of allAllyRows) {
-    const cur = agg.get(r.battle_id) ?? { count: 0, dmg: 0, xp: 0, kills: 0 };
+    const cur = agg.get(r.battle_id) ?? { count: 0, dmg: 0, kills: 0 };
     cur.count += 1;
     cur.dmg += Number(r.damage) || 0;
-    cur.xp += Number(r.xp) || 0;
     cur.kills += Number(r.kills) || 0;
     agg.set(r.battle_id, cur);
   }
@@ -220,21 +228,19 @@ export async function recomputeAutoRatings(
     sideByBattle.set(bid, {
       count: a.count,
       avgDamage: a.dmg / Math.max(1, a.count),
-      avgXp: a.xp / Math.max(1, a.count),
       avgKills: a.kills / Math.max(1, a.count),
     });
   }
 
   const scoresByPlayer = new Map<string, number[]>();
+  const namesByPlayer = new Map<string, Set<string>>();
   for (const r of rows) {
     const key = String(r.discord_user_id ?? r.player_key);
     if (!/^(\d{15,22}|guest:.+)$/.test(key)) continue;
-    if (options.onlyPlayerKeys && !options.onlyPlayerKeys.includes(key)) continue;
-    const summary = sideByBattle.get(r.battle_id) ?? { count: 1, avgDamage: 1, avgXp: 1, avgKills: 1 };
+    const summary = sideByBattle.get(r.battle_id) ?? { count: 1, avgDamage: 1, avgKills: 1 };
     const perf = computeBattlePerformanceScore(
       {
         damage: Number(r.damage) || 0,
-        xp: Number(r.xp) || 0,
         kills: Number(r.kills) || 0,
         deaths: Number(r.deaths) || 0,
         rankInSide: Number(r.rank_in_side) || 1,
@@ -244,21 +250,36 @@ export async function recomputeAutoRatings(
     const list = scoresByPlayer.get(key) ?? [];
     list.push(perf);
     scoresByPlayer.set(key, list);
+
+    const names = namesByPlayer.get(key) ?? new Set<string>();
+    if (r.ign) names.add(String(r.ign));
+    const prof = r.discord_user_id ? profileMap.get(String(r.discord_user_id)) : null;
+    if (prof?.captain_name) names.add(String(prof.captain_name));
+    if (prof?.display_name) names.add(String(prof.display_name));
+    namesByPlayer.set(key, names);
   }
 
-  const existing = await many<any>('SELECT player_key, rating, source, auto_score, auto_battles FROM pb_player_ratings WHERE guild_id=$1', [guildId]);
+  const rawEntries = [...scoresByPlayer.entries()].map(([playerKey, scores]) => ({
+    playerKey,
+    battles: scores.length,
+    rawScore: computeOverallRating(scores).score,
+    names: [...(namesByPlayer.get(playerKey) ?? [])],
+  }));
+  const calibrationScale = computeSPlusCalibrationScale(rawEntries);
   const existingMap = new Map(existing.map((e) => [String(e.player_key), e]));
 
   let changed = 0;
-  for (const [playerKey, scores] of scoresByPlayer) {
-    const { score, rating } = computeOverallRating(scores);
+  for (const entry of rawEntries) {
+    const playerKey = entry.playerKey;
+    if (options.onlyPlayerKeys && !options.onlyPlayerKeys.includes(playerKey)) continue;
+    const { score, rating } = applySPlusCalibration(entry.rawScore, calibrationScale);
     const prev = existingMap.get(playerKey);
     if (prev && prev.source === 'manual' && !options.forceManual) {
       // Still keep auto_score/auto_battles fresh without overriding manual rating.
-      if (Number(prev.auto_score ?? -1) !== score || Number(prev.auto_battles ?? 0) !== scores.length) {
+      if (Number(prev.auto_score ?? -1) !== score || Number(prev.auto_battles ?? 0) !== entry.battles) {
         await db.query(
           `UPDATE pb_player_ratings SET auto_score=$3, auto_battles=$4 WHERE guild_id=$1 AND player_key=$2`,
-          [guildId, playerKey, score, scores.length],
+          [guildId, playerKey, score, entry.battles],
         );
       }
       continue;
@@ -268,7 +289,7 @@ export async function recomputeAutoRatings(
       prev.rating === rating &&
       prev.source === 'auto' &&
       Number(prev.auto_score ?? -1) === score &&
-      Number(prev.auto_battles ?? 0) === scores.length
+      Number(prev.auto_battles ?? 0) === entry.battles
     ) {
       continue;
     }
@@ -282,7 +303,7 @@ export async function recomputeAutoRatings(
          auto_battles=EXCLUDED.auto_battles,
          updated_by='aar-rankings',
          updated_at=now()`,
-      [guildId, playerKey, rating, score, scores.length],
+      [guildId, playerKey, rating, score, entry.battles],
     );
     changed++;
   }
@@ -764,13 +785,12 @@ export function registerRankings(app: any, deps: RankingsDeps) {
 
     // Build side totals per battle so filtered scores are still computed cleanly.
     const battleSideTotals = new Map<string, SideStatsSummary>();
-    const sideSums = new Map<string, { count: number; dmg: number; xp: number; kills: number }>();
+    const sideSums = new Map<string, { count: number; dmg: number; kills: number }>();
     for (const s of statsRows) {
       const k = `${s.battle_id}:${s.side}`;
-      const cur = sideSums.get(k) ?? { count: 0, dmg: 0, xp: 0, kills: 0 };
+      const cur = sideSums.get(k) ?? { count: 0, dmg: 0, kills: 0 };
       cur.count += 1;
       cur.dmg += Number(s.damage) || 0;
-      cur.xp += Number(s.xp) || 0;
       cur.kills += Number(s.kills) || 0;
       sideSums.set(k, cur);
     }
@@ -778,7 +798,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       battleSideTotals.set(k, {
         count: v.count,
         avgDamage: v.dmg / Math.max(1, v.count),
-        avgXp: v.xp / Math.max(1, v.count),
         avgKills: v.kills / Math.max(1, v.count),
       });
     }
@@ -805,12 +824,11 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       const perf = computeBattlePerformanceScore(
         {
           damage: Number(s.damage) || 0,
-          xp: Number(s.xp) || 0,
           kills: Number(s.kills) || 0,
           deaths: Number(s.deaths) || 0,
           rankInSide: Number(s.rank_in_side) || 1,
         },
-        battleSideTotals.get(`${s.battle_id}:${s.side}`) ?? { count: 1, avgDamage: 1, avgXp: 1, avgKills: 1 },
+        battleSideTotals.get(`${s.battle_id}:${s.side}`) ?? { count: 1, avgDamage: 1, avgKills: 1 },
       );
       return {
         ...s,
@@ -1047,6 +1065,30 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       }
     }
 
+    // Compute S+ benchmark calibration scale over unfiltered ALLY data to match stored ratings.
+    const allyBenchAcc = new Map<string, { scores: number[]; names: Set<string> }>();
+    for (const r of normalizedRows) {
+      if (r.side !== 'ALLY') continue;
+      const k = String(r.discord_user_id ?? r.player_key);
+      let entry = allyBenchAcc.get(k);
+      if (!entry) {
+        entry = { scores: [], names: new Set<string>() };
+        allyBenchAcc.set(k, entry);
+      }
+      entry.scores.push(r.battleScore);
+      if (r.ign) entry.names.add(String(r.ign));
+      const prof = r.discord_user_id ? profileMap.get(String(r.discord_user_id)) : null;
+      if (prof?.captain_name) entry.names.add(String(prof.captain_name));
+      if (prof?.display_name) entry.names.add(String(prof.display_name));
+    }
+    const allyScale = computeSPlusCalibrationScale(
+      [...allyBenchAcc.values()].map((e) => ({
+        rawScore: computeOverallRating(e.scores).score,
+        battles: e.scores.length,
+        names: [...e.names],
+      })),
+    );
+
     const topOf = (m: Map<string, number>) => {
       let best: string | null = null;
       let max = -1;
@@ -1065,7 +1107,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       const battles = acc.scores.length;
       const att = attByPlayer.get(acc.playerKey);
       const pbAttended = Math.max(battles, att?.battles.size ?? 0);
-      const { score: overallScore } = computeOverallRating(acc.scores);
+      const { score: rawScore } = computeOverallRating(acc.scores);
+      const overallScore = acc.side === 'ALLY' ? applySPlusCalibration(rawScore, allyScale).score : rawScore;
       const decided = acc.wins + acc.losses;
       const displayName =
         profile?.captain_name ||
@@ -1141,8 +1184,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
           return b.avgDamage - a.avgDamage || b.totalDamage - a.totalDamage;
         case 'totalDamage':
           return b.totalDamage - a.totalDamage;
-        case 'xp':
-          return b.avgXp - a.avgXp || b.totalXp - a.totalXp;
         case 'kills':
           return b.totalKills - a.totalKills || b.kdRatio - a.kdRatio;
         case 'kd':
@@ -1247,11 +1288,13 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         )
       : null;
 
+    const top10 = buildTop10Leaderboards(leaderboard);
     const totalBattlesCount = new Set(filtered.map((r) => String(r.battle_id))).size;
     return {
       officer,
       side: sideFilter,
       leaderboard,
+      top10,
       splits,
       facets,
       unmatchedCount: Number(unmatchedRow?.n ?? 0),
@@ -1685,6 +1728,10 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     await recomputeAutoRatings(guildId);
     return { ok: true };
   });
+
+  setTimeout(() => {
+    void recomputeAutoRatings(guildId).catch((err) => console.warn('[pb-rankings] startup rating recalibration failed', err));
+  }, 12_000).unref?.();
 
   return { scheduleBattleParse, startRankingsBackfill, getBackfillStatus: () => backfillState };
 }

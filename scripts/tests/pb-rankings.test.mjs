@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   alliedGuildsForBattle,
+  applySPlusCalibration,
+  buildTop10Leaderboards,
   computeAlliedInfluence,
   computeBattlePerformanceScore,
   computeOverallRating,
+  computeSPlusCalibrationScale,
   determineFriendlySide,
   matchIgnToCandidates,
   mergeScoreboardParts,
@@ -159,6 +162,62 @@ test('computeBattlePerformanceScore and computeOverallRating produce S+..F- grad
 
   const multiLow = computeOverallRating([lowPerf, lowPerf, lowPerf, lowPerf, lowPerf]);
   assert.ok(['D', 'F', 'F-'].includes(multiLow.rating));
+
+  // Submitter-only XP does not affect performance score.
+  const withoutXp = computeBattlePerformanceScore({ damage: 55000, xp: 0, kills: 10, deaths: 1, rankInSide: 1 }, side);
+  assert.equal(withoutXp, topPerf);
+});
+
+test('S+ benchmark calibration lifts Hounnnd/Boats/ESBE/Dictator/Skibidi Pirate to S+ without inflating low performers', () => {
+  const entries = [
+    { rawScore: 81.2, battles: 5, names: ['Hounnnd'] },
+    { rawScore: 84.5, battles: 6, names: ['Boats'] },
+    { rawScore: 83.0, battles: 4, names: ['ESBE'] },
+    { rawScore: 85.1, battles: 5, names: ['Dictator'] },
+    { rawScore: 82.4, battles: 4, names: ['Skibidi Pirate'] },
+    { rawScore: 54.0, battles: 5, names: ['AverageCap'] },
+    { rawScore: 34.0, battles: 5, names: ['LowCap'] },
+  ];
+  const scale = computeSPlusCalibrationScale(entries);
+  assert.ok(scale > 1);
+  for (const bench of entries.slice(0, 5)) {
+    const res = applySPlusCalibration(bench.rawScore, scale);
+    assert.equal(res.rating, 'S+');
+    assert.ok(res.score >= 88.5);
+  }
+  assert.equal(applySPlusCalibration(54.0, scale).score, 54.0);
+  assert.equal(applySPlusCalibration(34.0, scale).score, 34.0);
+});
+
+test('buildTop10Leaderboards builds 6 positive and 6 negative boards capped at 10 entries', () => {
+  const players = Array.from({ length: 14 }, (_, i) => ({
+    playerKey: `u-${i}`,
+    name: `Captain ${i}`,
+    guildTag: 'BOM',
+    score: 90 - i * 3,
+    battles: 4,
+    wins: 4 - Math.min(4, Math.floor(i / 3)),
+    losses: Math.min(4, Math.floor(i / 3)),
+    winRate: Math.round(((4 - Math.min(4, Math.floor(i / 3))) / 4) * 100),
+    totalDamage: (14 - i) * 50_000,
+    avgDamage: Math.round(((14 - i) * 50_000) / 4),
+    bestDamage: (14 - i) * 16_000,
+    totalKills: (14 - i) * 3,
+    totalDeaths: i + 1,
+    kdRatio: Math.round((((14 - i) * 3) / (i + 1)) * 100) / 100,
+    attendance: { pbAttended: 4 + (i % 3), uniquePorts: 2, uniqueTimers: 2 },
+  }));
+
+  const top10 = buildTop10Leaderboards(players);
+  assert.equal(top10.highlights.length, 6);
+  assert.equal(top10.lowlights.length, 6);
+  for (const board of [...top10.highlights, ...top10.lowlights]) {
+    assert.ok(board.entries.length <= 10);
+  }
+  assert.equal(top10.highlights.find((b) => b.key === 'mostDamage')?.entries[0]?.playerKey, 'u-0');
+  assert.equal(top10.highlights.find((b) => b.key === 'bestKd')?.entries[0]?.playerKey, 'u-0');
+  assert.equal(top10.lowlights.find((b) => b.key === 'mostDeaths')?.entries[0]?.playerKey, 'u-13');
+  assert.equal(top10.lowlights.find((b) => b.key === 'worstKd')?.entries[0]?.playerKey, 'u-13');
 });
 
 test('alliedGuildsForBattle and computeAlliedInfluence switch allies dynamically by battle owner and track 2-member threshold', () => {
