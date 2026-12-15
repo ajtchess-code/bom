@@ -13,7 +13,10 @@
     "@bom/db": "0.1.0",
     "@bom/redis": "0.1.0",
     "@bom/shared": "0.1.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "fastify": "5.6.0",
+    "sharp": "0.35.5",
+    "tesseract.js": "^7.0.0",
     "zod": "3.25.76"
   },
   "devDependencies": {
