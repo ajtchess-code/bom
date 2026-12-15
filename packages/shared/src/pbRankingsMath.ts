@@ -47,6 +47,7 @@ export type MergedScoreboard = {
   reporterName: string | null;
   reporterShip: string | null;
   reporterSide: 'left' | 'right' | null;
+  reporterShips?: Array<{ name: string; nameKey: string; ship: string }>;
   rewards: {
     gold: number | null;
     xp: number | null;
@@ -406,6 +407,7 @@ export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreb
   const xpVals: Array<number | null> = [];
   const medalVals: Array<number | null> = [];
   const wpVals: Array<number | null> = [];
+  const reporterShipsMap = new Map<string, { name: string; nameKey: string; ship: string }>();
 
   for (const p of boards) {
     if (!portName && p.portName) portName = cleanIgnDisplay(p.portName) || null;
@@ -413,6 +415,12 @@ export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreb
     if (!topMedal && p.topMedal) topMedal = cleanIgnDisplay(p.topMedal) || null;
     if (!reporterName && p.reporterName) reporterName = cleanIgnDisplay(p.reporterName) || null;
     if (!reporterShip && p.reporterShip) reporterShip = cleanIgnDisplay(p.reporterShip) || null;
+    const rn = cleanIgnDisplay(p.reporterName);
+    const rs = cleanIgnDisplay(p.reporterShip);
+    const rk = rn ? normalizeIgn(rn) : '';
+    if (rk && rs && !reporterShipsMap.has(rk)) {
+      reporterShipsMap.set(rk, { name: rn, nameKey: rk, ship: rs });
+    }
     if (!reporterSide && (p.reporterSide === 'left' || p.reporterSide === 'right')) reporterSide = p.reporterSide;
     if (p.rewards?.gold != null) goldVals.push(coerceOptionalInt(p.rewards.gold));
     if (p.rewards?.xp != null) xpVals.push(coerceOptionalInt(p.rewards.xp));
@@ -452,6 +460,7 @@ export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreb
     reporterName,
     reporterShip,
     reporterSide,
+    reporterShips: [...reporterShipsMap.values()],
     rewards: { gold, xp, medals, warPoints },
     left,
     right,

@@ -556,4 +556,14 @@ test('groupExtractedScreenshots auto-groups scrolled screenshots, separates same
   assert.equal(merged.left.length, 4);
   assert.equal(merged.left[0].ign, '⚔Slice⚔');
   assert.equal(merged.left[0].xp, 0);
+
+  // Collect reporterShips across multi-POV screenshots of the same battle
+  const multiPov = mergeScoreboardParts([
+    { ...nevis1.extracted, reporterName: 'Hounnnd', reporterShip: 'Huracan' },
+    { ...nevis2.extracted, reporterName: 'Yankeeslaya', reporterShip: 'St. Pavel' },
+  ]);
+  assert.deepEqual(multiPov?.reporterShips, [
+    { name: 'Hounnnd', nameKey: 'hounnnd', ship: 'Huracan' },
+    { name: 'Yankeeslaya', nameKey: 'yankeeslaya', ship: 'St. Pavel' },
+  ]);
 });
