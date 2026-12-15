@@ -20,6 +20,7 @@ import {
   normalizeIgn,
   portBattleSignupGuildTags,
   resolveCatalogueGuild,
+  scoreToLetterRating,
   type ExtractedScreenshot,
   type IgnCandidate,
   type SideStatsSummary,
@@ -208,7 +209,7 @@ export async function recomputeAutoRatings(
       `SELECT battle_id, damage, kills FROM pb_aar_player_stats WHERE guild_id=$1 AND side='ALLY'`,
       [guildId],
     ),
-    many<any>('SELECT user_id, display_name, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
+    many<any>('SELECT user_id, display_name, username, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
     many<any>('SELECT player_key, rating, source, auto_score, auto_battles FROM pb_player_ratings WHERE guild_id=$1', [guildId]),
   ]);
 
@@ -256,6 +257,7 @@ export async function recomputeAutoRatings(
     const prof = r.discord_user_id ? profileMap.get(String(r.discord_user_id)) : null;
     if (prof?.captain_name) names.add(String(prof.captain_name));
     if (prof?.display_name) names.add(String(prof.display_name));
+    if (prof?.username) names.add(String(prof.username));
     namesByPlayer.set(key, names);
   }
 
@@ -1080,6 +1082,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       const prof = r.discord_user_id ? profileMap.get(String(r.discord_user_id)) : null;
       if (prof?.captain_name) entry.names.add(String(prof.captain_name));
       if (prof?.display_name) entry.names.add(String(prof.display_name));
+      if (prof?.username) entry.names.add(String(prof.username));
     }
     const allyScale = computeSPlusCalibrationScale(
       [...allyBenchAcc.values()].map((e) => ({
@@ -1108,7 +1111,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       const att = attByPlayer.get(acc.playerKey);
       const pbAttended = Math.max(battles, att?.battles.size ?? 0);
       const { score: rawScore } = computeOverallRating(acc.scores);
-      const overallScore = acc.side === 'ALLY' ? applySPlusCalibration(rawScore, allyScale).score : rawScore;
+      const calibrated = acc.side === 'ALLY' ? applySPlusCalibration(rawScore, allyScale) : { score: rawScore, rating: scoreToLetterRating(rawScore) };
+      const overallScore = calibrated.score;
       const decided = acc.wins + acc.losses;
       const displayName =
         profile?.captain_name ||
@@ -1127,8 +1131,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         ignAliases: [...acc.igns],
         side: acc.side,
         guildTag: topTag ?? (acc.side === 'ALLY' && acc.discordUserId ? 'BOM' : null),
-        rating: officer ? ratingRow?.rating ?? null : undefined,
-        ratingSource: officer ? ratingRow?.source ?? null : undefined,
+        rating: officer ? (ratingRow?.source === 'manual' ? ratingRow.rating : battles > 0 ? calibrated.rating : ratingRow?.rating ?? null) : undefined,
+        ratingSource: officer ? (ratingRow?.source === 'manual' ? 'manual' : battles > 0 ? 'auto' : ratingRow?.source ?? null) : undefined,
         score: battles > 0 ? overallScore : 0,
         battles,
         wins: acc.wins,
@@ -1731,7 +1735,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
 
   setTimeout(() => {
     void recomputeAutoRatings(guildId).catch((err) => console.warn('[pb-rankings] startup rating recalibration failed', err));
-  }, 12_000).unref?.();
+  }, 2_000).unref?.();
 
   return { scheduleBattleParse, startRankingsBackfill, getBackfillStatus: () => backfillState };
 }
