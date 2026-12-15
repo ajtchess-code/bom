@@ -70,10 +70,12 @@ class PostgresRedisCompat extends EventEmitter{
     const c=await pool.connect();
     try{
       await c.query("BEGIN");
-      await c.query("SELECT pg_advisory_xact_lock(hashtext('live_lists:lpush'))");
-      const minRow=await c.query(`SELECT LEAST(COALESCE(MIN(id),0),0) AS min_id FROM live_lists`);
-      let nextId=BigInt(minRow.rows[0]?.min_id??0)-1n;
-      for(const v of values){await c.query(`INSERT INTO live_lists(id,key_name,value_text) VALUES($1,$2,$3)`,[nextId.toString(),key,v]);nextId-=1n;}
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[key]);
+      if(values.length){
+        const minRow=await c.query(`SELECT LEAST(COALESCE(MIN(id),0),0) AS min_id FROM live_lists`);
+        let nextId=BigInt(minRow.rows[0]?.min_id??0)-1n;
+        for(const v of values){await c.query(`INSERT INTO live_lists(id,key_name,value_text) VALUES($1,$2,$3)`,[nextId.toString(),key,v]);nextId-=1n;}
+      }
       const rows=await c.query(`SELECT COUNT(*) n FROM live_lists WHERE key_name=$1`,[key]);
       await c.query("COMMIT");
       return Number(rows.rows[0]?.n??0);
@@ -96,14 +98,22 @@ class PostgresRedisCompat extends EventEmitter{
     }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
   }
   async rpush(key:string,...values:string[]){
-    for(const v of values)await db.query(`INSERT INTO live_lists(key_name,value_text) VALUES($1,$2)`,[key,v]);
-    const rows=await db.query<any>(`SELECT COUNT(*) n FROM live_lists WHERE key_name=$1`,[key]);return Number(rows.rows[0]?.n??0);
+    const c=await pool.connect();
+    try{
+      await c.query("BEGIN");
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[key]);
+      for(const v of values)await c.query(`INSERT INTO live_lists(key_name,value_text) VALUES($1,$2)`,[key,v]);
+      const rows=await c.query(`SELECT COUNT(*) n FROM live_lists WHERE key_name=$1`,[key]);
+      await c.query("COMMIT");
+      return Number(rows.rows[0]?.n??0);
+    }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
   }
   async lpop(key:string){
     const c=await pool.connect();
     try{
       await c.query("BEGIN");
-      const found=await c.query(`SELECT id,value_text FROM live_lists WHERE key_name=$1 ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED`,[key]);
+      await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[key]);
+      const found=await c.query(`SELECT id,value_text FROM live_lists WHERE key_name=$1 ORDER BY id LIMIT 1 FOR UPDATE`,[key]);
       if(!found.rows.length){await c.query("COMMIT");return null;}
       await c.query(`DELETE FROM live_lists WHERE id=$1`,[found.rows[0].id]);
       await c.query("COMMIT");return found.rows[0].value_text;
@@ -211,7 +221,23 @@ export async function setRoomState(roomId:string,state:RoomRuntimeState){await r
 export async function getRoomState(roomId:string):Promise<RoomRuntimeState>{const raw=await redis.get(keys.roomState(roomId));return raw?JSON.parse(raw):{status:"IDLE",updatedAt:Date.now()};}
 export async function enqueue(item:QueueItem){await redis.rpush(keys.roomQueue(item.roomId),JSON.stringify(item));}
 /** Swap a room's whole queue in one transaction. */
-export async function replaceQueue(roomId:string,items:QueueItem[]){const key=keys.roomQueue(roomId),tx=redis.multi().del(key);if(items.length)tx.rpush(key,...items.map(i=>JSON.stringify(i)));await tx.exec();}
+export async function replaceQueue(roomId:string,items:QueueItem[]){
+  const key=keys.roomQueue(roomId);
+  if(stateBackend==='redis'){
+    const tx=redis.multi().del(key);
+    if(items.length)tx.rpush(key,...items.map(i=>JSON.stringify(i)));
+    await tx.exec();
+    return;
+  }
+  const c=await pool.connect();
+  try{
+    await c.query("BEGIN");
+    await c.query("SELECT pg_advisory_xact_lock(hashtext($1))",[key]);
+    await c.query(`DELETE FROM live_lists WHERE key_name=$1`,[key]);
+    for(const item of items)await c.query(`INSERT INTO live_lists(key_name,value_text) VALUES($1,$2)`,[key,JSON.stringify(item)]);
+    await c.query("COMMIT");
+  }catch(e){await c.query("ROLLBACK").catch(()=>{});throw e;}finally{c.release();}
+}
 export async function dequeue(roomId:string):Promise<QueueItem|null>{
  let fairMode=await redis.get(`music:room:${roomId}:fair-queue`);
  if(fairMode===null){const row=await db.query<any>('SELECT fair_queue FROM room_music_settings WHERE room_id=$1',[roomId]);fairMode=row.rows[0]?.fair_queue?'1':'0';await redis.set(`music:room:${roomId}:fair-queue`,fairMode,'EX',60);}

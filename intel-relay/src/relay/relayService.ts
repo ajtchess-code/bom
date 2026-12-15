@@ -180,7 +180,10 @@ export class RelayService {
         this.db.setSetting(`burst:${burstId}`,JSON.stringify(entries));this.db.markDeleted(id);this.db.setSetting(`deleted:${id}`,'1');this.db.deleteSetting(`delete:${id}`);return;
       }
       if(policyFor(this.config.policy).deletionMode==='mark'){
-        for(const part of this.db.getRelayParts(id))await this.webhook.edit(part.destinationMessageId,{content:'**Source message deleted** · retained as an Intel history marker.',embeds:[],attachments:[],allowedMentions:{parse:[]}});
+        for(const part of this.db.getRelayParts(id)){
+          try{await this.webhook.edit(part.destinationMessageId,{content:'**Source message deleted** · retained as an Intel history marker.',embeds:[],attachments:[],allowedMentions:{parse:[]}});}
+          catch(error){if(!missingMessage(error))throw error;}
+        }
         this.db.markDeleted(id);this.db.setSetting(`deleted:${id}`,'1');this.db.deleteSetting(`delete:${id}`);this.db.delivery(id,'deleted',{mode:'mark'});return;
       }
       for (const part of this.db.getRelayParts(id)) {

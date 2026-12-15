@@ -36,7 +36,7 @@ const signupSchema = z.object({
   wishlist: z.string().trim().min(2, "Add at least a short wishlist so your Secret Santa knows what to get you.").max(1500),
   avoidList: z.string().trim().max(600).default(""),
   notes: z.string().trim().max(600).default(""),
-  backupElf: z.boolean().default(false),
+  backupElf: z.boolean().optional(),
 });
 
 async function notifyController(guildId: string, action: string, eventId: string) {
@@ -212,47 +212,77 @@ export function registerSecretSantaRoutes(
     const ctx = await requireGuildUser(req, reply);
     if (!ctx) return;
     const { uid, access } = ctx;
-    const event = await activeEventForMember(String(req.params.eventId));
-    if (!event) return reply.code(404).send({ error: "event_not_found", message: "Secret Santa event not found." });
-
-    const existing = await oneOrNone<any>(
-      `SELECT * FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`,
-      [event.id, uid],
-    );
-
-    if (!existing) {
-      if (event.status !== "SIGNUPS_OPEN") {
-        return reply.code(409).send({ error: "signups_closed", message: "Signups are not currently open for this Secret Santa." });
-      }
-      if (event.signup_closes_at && Date.now() > Date.parse(event.signup_closes_at)) {
-        return reply.code(409).send({ error: "signups_closed", message: "The signup deadline for this Secret Santa has passed." });
-      }
-      const allowedRoleIds: string[] = Array.isArray(event.allowed_role_ids) ? event.allowed_role_ids.map(String) : [];
-      if (!hasAllowedSecretSantaRole(access.roles, allowedRoleIds)) {
-        return reply.code(403).send({
-          error: "role_required",
-          message: "You do not have one of the Discord roles required to join this Secret Santa.",
-        });
-      }
-    } else if (!["SIGNUPS_OPEN", "MATCHED"].includes(event.status)) {
-      return reply.code(409).send({ error: "event_locked", message: "Wishlists can no longer be edited after the event is revealed or archived." });
-    }
-
+    const eventId = String(req.params.eventId);
     const body = signupSchema.parse(req.body ?? {});
+    const prelim = await activeEventForMember(eventId);
+    if (!prelim) return reply.code(404).send({ error: "event_not_found", message: "Secret Santa event not found." });
     const displayName = await resolveDisplayName(uid);
-    await db.query(
-      `INSERT INTO secret_santa_participants(event_id,user_id,display_name,ign,wishlist,avoid_list,notes,backup_elf,updated_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW())
-       ON CONFLICT (event_id,user_id) DO UPDATE SET
-         display_name=EXCLUDED.display_name,
-         ign=EXCLUDED.ign,
-         wishlist=EXCLUDED.wishlist,
-         avoid_list=EXCLUDED.avoid_list,
-         notes=EXCLUDED.notes,
-         backup_elf=EXCLUDED.backup_elf,
-         updated_at=NOW()`,
-      [event.id, uid, displayName, body.ign, body.wishlist, body.avoidList, body.notes, body.backupElf],
-    );
+
+    const client = await pool.connect();
+    let committed = false;
+    let event: any = null;
+    let existing: any = null;
+    try {
+      await client.query("BEGIN");
+      const evRes = await client.query(
+        `SELECT * FROM secret_santa_events WHERE guild_id=$1 AND id=$2 AND status <> 'ARCHIVED' FOR SHARE`,
+        [guildId, eventId],
+      );
+      event = evRes.rows[0] ?? null;
+      if (!event) {
+        await client.query("ROLLBACK");
+        return reply.code(404).send({ error: "event_not_found", message: "Secret Santa event not found." });
+      }
+      const exRes = await client.query(
+        `SELECT * FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2 FOR UPDATE`,
+        [event.id, uid],
+      );
+      existing = exRes.rows[0] ?? null;
+
+      if (!existing) {
+        if (event.status !== "SIGNUPS_OPEN") {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "signups_closed", message: "Signups are not currently open for this Secret Santa." });
+        }
+        if (event.signup_closes_at && Date.now() > Date.parse(event.signup_closes_at)) {
+          await client.query("ROLLBACK");
+          return reply.code(409).send({ error: "signups_closed", message: "The signup deadline for this Secret Santa has passed." });
+        }
+        const allowedRoleIds: string[] = Array.isArray(event.allowed_role_ids) ? event.allowed_role_ids.map(String) : [];
+        if (!hasAllowedSecretSantaRole(access.roles, allowedRoleIds)) {
+          await client.query("ROLLBACK");
+          return reply.code(403).send({
+            error: "role_required",
+            message: "You do not have one of the Discord roles required to join this Secret Santa.",
+          });
+        }
+      } else if (!["SIGNUPS_OPEN", "MATCHED"].includes(event.status)) {
+        await client.query("ROLLBACK");
+        return reply.code(409).send({ error: "event_locked", message: "Wishlists can no longer be edited after the event is revealed or archived." });
+      }
+
+      const nextBackupElf = body.backupElf ?? Boolean(existing?.backup_elf);
+      await client.query(
+        `INSERT INTO secret_santa_participants(event_id,user_id,display_name,ign,wishlist,avoid_list,notes,backup_elf,updated_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,NOW())
+         ON CONFLICT (event_id,user_id) DO UPDATE SET
+           display_name=EXCLUDED.display_name,
+           ign=EXCLUDED.ign,
+           wishlist=EXCLUDED.wishlist,
+           avoid_list=EXCLUDED.avoid_list,
+           notes=EXCLUDED.notes,
+           backup_elf=EXCLUDED.backup_elf,
+           updated_at=NOW()`,
+        [event.id, uid, displayName, body.ign, body.wishlist, body.avoidList, body.notes, nextBackupElf],
+      );
+      await client.query("COMMIT");
+      committed = true;
+    } catch (err) {
+      if (!committed) await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
     if (event.status === "MATCHED") {
       await notifyController(guildId, "wishlist-updated", event.id);
@@ -266,13 +296,35 @@ export function registerSecretSantaRoutes(
   app.delete("/v1/secret-santa/:eventId/signup", async (req: any, reply: any) => {
     const ctx = await requireGuildUser(req, reply);
     if (!ctx) return;
-    const event = await activeEventForMember(String(req.params.eventId));
-    if (!event) return reply.code(404).send({ error: "event_not_found" });
-    if (event.status !== "SIGNUPS_OPEN") {
-      return reply.code(409).send({ error: "already_matched", message: "Matches are already drawn. Ask an Officer if you need to drop out so a Backup Elf can cover." });
+    const eventId = String(req.params.eventId);
+    const client = await pool.connect();
+    let committed = false;
+    let event: any = null;
+    try {
+      await client.query("BEGIN");
+      const evRes = await client.query(
+        `SELECT * FROM secret_santa_events WHERE guild_id=$1 AND id=$2 AND status <> 'ARCHIVED' FOR SHARE`,
+        [guildId, eventId],
+      );
+      event = evRes.rows[0] ?? null;
+      if (!event) {
+        await client.query("ROLLBACK");
+        return reply.code(404).send({ error: "event_not_found" });
+      }
+      if (event.status !== "SIGNUPS_OPEN") {
+        await client.query("ROLLBACK");
+        return reply.code(409).send({ error: "already_matched", message: "Matches are already drawn. Ask an Officer if you need to drop out so a Backup Elf can cover." });
+      }
+      await client.query(`DELETE FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`, [event.id, ctx.uid]);
+      await client.query(`DELETE FROM secret_santa_exclusions WHERE event_id=$1 AND (user_a=$2 OR user_b=$2)`, [event.id, ctx.uid]);
+      await client.query("COMMIT");
+      committed = true;
+    } catch (err) {
+      if (!committed) await client.query("ROLLBACK").catch(() => {});
+      throw err;
+    } finally {
+      client.release();
     }
-    await db.query(`DELETE FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`, [event.id, ctx.uid]);
-    await db.query(`DELETE FROM secret_santa_exclusions WHERE event_id=$1 AND (user_a=$2 OR user_b=$2)`, [event.id, ctx.uid]);
     await notifyController(guildId, "panel", event.id);
     return { ok: true };
   });
