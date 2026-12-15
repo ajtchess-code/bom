@@ -3,7 +3,6 @@ import { z } from "zod";
 import { db, many, oneOrNone, pool } from "@bom/db";
 import { redis } from "@bom/redis";
 import { discordAccess, discordContext, hasDashboardAdminAccess } from "./authz.js";
-import { sentinelRecord } from "./sentinel.js";
 import { hasAllowedSecretSantaRole, solveSecretSantaMatching } from "./secretSantaMatch.js";
 
 export { hasAllowedSecretSantaRole, solveSecretSantaMatching };
@@ -450,7 +449,6 @@ export function registerSecretSantaRoutes(
        VALUES($1,$2,$3,$4,$5,$6,ARRAY(SELECT jsonb_array_elements_text($7::jsonb)),$8,$9,$10,$11)`,
       [id, guildId, b.title, b.description, b.budgetNote, b.status, b.allowedRoleIds, b.signupClosesAt ?? null, b.giftDeadlineAt ?? null, b.channelId ?? null, uid],
     );
-    await sentinelRecord({ source: "api", category: "secret-santa", action: "event.created", actorId: uid, targetId: id, metadata: { title: b.title, allowedRoles: b.allowedRoleIds.length } }).catch(() => {});
     if (b.channelId) await notifyController(guildId, "panel", id);
     return { ok: true, id };
   });
@@ -563,7 +561,6 @@ export function registerSecretSantaRoutes(
       client.release();
     }
 
-    await sentinelRecord({ source: "api", category: "secret-santa", action: "event.matched", actorId: uid, targetId: id, metadata: { participants: matchedCount } }).catch(() => {});
     await notifyController(guildId, "dispatch-matches", id);
     return { ok: true, matched: matchedCount };
   });
@@ -597,7 +594,6 @@ export function registerSecretSantaRoutes(
       [guildId, id],
     );
     if (!res.rowCount) return reply.code(409).send({ error: "cannot_reveal", message: "Only a MATCHED Secret Santa event can be revealed." });
-    await sentinelRecord({ source: "api", category: "secret-santa", action: "event.revealed", actorId: uid, targetId: id }).catch(() => {});
     await notifyController(guildId, "reveal", id);
     return { ok: true };
   });
@@ -610,15 +606,7 @@ export function registerSecretSantaRoutes(
     const reason = z.object({ reason: z.string().trim().min(4).max(300) }).parse(req.body ?? {}).reason;
     const ev = await oneOrNone<any>(`SELECT id, title FROM secret_santa_events WHERE guild_id=$1 AND id=$2`, [guildId, id]);
     if (!ev) return reply.code(404).send({ error: "event_not_found" });
-    await sentinelRecord({
-      source: "api",
-      category: "secret-santa",
-      action: "event.emergency_inspect",
-      actorId: uid,
-      targetId: id,
-      severity: "warning",
-      metadata: { title: ev.title, reason },
-    }).catch(() => {});
+    console.warn("[secret-santa] emergency inspect", { guildId, actorId: uid, eventId: id, reason });
     const pairings = await many<any>(
       `SELECT a.giver_id, g.display_name AS giver_name, a.recipient_id, r.display_name AS recipient_name,
               a.gift_sent, a.gift_received, a.dm_delivered_at, a.dm_last_error
@@ -684,7 +672,6 @@ export function registerSecretSantaRoutes(
       client.release();
     }
 
-    await sentinelRecord({ source: "api", category: "secret-santa", action: "event.reassigned", actorId: uid, targetId: id, severity: "warning", metadata: { fromGiverId, toGiverId } }).catch(() => {});
     await notifyController(guildId, "dispatch-matches", id);
     return { ok: true };
   });

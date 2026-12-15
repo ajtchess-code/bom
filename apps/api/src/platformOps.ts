@@ -154,7 +154,7 @@ async function memberCard(guildId:string,uid:string){
   const recruitment=await oneOrNone<any>(`SELECT recruiter_role_ids FROM recruitment_settings WHERE guild_id=$1`,[guildId]).catch(()=>null);
   const recruiterRoles=json<any[]>(recruitment?.recruiter_role_ids,[]).map(String);
   const dashboardAdmin=await hasDashboardAdminAccess(uid);
-  const capabilities={dashboardAdmin,pbManager:dashboardAdmin||Boolean(pb?.manager_role_id&&profile.roles.includes(String(pb.manager_role_id))),recruitmentStaff:dashboardAdmin||recruiterRoles.some(r=>profile.roles.includes(r)),sentinel:dashboardAdmin};
+  const capabilities={dashboardAdmin,pbManager:dashboardAdmin||Boolean(pb?.manager_role_id&&profile.roles.includes(String(pb.manager_role_id))),recruitmentStaff:dashboardAdmin||recruiterRoles.some(r=>profile.roles.includes(r))};
   return {id:uid,username:profile.username,displayName,rawDisplayName:profile.nick??profile.globalName??profile.username,avatar,rank:rankFromRoles(profile.roles,rankRoles),memberNumber:`BOM-${String(identity?.member_no??0).padStart(6,"0")}`,joinedAt:profile.joinedAt,roleIds:profile.roles,capabilities};
 }
 

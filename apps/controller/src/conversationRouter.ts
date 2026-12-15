@@ -1,5 +1,5 @@
 import {redis} from '@bom/redis';
-export type ConversationOwner='banter'|'wiki'|'sentinel'|'community'|'assistant'|'none';
+export type ConversationOwner='banter'|'wiki'|'community'|'assistant'|'none';
 type Matcher=(message:any)=>Promise<boolean>;
 const matchers=new Map<ConversationOwner,{priority:number;match:Matcher}>();
 const decisions=new WeakMap<object,Promise<ConversationOwner>>();
@@ -10,11 +10,10 @@ export async function referencedConversationOwner(message:any):Promise<Conversat
   const referenced=message.channel?.messages?.cache?.get?.(message.reference.messageId)??await message.channel?.messages?.fetch?.(message.reference.messageId).catch(()=>null);
   if(referenced?.author?.id!==message.client.user?.id)return 'none';
   const stored=await redis.get(`conversation:reply:${referenced.id}`);
-  if(['banter','wiki','sentinel','community','assistant'].includes(stored))return stored;
-  // Recognize pre-upgrade Wiki/Sentinel cards; other bot panels never imply Banter.
+  if(['banter','wiki','community','assistant'].includes(stored))return stored;
+  // Recognize pre-upgrade Wiki cards; other bot panels never imply Banter.
   const cards=JSON.stringify((referenced.components??[]).map((x:any)=>x.toJSON?.()??x));
   if(/wiki:(?:correct|share):|Open Wiki/.test(cards))return 'wiki';
-  if(/Open Sentinel/.test(cards))return 'sentinel';
   return 'none';
 }
 /** Every listener awaits the same decision for this message, independent of event order. */

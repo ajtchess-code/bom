@@ -1,7 +1,7 @@
 /** Controller only calls internal BOM AI Gateway; API keys stay server-side. */
 export type OpenAIResponseUrl={url:string;title:string|null};
 export type OpenAIResponseResult={text:string;requestId:string|null;urls:OpenAIResponseUrl[]};
-type OpenAIResponseArgs={model?:string;feature?:'banter'|'wiki'|'sentinel';instructions?:string;input:string;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private'};
+type OpenAIResponseArgs={model?:string;feature?:'banter'|'wiki';instructions?:string;input:string;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private'};
 const base=(process.env.INTERNAL_API_URL??'http://127.0.0.1:4100').replace(/\/$/,'');
 function headers(){return {'x-internal-token':process.env.INTERNAL_API_TOKEN??'','x-bom-ai-client':'controller','content-type':'application/json'};}
 const failures=new Map<string,string>();

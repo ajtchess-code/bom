@@ -49,20 +49,6 @@ export async function many<T=any>(text:string, values:any[]=[]):Promise<T[]>{
   const r=await db.query<T>(text,values); return r.rows;
 }
 
-export type AuditRange={from?:Date;to?:Date;label?:string};
-/** Shared role history query for Discord and dashboard: count the full result before paging. */
-export async function queryRoleHistory(args:{guildId:string;memberId:string;roleId?:string;direction?:'added'|'removed';range:AuditRange;limit?:number}){
-  const params:any[]=[args.guildId,args.memberId],where=[`guild_id=$1`,`target_id=$2`,`action='member.roles.changed'`];
-  if(args.direction){params.push(args.direction);const field=`metadata->$${params.length}`;if(args.roleId){params.push(args.roleId);where.push(`${field} ? $${params.length}`);}else where.push(`jsonb_array_length(CASE WHEN jsonb_typeof(${field})='array' THEN ${field} ELSE '[]'::jsonb END)>0`);}
-  else if(args.roleId){params.push(args.roleId);where.push(`(metadata->'added' ? $${params.length} OR metadata->'removed' ? $${params.length})`);}
-  if(args.range.from){params.push(args.range.from);where.push(`occurred_at >= $${params.length}`);}
-  if(args.range.to){params.push(args.range.to);where.push(`occurred_at < $${params.length}`);}
-  const filter=where.join(' AND '),count=await oneOrNone<any>(`SELECT COUNT(DISTINCT COALESCE(caused_by_event_id,id))::int n FROM sentinel_events WHERE ${filter}`,params);
-  const limit=Math.min(100,Math.max(0,args.limit??50));
-  const rows=limit?await many<any>(`SELECT * FROM (SELECT DISTINCT ON(COALESCE(caused_by_event_id,id)) * FROM sentinel_events WHERE ${filter} ORDER BY COALESCE(caused_by_event_id,id),(initiator_id IS NOT NULL OR actor_id IS NOT NULL) DESC,occurred_at DESC) x ORDER BY occurred_at DESC LIMIT ${limit}`,params):[];
-  return {rows,count:Number(count?.n??0)};
-}
-
 // Compatibility for community and credential administration modules.
 export {decryptCredential,encryptCredential,getOpenAIKey,openAICredentialStatus,saveOpenAIKey,removeOpenAIKey} from './credentials.js';
 

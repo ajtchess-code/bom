@@ -28,7 +28,6 @@ import {editInteractionReply,deferInteractionReply,discordErrorSummary} from './
 import {installCommunity} from './community.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
-import {installSentinelCollector,sentinelAsk,sentinelGatewayIntents,sentinelRecord} from "./sentinel.js";
 import {
   Client, GatewayIntentBits, Partials, REST, Routes, SlashCommandBuilder,
   MessageFlags, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder
@@ -63,7 +62,7 @@ if(!token||!clientId||!guildId)throw new Error("DISCORD_BOT_TOKEN, DISCORD_CLIEN
 const dashboardAdminRoleId=(process.env.DASHBOARD_ADMIN_ROLE_ID??"").trim();
 const voiceBitrateTarget=Math.max(8000,Math.min(384000,Number(process.env.VOICE_BITRATE_TARGET??384000)));
 const enforceVoiceBitrate=(process.env.ENFORCE_VOICE_CHANNEL_BITRATE??"true").toLowerCase()!=="false";
-const client=new Client({intents:sentinelGatewayIntents(),partials:[Partials.Channel,Partials.Message,Partials.Reaction,Partials.User,Partials.GuildMember]});
+const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildInvites,GatewayIntentBits.GuildWebhooks,GatewayIntentBits.GuildMessageReactions,GatewayIntentBits.GuildScheduledEvents,GatewayIntentBits.GuildExpressions,GatewayIntentBits.GuildIntegrations,GatewayIntentBits.AutoModerationConfiguration,GatewayIntentBits.AutoModerationExecution],partials:[Partials.Channel,Partials.Message,Partials.Reaction,Partials.User,Partials.GuildMember]});
 client.on("error",err=>console.error("[discord] controller client error",err));
 client.on("warn",message=>console.warn("[discord] controller warning",message));
 // Blocking XREAD calls must never share the general Redis connection.
@@ -78,7 +77,6 @@ function diagWarn(tag:string,message:string,details:Record<string,unknown>={}){c
 function safeQuery(value:unknown){const raw=String(value??"").replace(/\s+/g," ").trim();if(!raw)return undefined;try{const u=new URL(raw);return `${u.protocol}//${u.host}${u.pathname}`.slice(0,180);}catch{return raw.slice(0,180);}}
 
 installDmMuteControls(client);
-installSentinelCollector(client);
 installDashboardRoleAudit(client,guildId!);
 installEventTool(client,guildId!);
 installMembership(client,{afterDeskMove:async(channelId:string)=>{const rooms=await many<RoomRow>('SELECT * FROM music_rooms WHERE guild_id=$1 AND text_channel_id=$2',[guildId,channelId]);for(const room of rooms)await refreshPanel(room,true);}});
@@ -90,7 +88,6 @@ installBanter(client);
 installSecretSanta(client);
 installMisfitAssistant(client,wosbApi,()=>syncPortBattleDiscord(true));
 const commands=[
-  new SlashCommandBuilder().setName("ask").setDescription("Ask Sentinel about recorded server actions").addStringOption(o=>o.setName("question").setDescription("Your audit question").setRequired(true)),
   new SlashCommandBuilder().setName("wiki").setDescription("Ask the World of Sea Battles Wiki or publish a correction")
     .addSubcommand(sc=>sc.setName("ask").setDescription("Ask a World of Sea Battles question").addStringOption(o=>o.setName("question").setDescription("What do you want to know or calculate?").setRequired(true)))
     .addSubcommand(sc=>sc.setName("search").setDescription("Search the Wiki").addStringOption(o=>o.setName("query").setDescription("Ship, item, port, skill, mine, weapon, etc.").setRequired(true)))
@@ -1089,7 +1086,6 @@ client.on("interactionCreate",async interaction=>{
       if(interaction.commandName==="roast")return void await handleRoast(interaction);
       if(interaction.commandName==="roasts")return void await handleRoastPreference(interaction);
       if(interaction.commandName==="banter-status")return void await handleBanterStatus(interaction);
-      if(interaction.commandName==="ask")return void await sentinelAsk(interaction);
       if(interaction.commandName==="wiki")return void await handleWiki(interaction);
       if(interaction.commandName==="pb")return void await handlePb(interaction);
       if(interaction.commandName==="pb-admin")return void await handlePbAdmin(interaction);
@@ -1235,7 +1231,6 @@ client.on("interactionCreate",async interaction=>{
     });
     const safeErrorRespond=async(payload:any)=>{if(!interaction.isRepliable())return;const eph=interaction.guildId?{flags:MessageFlags.Ephemeral}:{};if(interaction.isMessageComponent?.()&&(interaction.deferred||interaction.replied))await interaction.followUp({...payload,...eph}).catch(()=>{});else if(interaction.deferred||interaction.replied)await editInteractionReply(interaction,payload).catch(()=>{});else await interaction.reply({...payload,...eph}).catch(()=>{});};
     if('customId' in interaction&&String(interaction.customId??'').startsWith('pb:')&&interaction.isRepliable()){await safeErrorRespond({content:`Port Battle action failed: ${String(err?.message??'Please try again.').slice(0,1000)}`,allowedMentions:{parse:[]}});return;}
-    await sentinelRecord({source:"controller",category:"interaction",action:"discord.interaction.failed",actorId:interaction.user?.id??null,executorId:client.user?.id??"bom",targetId:interaction.id??null,channelId:interaction.channelId??null,severity:"error",outcome:"failed",metadata:{interactionType:interaction.type,commandName:interaction.isChatInputCommand()?interaction.commandName:undefined,customId:(interaction.isButton()||interaction.isStringSelectMenu())?interaction.customId:undefined,error:err?.message??String(err)}}).catch(()=>{});
     if(interaction.isRepliable()){
       const music=String((interaction as any).customId??'').startsWith('music:')||String((interaction as any).customId??'').startsWith('console:music:');
       await safeErrorRespond({content:`${music?'Music':'Guild service'}: ${String(err?.message??'Something went wrong. Please try again.').slice(0,1500)}`,allowedMentions:{parse:[]}});
@@ -1256,7 +1251,6 @@ async function controllerCommandLoop(){
         const traceId=String(c.actionId??c.traceId??randomUUID());
         if(c.actionId){const once=await redis.set(`music:action:${c.actionId}:processed`,"1","EX",300,"NX");if(!once){diag("music-action","duplicate command ignored",{traceId,type:c.type,roomId:c.roomId??null});continue;}}
         diag("music-action","controller received action",{traceId,streamId:id,type:c.type,roomId:c.roomId??null,requesterId:c.requesterId??null,query:c.type==="QUEUE"?safeQuery(c.query):undefined});
-        await sentinelRecord({source:"dashboard",category:"music",action:`music.command.${String(c.type).toLowerCase()}`,actorId:String(c.requesterId??"system"),initiatorId:String(c.requesterId??"system"),executorId:client.user?.id??"bom",targetId:c.roomId?String(c.roomId):null,correlationId:traceId,metadata:{streamId:id,type:c.type,roomId:c.roomId??null,index:c.index??null,positionMs:c.positionMs??null,preset:c.preset??null,volume:c.volume??null,query:c.type==="QUEUE"?safeQuery(c.query):undefined}});
         const room=await roomById(String(c.roomId)); if(!room){diagWarn("music-action","room/session not found",{traceId,roomId:c.roomId??null,type:c.type});continue;}
         if(c.type==="REFRESH_ROOM"){await refreshPanel(room);continue;}
         if(c.type==="QUEUE"&&typeof c.query==="string")await submit(room,c.query,String(c.requesterId??"dashboard"),traceId,{origin:"USER",surface:"DASHBOARD"});
@@ -1285,7 +1279,6 @@ async function controllerCommandLoop(){
 }
 
 async function recoverFailedRoom(roomId:string,workerId:string,reason:string){
-  await sentinelRecord({source:"controller",category:"music",action:"music.room.recovery_started",executorId:client.user?.id??"bom",targetId:roomId,severity:"warning",metadata:{roomId,workerId,reason}});
   const lock=`music:room:${roomId}:recovery-lock`; if(!await redis.set(lock,"1","EX",15,"NX"))return;
   try{
     const state=await getRoomState(roomId);
@@ -1384,7 +1377,6 @@ async function onWorkerEvent(e:WorkerEvent){
     else if(['TRACK_START','TRACK_END','TRACK_FALLBACK','ERROR','STATE'].includes(e.type))await musicTrace(e.roomId,e.type,{requestId:(e as any).requestId,detail:(e as any).message??(e as any).reason??null});
   }
 
-  if(e.type!=="PLAYER_UPDATE"&&e.type!=="METRIC")await sentinelRecord({source:"worker",category:"music",action:`worker.${String(e.type).toLowerCase()}`,executorId:String((e as any).workerId??"worker"),targetId:String((e as any).requestId??(e as any).roomId??"" )||null,channelId:null,correlationId:(e as any).traceId??null,severity:e.type==="ERROR"?"error":"info",outcome:e.type==="ERROR"?"failed":"observed",metadata:e as any});
   if(e.type==="METRIC"){await metric(guildId!,e.metric,e.valueMs,{workerId:e.workerId,roomId:e.roomId,requestId:e.requestId,traceId:e.traceId,...(e.details??{})});return;}
   if(e.type==="READY"){
     // A restarted worker must never resurrect playback. If stale ownership

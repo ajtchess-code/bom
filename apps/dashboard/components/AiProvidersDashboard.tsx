@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 
-type Feature = "banter" | "wiki" | "sentinel" | "aar";
+type Feature = "banter" | "wiki" | "aar";
 type Provider = "groq" | "gemini" | "openai" | "none";
 type Route = {
   feature: Feature;
@@ -34,7 +34,7 @@ type Initial = {
   routes: Route[];
   usage: Usage[];
 };
-const features: Feature[] = ["banter", "wiki", "sentinel", "aar"];
+const features: Feature[] = ["banter", "wiki", "aar"];
 const labels: { [P in Provider]: string } = {
   groq: "Groq",
   gemini: "Google Gemini",
@@ -45,7 +45,6 @@ const providerOptions: Provider[] = ["groq", "gemini", "openai", "none"];
 const help: Record<Feature, string> = {
   banter: "Short, sarcastic guild responses. Lowest priority and strict anti-spam limits.",
   wiki: "Grounded ship data, guides, follow-up questions and explanations. Database-first.",
-  sentinel: "Guild permissions, logs and administrative analysis. Keep private data protected.",
   aar: "Reads uploaded AAR battle report screenshots. Uses AI vision when available (Gemini 3.5 Flash, OpenAI fallback) and the free built-in OCR on the host otherwise.",
 };
 const modelHelp: Record<"groq" | "gemini" | "openai", string> = {
@@ -172,7 +171,7 @@ export default function AiProvidersDashboard({ initial }: { initial: Initial }) 
           <span className="eyebrow">ADMINISTRATION · AI SERVICES</span>
           <h1>AI Providers</h1>
           <p>
-            Choose a primary AI and a backup independently for Banter, Wiki and Sentinel. API keys stay on the
+            Choose a primary AI and a backup independently for Banter, Wiki and AARs. API keys stay on the
             server; prompts are never saved to usage logs.
           </p>
         </div>
@@ -327,7 +326,7 @@ export default function AiProvidersDashboard({ initial }: { initial: Initial }) 
               />
               <div className="aiConfigPrivacy">
                 The Gemini free tier may use submitted content to improve Google products. Private
-                Sentinel/member data is blocked from Gemini unless both privacy switches are enabled. Changing
+                member data is blocked from Gemini unless both privacy switches are enabled. Changing
                 settings does not create API keys or change your billing tier.
               </div>
               <div className="aiConfigActions">

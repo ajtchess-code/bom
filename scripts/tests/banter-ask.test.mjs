@@ -25,18 +25,15 @@ async function load(path,overrides={},append=''){
  });return mod;}
  const mod=await create(path);await mod.evaluate();return mod.namespace;
 }
-let state,roles;
+let state;
 await test('all bundled migrations apply, including upgrade over existing settings',async()=>{
  const files=(await readdir(root+'packages/db/migrations')).filter(x=>x.endsWith('.sql')).sort();
  for(const f of files){if(f.startsWith('032'))await query(`INSERT INTO bom_banter_settings(guild_id) VALUES('existing') ON CONFLICT DO NOTHING`);await pg.exec(await readFile(root+'packages/db/migrations/'+f,'utf8'));}
- assert.ok(files.includes('033_sentinel_schema_repair.sql'));assert.ok(files.includes('030_ask_rules_roles.sql'));assert.ok(files.includes('031_invitations_credentials.sql'));assert.equal(new Set(files).size,files.length);
+ assert.ok(files.includes('141_drop_sentinel.sql'));assert.ok(files.includes('030_ask_rules_roles.sql'));assert.ok(files.includes('031_invitations_credentials.sql'));assert.equal(new Set(files).size,files.length);
  const old=(await query(`SELECT * FROM bom_banter_settings WHERE guild_id='existing'`)).rows[0];assert.equal(old.channel_cooldown_minutes,45);assert.equal(old.minimum_participants,1);
  await query(`UPDATE bom_banter_settings SET spontaneity=100,channel_cooldown_minutes=0,spontaneous_user_cooldown_seconds=0,daily_spontaneous_limit=1000,daily_total_limit=1000 WHERE guild_id='existing'`);
  await pg.exec(await readFile(root+'packages/db/migrations/032_banter_frequency.sql','utf8'));
  state=await load(root+'packages/redis/dist/index.js',{'@bom/db':dbExports});
- const src=await readFile(root+'packages/db/dist/index.js','utf8');
- const start=src.indexOf('export async function queryRoleHistory');
- const mod=new vm.SourceTextModule(`const {oneOrNone,many}=globalThis.testDB;\n`+src.slice(start).replace(/^export \{[^}]*\} from .*$/gm,''),{context:ctx});ctx.testDB=dbExports;await mod.link(()=>{});await mod.evaluate();roles=mod.namespace;
 });
 await test('PostgreSQL budgets reserve atomically across concurrent requests and refund unused replies',async()=>{
  const limits=[{key:'test:cap:total',limit:5,ttlSeconds:100},{key:'test:cap:ambient',limit:3,ttlSeconds:100}];
@@ -55,16 +52,6 @@ await test('Redis Lua budgets and lease ownership match PostgreSQL behavior',asy
  ctx.process.env.REDIS_URL='redis://127.0.0.1:6379';const memory=await load(root+'packages/redis/dist/index.js',{'@bom/db':dbExports,ioredis:{Redis:RedisMock}});delete ctx.process.env.REDIS_URL;
  const limits=[{key:'redis:cap',limit:2,ttlSeconds:30}];assert.equal(await memory.reserveCounters(limits),true);assert.equal(await memory.reserveCounters(limits),true);assert.equal(await memory.reserveCounters(limits),false);
  await memory.refundCounters(['redis:cap']);assert.equal(await memory.redis.get('redis:cap'),'1');await memory.redis.set('lease','second');await memory.releaseLease('lease','first');assert.equal(await memory.redis.get('lease'),'second');await memory.releaseLease('lease','second');assert.equal(await memory.redis.get('lease'),null);memory.redis.disconnect();memory.redisSub.disconnect();
-});
-await test('role query counts more than 50 events, respects direction and time, and deduplicates evidence',async()=>{
- const now=Date.now();
- for(let i=0;i<75;i++)await query(`INSERT INTO sentinel_events(id,guild_id,source,category,action,target_id,occurred_at,metadata) VALUES($1,'guild','discord','role','member.roles.changed','member',$2,$3::jsonb)`,[randomUUID(),new Date(now-i*1000),JSON.stringify({added:['role'],removed:[]})]);
- await query(`INSERT INTO sentinel_events(id,guild_id,source,category,action,target_id,occurred_at,metadata) VALUES('00000000-0000-4000-8000-000000000001','guild','discord','role','member.roles.changed','member',NOW(),' {"added":[],"removed":["role"]}'::jsonb)`);
- await query(`INSERT INTO sentinel_events(id,guild_id,source,category,action,target_id,occurred_at,metadata,caused_by_event_id) SELECT $1,guild_id,'discord_audit',category,action,target_id,occurred_at,metadata,id FROM sentinel_events WHERE guild_id='guild' AND id<>'00000000-0000-4000-8000-000000000001' ORDER BY occurred_at DESC LIMIT 1`,[randomUUID()]);
- const all=await roles.queryRoleHistory({guildId:'guild',memberId:'member',range:{},limit:5});assert.equal(all.count,76);assert.equal(all.rows.length,5);
- const added=await roles.queryRoleHistory({guildId:'guild',memberId:'member',roleId:'role',direction:'added',range:{},limit:0});assert.equal(added.count,75);
- const recent=await roles.queryRoleHistory({guildId:'guild',memberId:'member',direction:'added',range:{from:new Date(now-2000)},limit:5});assert.equal(recent.count,3);
- const none=await roles.queryRoleHistory({guildId:'guild',memberId:'member',direction:'removed',range:{to:new Date(now-100000)},limit:5});assert.equal(none.count,0);
 });
 await test('one cached routing decision wins simultaneous listeners and replies stay with their system',async()=>{
  const router=await load(root+'apps/controller/dist/conversationRouter.js',{'@bom/redis':state});let checks=0;

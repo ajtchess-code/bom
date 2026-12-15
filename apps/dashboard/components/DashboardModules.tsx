@@ -28,13 +28,11 @@ export default function DashboardModules({
   admin,
   musicActive,
   musicQueue,
-  sentinelEvents,
   healthOverall,
 }: {
   admin: boolean;
   musicActive: boolean;
   musicQueue: number;
-  sentinelEvents: number;
   healthOverall?: string | null;
 }) {
   const [category, setCategory] = useState<Category>("all");
@@ -173,16 +171,6 @@ export default function DashboardModules({
       ...(admin
         ? [
             {
-              href: "/dashboard/sentinel",
-              title: "Sentinel",
-              description: "Search server history, review audit activity, backups and recovery tools.",
-              category: "administration" as const,
-              icon: "sentinel",
-              badge: "Admin",
-              status: `${sentinelEvents.toLocaleString()} events`,
-              statusTone: "neutral" as const,
-            },
-            {
               href: "/dashboard/admin/membership",
               title: "Membership & Welcome",
               description:
@@ -211,7 +199,7 @@ export default function DashboardModules({
           ]
         : []),
     ],
-    [admin, musicActive, musicQueue, sentinelEvents, healthOverall],
+    [admin, musicActive, musicQueue, healthOverall],
   );
   const filtered = category === "all" ? modules : modules.filter((x) => x.category === category);
   const categories = (Object.keys(CATEGORY_LABELS) as Category[]).filter(
