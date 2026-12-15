@@ -5,9 +5,37 @@ import {getAlliedGrant} from './pbAllies.js';
 import {bomReserveBlock} from './pbBomReserve.js';
 import {isPbRole} from '@bom/shared';
 const uuid=z.string().uuid(),snow=z.string().regex(/^\d{15,22}$/);
+export const PB_SIGNUP_EXPIRE_MINUTES=60;
+/** Move battles whose start time passed 60+ minutes ago off the active signup sheet into Finished (awaiting winner/AAR). */
+export async function retireExpiredPortBattles(guildId:string):Promise<number>{
+ const r=await db.query(
+  `WITH expired AS (
+     UPDATE pb_battles
+     SET status='FINISHED',
+         finished_at=COALESCE(finished_at,now()),
+         revision=revision+1,
+         updated_at=now()
+     WHERE guild_id=$1
+       AND status IN('OPEN','CLOSED')
+       AND starts_at IS NOT NULL
+       AND starts_at<=now()-interval '60 minutes'
+     RETURNING id
+   ), reviews AS (
+     INSERT INTO pb_battle_reviews(battle_id,guild_id,result,recorded_by)
+     SELECT id,$1,'UNKNOWN','auto-expire'
+     FROM expired
+     ON CONFLICT(battle_id) DO NOTHING
+   )
+   SELECT id FROM expired`,
+  [guildId],
+ );
+ return r.rowCount??0;
+}
 export async function closePBResult(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport=false,requireOpen=false){
  if(!['WIN','DRAW','LOSS'].includes(result))throw Object.assign(Error('Choose Win, Draw or Loss.'),{statusCode:400});
- const c=await pool.connect();try{await c.query('BEGIN');const row=(await c.query('SELECT * FROM pb_battles WHERE guild_id=$1 AND id=$2 FOR UPDATE',[guildId,id])).rows[0];if(!row||!['OPEN','CLOSED','FINISHED'].includes(row.status)||(requireOpen&&row.status==='FINISHED'))throw Object.assign(Error('Battle unavailable.'),{statusCode:409});
+ const c=await pool.connect();try{await c.query('BEGIN');const row=(await c.query('SELECT * FROM pb_battles WHERE guild_id=$1 AND id=$2 FOR UPDATE',[guildId,id])).rows[0];if(!row||!['OPEN','CLOSED','FINISHED'].includes(row.status))throw Object.assign(Error('Battle unavailable.'),{statusCode:409});
+ const existingReview=(await c.query('SELECT result FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2',[guildId,id])).rows[0];
+ if(requireOpen&&row.status==='FINISHED'&&existingReview&&existingReview.result&&existingReview.result!=='UNKNOWN')throw Object.assign(Error('Battle already has a recorded result.'),{statusCode:409});
  await c.query(`INSERT INTO pb_battle_reviews(battle_id,guild_id,result,notes,recorded_by,report_submitted_at,report_url) VALUES($1,$2,$3,$4,$5,CASE WHEN $6 THEN now() END,$7) ON CONFLICT(battle_id) DO UPDATE SET result=EXCLUDED.result,notes=COALESCE(EXCLUDED.notes,pb_battle_reviews.notes),recorded_by=EXCLUDED.recorded_by,report_submitted_at=COALESCE(EXCLUDED.report_submitted_at,pb_battle_reviews.report_submitted_at),report_url=COALESCE(EXCLUDED.report_url,pb_battle_reviews.report_url),updated_at=now()`,[id,guildId,result,notes??null,actor,submitReport,reportUrl||null]);
  await c.query("UPDATE pb_battles SET status='FINISHED',finished_at=COALESCE(finished_at,now()),revision=revision+1,updated_at=now() WHERE guild_id=$1 AND id=$2",[guildId,id]);await c.query('COMMIT');return {ok:true};}catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}
 }

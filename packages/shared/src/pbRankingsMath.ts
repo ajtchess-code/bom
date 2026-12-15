@@ -87,20 +87,24 @@ export function normalizeIgn(name: unknown): string {
   return withoutTag.toLowerCase().replace(/\s+/g, '');
 }
 
+const INT4_MAX = 2_147_483_647;
+const clampInt4 = (n: number) => Math.min(INT4_MAX, Math.max(0, Math.round(n)));
+
 /**
- * Parse scoreboard numeric formats such as `41.7k`, `41,0k`, `18,0k`, `1.25m`, `24,455`, `18 554`, `12810`.
+ * Parse scoreboard numeric formats such as `41.7k`, `41,0k`, `41,0к`, `18,0k`, `1.25m`, `24,455`, `18 554`, `12810`.
  */
 export function parseScoreboardNumber(raw: unknown): number {
-  if (typeof raw === 'number') return Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? clampInt4(raw) : 0;
   let s = String(raw ?? '').trim().toLowerCase();
-  if (!s) return 0;
+  if (!s || s.startsWith('-')) return 0;
   s = s.replace(/\s+/g, '');
 
+  // Support both Latin ('k'/'m') and Russian Cyrillic ('к'/'м') suffixes.
   let mult = 1;
-  if (s.endsWith('k')) {
+  if (s.endsWith('k') || s.endsWith('\u043a')) {
     mult = 1000;
     s = s.slice(0, -1);
-  } else if (s.endsWith('m')) {
+  } else if (s.endsWith('m') || s.endsWith('\u043c')) {
     mult = 1_000_000;
     s = s.slice(0, -1);
   }
@@ -110,41 +114,45 @@ export function parseScoreboardNumber(raw: unknown): number {
   if (!s) return 0;
 
   if (mult > 1) {
-    // With a k/m suffix, commas like "41,0" or "18,0" are decimal separators in WoSB EU/RU locales.
-    const normalized = s.replace(/,/g, '.');
+    // Handle both thousands comma and decimal dot (e.g. "1,234.5") vs EU decimal comma ("41,0").
+    const normalized = s.includes('.') && s.includes(',') ? s.replace(/,/g, '') : s.replace(/,/g, '.');
     const n = Number(normalized);
-    return Number.isFinite(n) ? Math.max(0, Math.round(n * mult)) : 0;
+    return Number.isFinite(n) ? clampInt4(n * mult) : 0;
   }
 
   // Without k/m suffix: treat comma/dot followed by exactly 3 digits as thousands separator (e.g. "24,455").
   if (/^\d{1,3}([.,]\d{3})+$/.test(s)) {
     const n = Number(s.replace(/[.,]/g, ''));
-    return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+    return Number.isFinite(n) ? clampInt4(n) : 0;
   }
-  const n = Number(s.replace(/,/g, ''));
-  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0;
+  const n = Number(s.includes('.') && s.includes(',') ? s.replace(/,/g, '') : s.replace(/,/g, ''));
+  return Number.isFinite(n) ? clampInt4(n) : 0;
 }
 
+const hasStatValue = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== '';
+
 export function parseKd(raw: unknown, killsRaw?: unknown, deathsRaw?: unknown): { kills: number; deaths: number } {
-  if (killsRaw !== undefined || deathsRaw !== undefined) {
+  if (hasStatValue(killsRaw) && hasStatValue(deathsRaw)) {
     const k = Number(killsRaw);
     const d = Number(deathsRaw);
     if (Number.isFinite(k) && Number.isFinite(d)) {
-      return { kills: Math.max(0, Math.round(k)), deaths: Math.max(0, Math.round(d)) };
+      return { kills: clampInt4(k), deaths: clampInt4(d) };
     }
   }
   if (raw && typeof raw === 'object') {
     const obj = raw as any;
-    const k = Number(obj.kills);
-    const d = Number(obj.deaths);
-    if (Number.isFinite(k) && Number.isFinite(d)) {
-      return { kills: Math.max(0, Math.round(k)), deaths: Math.max(0, Math.round(d)) };
+    if (hasStatValue(obj.kills) && hasStatValue(obj.deaths)) {
+      const k = Number(obj.kills);
+      const d = Number(obj.deaths);
+      if (Number.isFinite(k) && Number.isFinite(d)) {
+        return { kills: clampInt4(k), deaths: clampInt4(d) };
+      }
     }
   }
   const s = String(raw ?? '').trim();
   const m = /(\d+)\s*[/|\\-]\s*(\d+)/.exec(s);
   if (m) {
-    return { kills: Math.max(0, Number(m[1])), deaths: Math.max(0, Number(m[2])) };
+    return { kills: clampInt4(Number(m[1])), deaths: clampInt4(Number(m[2])) };
   }
   return { kills: 0, deaths: 0 };
 }
@@ -162,6 +170,17 @@ function coerceOptionalInt(raw: unknown): number | null {
   if (raw === null || raw === undefined || raw === '') return null;
   const n = parseScoreboardNumber(raw);
   return n > 0 ? n : 0;
+}
+
+function reconcileXp(a: number, b: number): number {
+  if (!a) return b;
+  if (!b) return a;
+  if (a === b) return a;
+  const sa = String(a), sb = String(b);
+  // If OCR clipped a leading digit on one screenshot ("1350" vs "11350"), keep the unclipped number.
+  if (sb.length > sa.length && sb.endsWith(sa) && b <= 100_000) return b;
+  if (sa.length > sb.length && sa.endsWith(sb) && a <= 100_000) return a;
+  return Math.max(a, b);
 }
 
 function mergeColumn(
@@ -182,16 +201,34 @@ function mergeColumn(
       const { kills, deaths } = parseKd(raw.kd, raw.kills, raw.deaths);
       const highlighted = Boolean(raw.highlighted) || (reporterNameKey !== null && ignKey === reporterNameKey);
 
-      const existingIdx = byKey.get(ignKey);
+      let existingIdx = byKey.get(ignKey);
+      if (existingIdx === undefined && ignKey.length >= 4) {
+        // Near-match overlap reconciliation across screenshots when stats strongly agree.
+        for (let i = 0; i < merged.length; i++) {
+          const prev = merged[i];
+          const maxDist = Math.max(ignKey.length, prev.ignKey.length) >= 5 ? 2 : 1;
+          const statHits =
+            Number(prev.xp > 0 && xp > 0 && (prev.xp === xp || String(prev.xp).endsWith(String(xp)) || String(xp).endsWith(String(prev.xp)))) +
+            Number(prev.damage > 0 && prev.damage === damage) +
+            Number(prev.kills === kills && prev.deaths === deaths && (kills > 0 || deaths > 0 || prev.damage === damage));
+          if (statHits >= 2 && levenshtein(ignKey, prev.ignKey) <= maxDist) {
+            existingIdx = i;
+            break;
+          }
+        }
+      }
       if (existingIdx !== undefined) {
         const prev = merged[existingIdx];
-        // Keep the fuller/non-zero stats when overlapping rows appear across scrolled screenshots.
+        const nextXp = reconcileXp(prev.xp, xp);
+        const keepNewName =
+          (xp > prev.xp && nextXp === xp && String(xp).endsWith(String(prev.xp))) ||
+          (ign.length >= prev.ign.length && !/^[^A-Za-z0-9]/.test(ign) && (ign.length > prev.ign.length || /^[A-Z0-9]/.test(ign)));
         merged[existingIdx] = {
-          ign: ign.length > prev.ign.length ? ign : prev.ign,
-          ignKey,
+          ign: keepNewName ? ign : prev.ign,
+          ignKey: keepNewName ? ignKey : prev.ignKey,
           rankInSide: prev.rankInSide,
-          xp: Math.max(prev.xp, xp),
-          damage: Math.max(prev.damage, damage),
+          xp: nextXp,
+          damage: prev.damage > 0 && damage > 0 ? Math.max(prev.damage, damage) : prev.damage || damage,
           kills: Math.max(prev.kills, kills),
           deaths: Math.max(prev.deaths, deaths),
           highlighted: prev.highlighted || highlighted,
@@ -335,6 +372,44 @@ export function scoreToLetterRating(score: number): LetterRating {
   return 'F-';
 }
 
+const RATING_ANCHOR_SCORE: Record<string, number> = {
+  'S+': 93,
+  S: 83,
+  A: 72,
+  B: 60,
+  C: 48,
+  D: 36,
+  F: 24,
+  'F-': 12,
+};
+
+/** Midpoint score corresponding to an officer-chosen letter rating, used as an adjustable prior for future OCR battles. */
+export function ratingToAnchorScore(rating: unknown): number {
+  const key = String(rating ?? '').trim().toUpperCase();
+  return RATING_ANCHOR_SCORE[key] ?? 55;
+}
+
+/**
+ * Blend an officer's manual rating anchor score with subsequent OCR battle scores so future port battles
+ * adjust the rating up or down without erasing manual calibration immediately when zero new battles exist.
+ */
+export function computeAnchoredRating(
+  anchorScore: number,
+  newBattleScores: number[],
+  priorWeight = 2,
+): { score: number; rating: LetterRating } {
+  const clampedAnchor = Math.min(100, Math.max(0, Number.isFinite(anchorScore) ? anchorScore : 55));
+  if (!newBattleScores.length) {
+    const score = Math.round(clampedAnchor * 100) / 100;
+    return { score, rating: scoreToLetterRating(score) };
+  }
+  const weight = Math.max(0.5, priorWeight);
+  const sum = newBattleScores.reduce((acc, s) => acc + s, 0);
+  const raw = (clampedAnchor * weight + sum) / (weight + newBattleScores.length);
+  const score = Math.round(Math.min(100, Math.max(0, raw)) * 100) / 100;
+  return { score, rating: scoreToLetterRating(score) };
+}
+
 /**
  * Aggregate per-battle scores into an overall score & letter rating using Bayesian shrinkage
  * toward a neutral prior (55, weight 0.5) so 1-battle outliers don't prematurely lock S+.
@@ -368,21 +443,32 @@ export function isSPlusBenchmarkName(names: Array<string | null | undefined>): b
 }
 
 /**
- * Derive a scaling factor above the 55 baseline so proven S+ benchmark captains sit at >= 89.5 (S+).
+ * Derive a scaling factor above the 55 baseline from the median of qualifying (rawScore >= 68)
+ * S+ benchmark captains so typical S+ performers reach ~92 while individual slumps can still drop.
  */
 export function computeSPlusCalibrationScale(
   entries: Array<{ rawScore: number; battles: number; names: Array<string | null | undefined> }>,
 ): number {
-  const benchScores = entries
-    .filter((e) => e.battles >= 1 && e.rawScore >= 58 && isSPlusBenchmarkName(e.names))
-    .map((e) => e.rawScore);
+  const sortedBench = entries
+    .filter((e) => e.battles >= 1 && e.rawScore >= 68 && isSPlusBenchmarkName(e.names))
+    .map((e) => e.rawScore)
+    .sort((a, b) => a - b);
   const allTopScores = entries
     .filter((e) => e.battles >= 1 && e.rawScore >= 60)
     .map((e) => e.rawScore);
   const topScore = allTopScores.length ? Math.max(...allTopScores) : 0;
-  const anchorFloor = benchScores.length ? Math.min(...benchScores) : topScore > 0 ? Math.min(82, topScore) : 82;
-  if (anchorFloor >= 89.5) return 1;
-  return Math.min(3.0, (89.5 - 55) / Math.max(5, anchorFloor - 55));
+  let anchorScore: number;
+  if (sortedBench.length) {
+    const mid = Math.floor(sortedBench.length / 2);
+    anchorScore =
+      sortedBench.length % 2 === 1
+        ? sortedBench[mid]
+        : (sortedBench[mid - 1] + sortedBench[mid]) / 2;
+  } else {
+    anchorScore = topScore > 0 ? Math.min(82, topScore) : 82;
+  }
+  if (anchorScore >= 92) return 1;
+  return Math.min(2.6, (92 - 55) / Math.max(8, anchorScore - 55));
 }
 
 export function applySPlusCalibration(rawScore: number, scale: number): { score: number; rating: LetterRating } {
@@ -693,9 +779,11 @@ export function matchIgnToCandidates(
     .sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source]);
 
   if (exact.length > 0) {
-    const distinctTargets = new Set(exact.map((c) => c.playerKey));
-    const best = exact[0];
-    if (best.source === 'manual_link' || distinctTargets.size === 1 || best.source === 'profile_ign') {
+    const topPriority = SOURCE_PRIORITY[exact[0].source];
+    const topTier = exact.filter((c) => SOURCE_PRIORITY[c.source] === topPriority);
+    const distinctTargets = new Set(topTier.map((c) => c.playerKey));
+    if (distinctTargets.size === 1) {
+      const best = topTier[0];
       const conf = best.source === 'manual_link' ? 1 : best.source === 'profile_ign' ? 0.98 : best.source === 'signup' ? 0.92 : 0.85;
       return {
         discordUserId: best.discordUserId,
@@ -705,6 +793,8 @@ export function matchIgnToCandidates(
         guildTag: best.guildTag ?? null,
       };
     }
+    // Never fall through from an ambiguous exact match to a fuzzy guess.
+    return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
   }
 
   // Tier 2: safe 1-character typo tolerance for longer IGNs only when there is a single unambiguous target.

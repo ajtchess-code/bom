@@ -5,6 +5,7 @@ import {
   applySPlusCalibration,
   buildTop10Leaderboards,
   computeAlliedInfluence,
+  computeAnchoredRating,
   computeBattlePerformanceScore,
   computeOverallRating,
   computeSPlusCalibrationScale,
@@ -14,20 +15,26 @@ import {
   normalizeIgn,
   parseKd,
   parseScoreboardNumber,
+  ratingToAnchorScore,
 } from '../../packages/shared/dist/index.js';
 
-test('parseScoreboardNumber and parseKd handle dot/comma k/m suffixes and K/D strings', () => {
+test('parseScoreboardNumber and parseKd handle dot/comma/Cyrillic suffixes, negatives and INT4 clamp', () => {
   assert.equal(parseScoreboardNumber('41.7k'), 41700);
   assert.equal(parseScoreboardNumber('41,0k'), 41000);
+  assert.equal(parseScoreboardNumber('41,0\u043a'), 41000);
   assert.equal(parseScoreboardNumber('18,0k'), 18000);
   assert.equal(parseScoreboardNumber('1.25m'), 1250000);
+  assert.equal(parseScoreboardNumber('1.5\u043c'), 1500000);
   assert.equal(parseScoreboardNumber('24,455'), 24455);
   assert.equal(parseScoreboardNumber('18 554'), 18554);
+  assert.equal(parseScoreboardNumber('-500'), 0);
+  assert.equal(parseScoreboardNumber('99999999999'), 2147483647);
   assert.equal(parseScoreboardNumber('0'), 0);
   assert.equal(parseScoreboardNumber(''), 0);
   assert.deepEqual(parseKd('12 / 2'), { kills: 12, deaths: 2 });
   assert.deepEqual(parseKd('1/0'), { kills: 1, deaths: 0 });
   assert.deepEqual(parseKd('0 / 0'), { kills: 0, deaths: 0 });
+  assert.deepEqual(parseKd('5 / 2', null, ''), { kills: 5, deaths: 2 });
 });
 
 test('mergeScoreboardParts deduplicates overlapping 20v20 Port Nevis screenshots in order', () => {
@@ -203,6 +210,19 @@ test('S+ benchmark calibration lifts Hounnnd/Boats/ESBE/Dictator/Skibidi Pirate 
     { rawScore: 52.0, battles: 3, names: ['PeerCaptain'] },
   ]);
   assert.equal(applySPlusCalibration(76.0, fallbackScale).rating, 'S+');
+
+  // If a benchmark captain (e.g. Hounnd) slumps to 63 while peer benchmarks stay at 79-84, they drop below S+.
+  const slumpScale = computeSPlusCalibrationScale([
+    { rawScore: 63.0, battles: 6, names: ['Hounnd'] },
+    { rawScore: 79.0, battles: 6, names: ['Boats'] },
+    { rawScore: 80.0, battles: 6, names: ['ESBE'] },
+    { rawScore: 82.0, battles: 6, names: ['Dictator'] },
+    { rawScore: 84.0, battles: 6, names: ['Skibidi Pirate'] },
+  ]);
+  const slumpHounnd = applySPlusCalibration(63.0, slumpScale);
+  assert.notEqual(slumpHounnd.rating, 'S+');
+  assert.ok(['A', 'B'].includes(slumpHounnd.rating));
+  assert.equal(applySPlusCalibration(84.0, slumpScale).rating, 'S+');
 });
 
 test('buildTop10Leaderboards builds 6 positive and 6 negative boards capped at 10 entries', () => {
@@ -297,4 +317,57 @@ test('alliedGuildsForBattle and computeAlliedInfluence switch allies dynamically
     minRequired: 2,
     qualified: false,
   });
+});
+
+test('alliedGuildsForBattle includes BOM alliance (BOM/FAT/CCE/DED/PAL/TNC) and excludes DPS', () => {
+  const alliance = ['BOM', 'FAT', 'CCE', 'DED', 'PAL', 'TNC'];
+  const guilds = [
+    ...alliance.map((tag) => ({ tag, name: tag, allied: tag !== 'BOM' })),
+    { tag: 'DPS', name: 'Damage Per Second', allied: false },
+  ];
+  const diplomacy = {
+    trackedGuilds: [...alliance, 'DPS'],
+    alliances: [{ id: 'pirate', name: 'BOM Alliance', color: '#d8ad44' }],
+    memberships: alliance.map((guildTag) => ({ guildTag, allianceId: 'pirate' })),
+    relations: [],
+  };
+
+  const fatAllies = alliedGuildsForBattle({ signup_guild: 'FAT', attacker: 'FAT', defender: 'ATK' }, diplomacy, guilds);
+  assert.deepEqual(fatAllies, ['BOM', 'CCE', 'DED', 'PAL', 'TNC']);
+  assert.ok(!fatAllies.includes('DPS'));
+});
+
+test('ratingToAnchorScore and computeAnchoredRating preserve manual override until new OCR battles adjust it', () => {
+  const anchor = ratingToAnchorScore('A');
+  assert.equal(anchor, 72);
+  assert.equal(computeAnchoredRating(anchor, []).rating, 'A');
+
+  // Strong future OCR performances move an A-rated captain upward to S / S+.
+  const boosted = computeAnchoredRating(anchor, [95, 94, 96]);
+  assert.ok(['S', 'S+'].includes(boosted.rating));
+  assert.ok(boosted.score > anchor);
+
+  // Weak future OCR performances adjust the manual rating downward.
+  const lowered = computeAnchoredRating(anchor, [25, 28, 30]);
+  assert.ok(['B', 'C'].includes(lowered.rating));
+  assert.ok(lowered.score < anchor);
+});
+
+test('mergeScoreboardParts prefers unclipped 5-digit XP and deduplicates 1-2 char OCR typos across screenshots', () => {
+  const shot1 = {
+    isScoreboard: true,
+    left: [{ name: 'Masca', xp: 11350, damage: '32.2k', kd: '3 / 0' }],
+    right: [{ name: 'Joedonkulous', xp: 9758, damage: '30.1k', kd: '3 / 0' }],
+  };
+  const shot2 = {
+    isScoreboard: true,
+    left: [{ name: 'Masca', xp: 1350, damage: '32.2k', kd: '3 / 0' }],
+    right: [{ name: 'loedonkulous', xp: 9758, damage: '30.1k', kd: '3 / 0' }],
+  };
+  const merged = mergeScoreboardParts([shot1, shot2]);
+  assert.ok(merged);
+  assert.equal(merged.left.length, 1);
+  assert.equal(merged.left[0].xp, 11350);
+  assert.equal(merged.right.length, 1);
+  assert.equal(merged.right[0].ign, 'Joedonkulous');
 });

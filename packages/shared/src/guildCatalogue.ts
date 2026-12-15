@@ -1,9 +1,17 @@
 /** A reference distinguishes guilds whose visible tags are identical. */
 export const guildReference=(g:any):string=>String(g?.reference||g?.tag||'');
 export function resolveCatalogueGuild(guilds:any[],reference:string):any {
- const direct=guilds.find(g=>guildReference(g)===reference);if(direct)return direct;
- const alias=guilds.filter(g=>(g.aliases??[]).includes(reference));if(alias.length===1)return alias[0];
- const folded=guilds.filter(g=>guildReference(g).toLowerCase()===reference.toLowerCase());return folded.length===1?folded[0]:undefined;
+ const raw=String(reference??'').trim();if(!raw)return undefined;
+ const candidates=[raw];
+ const bracketed=raw.match(/^\s*[\[(【]\s*([^\]\)】]{1,20})\s*[\])】]/);
+ if(bracketed?.[1])candidates.push(bracketed[1].trim());
+ for(const ref of candidates){
+  const direct=guilds.find(g=>guildReference(g)===ref);if(direct)return direct;
+  const tagExact=guilds.filter(g=>String(g?.tag??'').trim()===ref);if(tagExact.length===1)return tagExact[0];
+  const alias=guilds.filter(g=>(g.aliases??[]).includes(ref));if(alias.length===1)return alias[0];
+  const folded=guilds.filter(g=>guildReference(g).toLowerCase()===ref.toLowerCase()||String(g?.tag??'').trim().toLowerCase()===ref.toLowerCase());if(folded.length===1)return folded[0];
+ }
+ return undefined;
 }
 export function mergeGuildCatalogue(defaults:any[],saved:any[]):any[]{
  const records=defaults.map(g=>({...g}));

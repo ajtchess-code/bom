@@ -263,11 +263,11 @@ async function pbRoleFormData(userId:string,focusId:string){
 }
 async function pbOpenForm(interaction:any,battleId:string){
  const {battles,mine,horn,flare}=await pbRoleFormData(interaction.user.id,battleId);
- if(!battles.some(b=>b.id===battleId))return void await interaction.reply({content:'Signups for this battle are closed.',flags:MessageFlags.Ephemeral});
+ if(!battles.some(b=>b.id===battleId))return void await interaction.reply({content:'Signups for this battle are closed.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})});
  await interaction.showModal(buildRoleModal(battles,mine,{horn,flare},pbStartsIn));
 }
 async function pbSubmitRoles(interaction:any,focusId:string){
- await deferInteractionReply(interaction,{flags:MessageFlags.Ephemeral});
+ await deferInteractionReply(interaction,interaction.guildId?{flags:MessageFlags.Ephemeral}:{});
  const {open,mine}=await pbRoleFormData(interaction.user.id,focusId),known=await Promise.all(open.map(async(b:any)=>{if(mine[b.id])return [b.id,mine[b.id]] as const;const d=await wosbApi(`/port-battles/${b.id}`,interaction.user.id).catch(()=>null),self=(d?.signups??[]).find((x:any)=>String(x.user_id)===String(interaction.user.id));return [b.id,{roles:cleanPbRoles(self?.ships),signedUp:Boolean(self),status:self?.signup_status,late:Number(self?.late_minutes??0)}] as const;}));
  const was=new Map<string,any>(known),{picks,horn,flare}=parseRoleForm(interaction.fields,open.map((b:any)=>b.id));
  const name=interaction.member?.displayName??interaction.user.globalName??interaction.user.username,lines:string[]=[];
@@ -524,8 +524,29 @@ function xmlEscape(v:any){return String(v??'').replace(/[&<>"']/g,(c:string)=>({
 const pbOperations=createPBOperations(client,guildId!,wosbApi,pbManagerAllowed);
 // One sweep at a time: a slow sweep (Discord posts, AARs) must not overlap the next one and repeat its work.
 // (A sweep stuck for 5+ minutes no longer blocks the next one.)
+async function retireExpiredPortBattlesInController(){
+ await db.query(
+  `WITH expired AS (
+     UPDATE pb_battles
+     SET status='FINISHED',
+         finished_at=COALESCE(finished_at,now()),
+         revision=revision+1,
+         updated_at=now()
+     WHERE guild_id=$1
+       AND status IN('OPEN','CLOSED')
+       AND starts_at IS NOT NULL
+       AND starts_at<=now()-interval '60 minutes'
+     RETURNING id
+   )
+   INSERT INTO pb_battle_reviews(battle_id,guild_id,result,recorded_by)
+   SELECT id,$1,'UNKNOWN','auto-expire'
+   FROM expired
+   ON CONFLICT(battle_id) DO NOTHING`,
+  [guildId],
+ );
+}
 let portBattleSweepRunning=false,portBattleSweepStarted=0;
-async function portBattleSweep(){if(portBattleSweepRunning&&Date.now()-portBattleSweepStarted<300_000)return;portBattleSweepRunning=true;portBattleSweepStarted=Date.now();try{await syncAarPosts(client,guildId!).catch(e=>console.warn('[pb-aar]',e?.message??e));await deliverAarSends(client,guildId!).catch(e=>console.warn('[pb-aar-send]',e?.message??e));await processPbEmergencyReset();const reconcileKey=`pb:reconcile:requested:${guildId}`;const requested=await redis.get(reconcileKey).catch(()=>null);if(requested)await redis.del(reconcileKey).catch(()=>{});if(requested)pbLastOrphanScanAt=0;try{await syncPortBattleDiscord(Boolean(requested));if(requested)await redis.set(`pb:reconcile:last:${guildId}`,JSON.stringify({status:'DONE',at:new Date().toISOString()}),'EX',86400);}catch(err){if(requested)await redis.set(`pb:reconcile:last:${guildId}`,JSON.stringify({status:'FAILED',at:new Date().toISOString(),error:String(err).slice(0,200)}),'EX',86400);throw err;}await deliverPortBattleAssignmentDms().catch(e=>console.warn('[pb-assignment-dm]',e));await deliverPortBattleReminders().catch(e=>console.warn('[pb-reminders]',e));await pbOperations.sweep();}catch(err){console.warn('[port-battle] Discord synchronization failed',err);}finally{portBattleSweepRunning=false;}}
+async function portBattleSweep(){if(portBattleSweepRunning&&Date.now()-portBattleSweepStarted<300_000)return;portBattleSweepRunning=true;portBattleSweepStarted=Date.now();try{await retireExpiredPortBattlesInController().catch(e=>console.warn('[pb-expire]',e?.message??e));await syncAarPosts(client,guildId!).catch(e=>console.warn('[pb-aar]',e?.message??e));await deliverAarSends(client,guildId!).catch(e=>console.warn('[pb-aar-send]',e?.message??e));await processPbEmergencyReset();const reconcileKey=`pb:reconcile:requested:${guildId}`;const requested=await redis.get(reconcileKey).catch(()=>null);if(requested)await redis.del(reconcileKey).catch(()=>{});if(requested)pbLastOrphanScanAt=0;try{await syncPortBattleDiscord(Boolean(requested));if(requested)await redis.set(`pb:reconcile:last:${guildId}`,JSON.stringify({status:'DONE',at:new Date().toISOString()}),'EX',86400);}catch(err){if(requested)await redis.set(`pb:reconcile:last:${guildId}`,JSON.stringify({status:'FAILED',at:new Date().toISOString(),error:String(err).slice(0,200)}),'EX',86400);throw err;}await deliverPortBattleAssignmentDms().catch(e=>console.warn('[pb-assignment-dm]',e));await deliverPortBattleReminders().catch(e=>console.warn('[pb-reminders]',e));await pbOperations.sweep();}catch(err){console.warn('[port-battle] Discord synchronization failed',err);}finally{portBattleSweepRunning=false;}}
 
 async function roomById(id:string){ return oneOrNone<RoomRow>(`SELECT * FROM music_rooms WHERE guild_id=$1 AND id=$2 AND enabled=TRUE`,[guildId,id]); }
 async function ensureGuild(){ await db.query(`INSERT INTO guild_settings(guild_id) VALUES($1) ON CONFLICT DO NOTHING`,[guildId]); }
@@ -931,7 +952,24 @@ client.on("clientReady",async()=>{
 client.on("guildCreate",g=>{if(g.id!==guildId)void g.leave().catch(()=>{});else void ensureGuild();});
 
 let pbIndexMoveTimer:NodeJS.Timeout|undefined;
-client.on('messageCreate',async message=>{notifyEventMessage(client,message);if(message.guildId!==guildId||message.system||message.author.id===client.user?.id)return;try{const cfg=await pbSettings();if(!cfg?.enabled||![cfg.signup_channel_id,cfg.roster_channel_id].includes(message.channelId))return;if(pbIndexMoveTimer)clearTimeout(pbIndexMoveTimer);pbIndexMoveTimer=setTimeout(()=>void syncPortBattleDiscord(true).catch(e=>console.warn('[port-battle] index move failed',e)),1800);}catch(e){console.warn('[port-battle] index message hook failed',e);}});
+let pbStickyMoveTimer:NodeJS.Timeout|undefined;
+client.on('messageCreate',async message=>{
+ notifyEventMessage(client,message);
+ if(message.guildId!==guildId||message.system)return;
+ try{
+  if(!pbOperations.isStickyMessage(message)){
+   const stickyChans=await pbOperations.stickyChannels();
+   if(stickyChans.includes(String(message.channelId))){
+    if(pbStickyMoveTimer)clearTimeout(pbStickyMoveTimer);
+    pbStickyMoveTimer=setTimeout(()=>void pbOperations.syncStickyPrompts().catch(e=>console.warn('[pb-sticky] reposition failed',e)),2000);
+   }
+  }
+  if(message.author.id===client.user?.id)return;
+  const cfg=await pbSettings();if(!cfg?.enabled||![cfg.signup_channel_id,cfg.roster_channel_id].includes(message.channelId))return;
+  if(pbIndexMoveTimer)clearTimeout(pbIndexMoveTimer);
+  pbIndexMoveTimer=setTimeout(()=>void syncPortBattleDiscord(true).catch(e=>console.warn('[port-battle] index move failed',e)),1800);
+ }catch(e){console.warn('[port-battle] index message hook failed',e);}
+});
 async function requestPBRepairAfterDeletion(message:any){
  if(message.guildId!==guildId||pbSyncPromise)return;
  const id=String(message.id),cfg=await pbSettings();if(!cfg)return;
@@ -1036,9 +1074,12 @@ client.on("interactionCreate",async interaction=>{
     if(await pbOperations.interaction(interaction))return;
     // Signing up is always by role in one pop-up. 1-Click (old posts) and "Sign Up for ALL" open it straight away;
     // the old preferred-ships buttons just explain the change.
-    if(interaction.isButton()&&/^pb:(auto|all):/.test(interaction.customId)){const [,action,id]=interaction.customId.split(':');let focus=id;if(action==='all'){const list=await wosbApi('/port-battles',interaction.user.id).catch(()=>[]);focus=(Array.isArray(list)?list:[]).filter((b:any)=>b.status==='OPEN').sort((a:any,b:any)=>String(a.starts_at??'').localeCompare(String(b.starts_at??'')))[0]?.id;if(!focus)return void await interaction.reply({content:'There are no open port battles right now.',flags:MessageFlags.Ephemeral});}return void await pbOpenForm(interaction,focus!);}
-    if(interaction.isRepliable()&&'customId' in interaction&&String((interaction as any).customId).startsWith('pbprefs'))return void await interaction.reply({content:'Saved ships per rate are gone. You now choose your roles each time you sign up: press **Sign up** on a battle.',flags:MessageFlags.Ephemeral}).catch(()=>{});
-    if(interaction.guildId!==guildId)return;
+    const cid=String((interaction as any).customId??'');
+    const dmSafeFlags=(extra=0)=>interaction.guildId?(MessageFlags.Ephemeral|extra):extra;
+    if(interaction.isButton()&&/^pb:(auto|all):/.test(interaction.customId)){const [,action,id]=interaction.customId.split(':');let focus=id;if(action==='all'){const list=await wosbApi('/port-battles',interaction.user.id).catch(()=>[]);focus=(Array.isArray(list)?list:[]).filter((b:any)=>b.status==='OPEN').sort((a:any,b:any)=>String(a.starts_at??'').localeCompare(String(b.starts_at??'')))[0]?.id;if(!focus)return void await interaction.reply({content:'There are no open port battles right now.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})});}return void await pbOpenForm(interaction,focus!);}
+    if(interaction.isRepliable()&&'customId' in interaction&&String((interaction as any).customId).startsWith('pbprefs'))return void await interaction.reply({content:'Saved ships per rate are gone. You now choose your roles each time you sign up: press **Sign up** on a battle.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
+    const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:'));
+    if(interaction.guildId!==guildId&&!allowDm)return;
     if(await handleEventDonationRequests(interaction))return;
     if(await handleEventDonations(interaction,redis))return;
     if(await handleSecretSantaInteraction(interaction,client))return;
@@ -1067,18 +1108,18 @@ client.on("interactionCreate",async interaction=>{
     if(await handleFeedbackInteraction(interaction))return;
     if(await handleMembershipInteraction(interaction))return;
     if(await handleRecruitmentInteraction(interaction))return;
-        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:formsubmit:"))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
+        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:formsubmit:"))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
         if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:rolesubmit:"))return void await pbSubmitRoles(interaction,interaction.customId.split(":").at(-1)!);
-        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:latemodal:")){const battleId=interaction.customId.split(":").at(-1)!;const value=interaction.fields.getTextInputValue("minutes").trim();const minutes=Number(value);await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});if(!Number.isInteger(minutes)||minutes<5||minutes>60)return void await editInteractionReply(interaction,{content:'Enter a whole number from 5 to 60 minutes.'});const detail=await pbQuick(interaction,battleId,'LATE',minutes);return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
-    if(interaction.isStringSelectMenu()&&/^pb:(ships|preferred):/.test(interaction.customId))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
-    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith('pb:flares:'))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
+        if(interaction.isModalSubmit()&&interaction.customId.startsWith("pb:latemodal:")){const battleId=interaction.customId.split(":").at(-1)!;const value=interaction.fields.getTextInputValue("minutes").trim();const minutes=Number(value);await deferInteractionReply(interaction,{flags:dmSafeFlags(MessageFlags.IsComponentsV2)});if(!Number.isInteger(minutes)||minutes<5||minutes>60)return void await editInteractionReply(interaction,{content:'Enter a whole number from 5 to 60 minutes.'});const detail=await pbQuick(interaction,battleId,'LATE',minutes);return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
+    if(interaction.isStringSelectMenu()&&/^pb:(ships|preferred):/.test(interaction.customId))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
+    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith('pb:flares:'))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
     if(interaction.isButton()&&interaction.customId.startsWith("pb:")){
       const [,action,battleId]=interaction.customId.split(":");if(!battleId)return;
       if(action==='late')return void await interaction.showModal(pbLateModal(battleId));
       if(action==='form'||action==='detailed')return void await pbOpenForm(interaction,battleId);
-      if(action==='tension'){await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});const detail=await pbQuick(interaction,battleId,'TENSIONING');return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
-      if(['nopref','hornyes','hornno','noflares'].includes(action))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',flags:MessageFlags.Ephemeral}).catch(()=>{});
-      if(action==='attending'||action==='waitlist'){await deferInteractionReply(interaction,{flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});const detail=await pbQuick(interaction,battleId,action==='waitlist'?'WAITLIST':'ATTENDING');return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
+      if(action==='tension'){await deferInteractionReply(interaction,{flags:dmSafeFlags(MessageFlags.IsComponentsV2)});const detail=await pbQuick(interaction,battleId,'TENSIONING');return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
+      if(['nopref','hornyes','hornno','noflares'].includes(action))return void await interaction.reply({content:'That signup step has expired. Press **Sign up** on the battle again.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
+      if(action==='attending'||action==='waitlist'){await deferInteractionReply(interaction,{flags:dmSafeFlags(MessageFlags.IsComponentsV2)});const detail=await pbQuick(interaction,battleId,action==='waitlist'?'WAITLIST':'ATTENDING');return void await editInteractionReply(interaction,{components:pbComponents(detail,interaction.user.id)});}
     }
     if(interaction.isModalSubmit()&&interaction.customId.startsWith("wiki:correctmodal:")){const answerId=interaction.customId.split(":").at(-1)!;const suggestion=interaction.fields.getTextInputValue("suggestion").trim();await deferInteractionReply(interaction,{flags:MessageFlags.Ephemeral});try{const x=await wikiApi("/feedback",interaction.user.id,{method:"POST",body:JSON.stringify({answerId,suggestion,surface:"discord-modal",sourceMessageId:String(interaction.message?.id??""),sourceChannelId:String(interaction.channelId??"")})});return void await editInteractionReply(interaction,{content:x.message??"Thanks — that correction is queued for moderator review."});}catch(err:any){console.warn("[wiki] correction queue failed",err);return void await editInteractionReply(interaction,{content:"I couldn’t queue that Wiki correction just now. Please try again in a moment."});}}
     if(interaction.isButton()&&interaction.customId.startsWith("wiki:correct:")){const answerId=interaction.customId.split(":").at(-1)!;return void await interaction.showModal(wikiCorrectionModal(answerId));}
@@ -1192,12 +1233,12 @@ client.on("interactionCreate",async interaction=>{
       deferred:interaction.isRepliable()?interaction.deferred:false,
       error:err
     });
-    if('customId' in interaction&&String(interaction.customId??'').startsWith('pb:')&&interaction.isRepliable()){const payload={content:`Port Battle action failed: ${String(err?.message??'Please try again.').slice(0,1000)}`,allowedMentions:{parse:[]}};if(interaction.deferred||interaction.replied)await editInteractionReply(interaction,payload).catch(()=>{});else await interaction.reply({...payload,flags:MessageFlags.Ephemeral}).catch(()=>{});return;}
+    const safeErrorRespond=async(payload:any)=>{if(!interaction.isRepliable())return;const eph=interaction.guildId?{flags:MessageFlags.Ephemeral}:{};if(interaction.isMessageComponent?.()&&(interaction.deferred||interaction.replied))await interaction.followUp({...payload,...eph}).catch(()=>{});else if(interaction.deferred||interaction.replied)await editInteractionReply(interaction,payload).catch(()=>{});else await interaction.reply({...payload,...eph}).catch(()=>{});};
+    if('customId' in interaction&&String(interaction.customId??'').startsWith('pb:')&&interaction.isRepliable()){await safeErrorRespond({content:`Port Battle action failed: ${String(err?.message??'Please try again.').slice(0,1000)}`,allowedMentions:{parse:[]}});return;}
     await sentinelRecord({source:"controller",category:"interaction",action:"discord.interaction.failed",actorId:interaction.user?.id??null,executorId:client.user?.id??"bom",targetId:interaction.id??null,channelId:interaction.channelId??null,severity:"error",outcome:"failed",metadata:{interactionType:interaction.type,commandName:interaction.isChatInputCommand()?interaction.commandName:undefined,customId:(interaction.isButton()||interaction.isStringSelectMenu())?interaction.customId:undefined,error:err?.message??String(err)}}).catch(()=>{});
     if(interaction.isRepliable()){
       const music=String((interaction as any).customId??'').startsWith('music:')||String((interaction as any).customId??'').startsWith('console:music:');
-      const payload={content:`${music?'Music':'Guild service'}: ${String(err?.message??'Something went wrong. Please try again.').slice(0,1500)}`,allowedMentions:{parse:[]}};
-      if(interaction.deferred||interaction.replied)await editInteractionReply(interaction,payload).catch(()=>{});else await interaction.reply({...payload,flags:MessageFlags.Ephemeral}).catch(()=>{});
+      await safeErrorRespond({content:`${music?'Music':'Guild service'}: ${String(err?.message??'Something went wrong. Please try again.').slice(0,1500)}`,allowedMentions:{parse:[]}});
     }
   }
 });
