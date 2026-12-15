@@ -296,32 +296,30 @@ export function determineFriendlySide(
 export type SideStatsSummary = {
   count: number;
   avgDamage: number;
-  avgXp: number;
+  avgXp?: number;
   avgKills: number;
 };
 
 /**
  * Compute a side-normalized per-battle performance score (0–100).
- * Weights: 40% Damage vs side avg, 30% XP vs side avg, 20% Combat impact (kills & survival), 10% Placement percentile.
+ * Weights: 55% Damage vs side avg, 30% Combat impact (kills & survival), 15% Placement percentile.
  */
 export function computeBattlePerformanceScore(
-  row: { damage: number; xp: number; kills: number; deaths: number; rankInSide: number },
+  row: { damage: number; xp?: number; kills: number; deaths: number; rankInSide: number },
   sideStats: SideStatsSummary,
 ): number {
   const avgDmg = Math.max(1, sideStats.avgDamage);
-  const avgXp = Math.max(1, sideStats.avgXp);
   const avgKills = Math.max(0.5, sideStats.avgKills);
   const count = Math.max(1, sideStats.count);
 
   const dmgRatio = Math.min(2.2, Math.max(0, row.damage) / avgDmg);
-  const xpRatio = Math.min(2.2, Math.max(0, row.xp) / avgXp);
   const killRatio = Math.min(2.2, Math.max(0, row.kills) / avgKills);
   const survival = 1 / (1 + Math.max(0, row.deaths) * 0.3);
   const combatRatio = killRatio * 0.65 + survival * 0.55;
   const placement = count > 1 ? 1 - (Math.max(1, row.rankInSide) - 1) / (count - 1) : 0.7;
 
   // Map weighted composite around 1.0 (average captain) -> ~58, scaling up to 100 for dominant performances.
-  const composite = dmgRatio * 0.4 + xpRatio * 0.3 + combatRatio * 0.2 + (0.4 + placement * 1.1) * 0.1;
+  const composite = dmgRatio * 0.55 + combatRatio * 0.3 + (0.4 + placement * 1.1) * 0.15;
   const scaled = 58 * composite;
   return Math.round(Math.min(100, Math.max(0, scaled)) * 100) / 100;
 }
@@ -339,15 +337,297 @@ export function scoreToLetterRating(score: number): LetterRating {
 
 /**
  * Aggregate per-battle scores into an overall score & letter rating using Bayesian shrinkage
- * toward a neutral prior (55, weight k = 2) so 1-battle outliers don't prematurely lock S+.
+ * toward a neutral prior (55, weight 0.75) so 1-battle outliers don't prematurely lock S+.
  */
 export function computeOverallRating(battleScores: number[]): { score: number; rating: LetterRating } {
   if (!battleScores.length) return { score: 0, rating: 'C' };
   const PRIOR_SCORE = 55;
-  const PRIOR_WEIGHT = 1.5;
+  const PRIOR_WEIGHT = 0.75;
   const sum = battleScores.reduce((acc, s) => acc + s, 0);
   const score = Math.round(((sum + PRIOR_SCORE * PRIOR_WEIGHT) / (battleScores.length + PRIOR_WEIGHT)) * 100) / 100;
   return { score, rating: scoreToLetterRating(score) };
+}
+
+/** Benchmark S+ captains used to anchor automatic fleet rating calibration. */
+export const S_PLUS_BENCHMARK_KEYS = ['hounnnd', 'hounnd', 'boats', 'esbe', 'dictator', 'skibidipirate'] as const;
+
+export function isSPlusBenchmarkName(names: Array<string | null | undefined>): boolean {
+  for (const name of names) {
+    const key = normalizeIgn(name);
+    if (key && (S_PLUS_BENCHMARK_KEYS as readonly string[]).includes(key)) return true;
+  }
+  return false;
+}
+
+/**
+ * Derive a scaling factor above the 55 baseline so proven S+ benchmark captains sit at >= 88.5 (S+).
+ */
+export function computeSPlusCalibrationScale(
+  entries: Array<{ rawScore: number; battles: number; names: Array<string | null | undefined> }>,
+): number {
+  const benchScores = entries
+    .filter((e) => e.battles >= 1 && e.rawScore >= 62 && isSPlusBenchmarkName(e.names))
+    .map((e) => e.rawScore);
+  const anchorFloor = benchScores.length ? Math.min(...benchScores) : 82;
+  if (anchorFloor >= 88.5) return 1;
+  return Math.min(1.85, (88.5 - 55) / Math.max(8, anchorFloor - 55));
+}
+
+export function applySPlusCalibration(rawScore: number, scale: number): { score: number; rating: LetterRating } {
+  const roundedRaw = Math.round(rawScore * 100) / 100;
+  if (rawScore <= 55 || scale <= 1) {
+    return { score: roundedRaw, rating: scoreToLetterRating(roundedRaw) };
+  }
+  const calibrated = Math.round(Math.min(100, 55 + (rawScore - 55) * scale) * 100) / 100;
+  return { score: calibrated, rating: scoreToLetterRating(calibrated) };
+}
+
+export type Top10Entry = {
+  rank: number;
+  playerKey: string;
+  name: string;
+  guildTag: string | null;
+  value: number;
+  displayValue: string;
+  subtext: string;
+  battles: number;
+};
+
+export type Top10Board = {
+  key: string;
+  title: string;
+  subtitle: string;
+  tone: 'positive' | 'negative';
+  entries: Top10Entry[];
+};
+
+export type Top10Leaderboards = {
+  highlights: Top10Board[];
+  lowlights: Top10Board[];
+};
+
+const fmtCompactDmg = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
+const fmtCount = (n: number) => Math.round(n).toLocaleString('en-US');
+
+export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
+  const scored = players.filter((p) => Number(p?.battles ?? 0) > 0);
+  const regular = scored.filter((p) => Number(p.battles) >= 2);
+  const ratePool = regular.length >= 3 ? regular : scored;
+
+  const toEntry = (
+    p: any,
+    rank: number,
+    value: number,
+    displayValue: string,
+    subtext: string,
+  ): Top10Entry => ({
+    rank,
+    playerKey: String(p.playerKey),
+    name: String(p.name ?? 'Captain'),
+    guildTag: p.guildTag ? String(p.guildTag) : null,
+    value,
+    displayValue,
+    subtext,
+    battles: Number(p.battles ?? 0),
+  });
+
+  const makeBoard = (
+    key: string,
+    title: string,
+    subtitle: string,
+    tone: 'positive' | 'negative',
+    list: any[],
+    metric: (p: any) => { value: number; display: string; sub: string },
+  ): Top10Board => ({
+    key,
+    title,
+    subtitle,
+    tone,
+    entries: list.slice(0, 10).map((p, i) => {
+      const m = metric(p);
+      return toEntry(p, i + 1, m.value, m.display, m.sub);
+    }),
+  });
+
+  const highlights: Top10Board[] = [
+    makeBoard(
+      'mostWins',
+      'Most Wins',
+      'Total victories on parsed scoreboards',
+      'positive',
+      scored
+        .filter((p) => Number(p.wins ?? 0) > 0)
+        .sort((a, b) => Number(b.wins) - Number(a.wins) || Number(b.score) - Number(a.score) || Number(b.totalDamage) - Number(a.totalDamage)),
+      (p) => ({
+        value: Number(p.wins),
+        display: `${p.wins}W`,
+        sub: `${p.winRate != null ? `${p.winRate}%` : '—'} · ${p.battles} battles`,
+      }),
+    ),
+    makeBoard(
+      'mostDamage',
+      'Most Total Damage',
+      'Cumulative damage dealt across battles',
+      'positive',
+      scored
+        .filter((p) => Number(p.totalDamage ?? 0) > 0)
+        .sort((a, b) => Number(b.totalDamage) - Number(a.totalDamage) || Number(b.avgDamage) - Number(a.avgDamage)),
+      (p) => ({
+        value: Number(p.totalDamage),
+        display: fmtCompactDmg(Number(p.totalDamage)),
+        sub: `${fmtCompactDmg(Number(p.avgDamage))}/PB · ${p.battles} battles`,
+      }),
+    ),
+    makeBoard(
+      'highestAvgDamage',
+      'Highest Avg Damage',
+      ratePool === regular ? 'Average damage per battle (2+ PBs)' : 'Average damage per battle',
+      'positive',
+      ratePool
+        .filter((p) => Number(p.avgDamage ?? 0) > 0)
+        .sort((a, b) => Number(b.avgDamage) - Number(a.avgDamage) || Number(b.battles) - Number(a.battles)),
+      (p) => ({
+        value: Number(p.avgDamage),
+        display: fmtCompactDmg(Number(p.avgDamage)),
+        sub: `Best ${fmtCompactDmg(Number(p.bestDamage ?? 0))} · ${p.battles} battles`,
+      }),
+    ),
+    makeBoard(
+      'bestKd',
+      'Best K / D Ratio',
+      ratePool === regular ? 'Kills per death (2+ PBs)' : 'Kills per death',
+      'positive',
+      ratePool
+        .filter((p) => Number(p.totalKills ?? 0) > 0)
+        .sort((a, b) => Number(b.kdRatio) - Number(a.kdRatio) || Number(b.totalKills) - Number(a.totalKills) || Number(a.totalDeaths) - Number(b.totalDeaths)),
+      (p) => ({
+        value: Number(p.kdRatio),
+        display: `${Number(p.kdRatio).toFixed(2)}`,
+        sub: `${p.totalKills}K / ${p.totalDeaths}D`,
+      }),
+    ),
+    makeBoard(
+      'mostKills',
+      'Most Kills',
+      'Total enemy ships sunk',
+      'positive',
+      scored
+        .filter((p) => Number(p.totalKills ?? 0) > 0)
+        .sort((a, b) => Number(b.totalKills) - Number(a.totalKills) || Number(b.kdRatio) - Number(a.kdRatio)),
+      (p) => ({
+        value: Number(p.totalKills),
+        display: fmtCount(Number(p.totalKills)),
+        sub: `${p.totalKills}K / ${p.totalDeaths}D · ${p.battles} battles`,
+      }),
+    ),
+    makeBoard(
+      'mostAttended',
+      'Most PBs Attended',
+      'Active port battle turnout',
+      'positive',
+      players
+        .filter((p) => Number(p?.attendance?.pbAttended ?? p?.battles ?? 0) > 0)
+        .sort((a, b) => Number(b.attendance?.pbAttended ?? b.battles ?? 0) - Number(a.attendance?.pbAttended ?? a.battles ?? 0) || Number(b.score ?? 0) - Number(a.score ?? 0)),
+      (p) => {
+        const count = Number(p.attendance?.pbAttended ?? p.battles ?? 0);
+        return {
+          value: count,
+          display: `${count} PBs`,
+          sub: `${p.attendance?.uniquePorts ?? 0} ports · ${p.attendance?.uniqueTimers ?? 0} timers`,
+        };
+      },
+    ),
+  ];
+
+  const avgDeaths = (p: any) => Number(p.totalDeaths ?? 0) / Math.max(1, Number(p.battles ?? 1));
+  const lowlights: Top10Board[] = [
+    makeBoard(
+      'mostDeaths',
+      'Most Deaths',
+      'Highest total sinkings suffered',
+      'negative',
+      scored
+        .filter((p) => Number(p.totalDeaths ?? 0) > 0)
+        .sort((a, b) => Number(b.totalDeaths) - Number(a.totalDeaths) || Number(b.battles) - Number(a.battles)),
+      (p) => ({
+        value: Number(p.totalDeaths),
+        display: `${p.totalDeaths}D`,
+        sub: `${p.totalKills}K / ${p.totalDeaths}D · ${p.battles} battles`,
+      }),
+    ),
+    makeBoard(
+      'highestAvgDeaths',
+      'Most Deaths / Battle',
+      ratePool === regular ? 'Average deaths per battle (2+ PBs)' : 'Average deaths per battle',
+      'negative',
+      ratePool
+        .filter((p) => Number(p.totalDeaths ?? 0) > 0)
+        .sort((a, b) => avgDeaths(b) - avgDeaths(a) || Number(b.totalDeaths) - Number(a.totalDeaths)),
+      (p) => ({
+        value: Math.round(avgDeaths(p) * 100) / 100,
+        display: `${avgDeaths(p).toFixed(2)}/PB`,
+        sub: `${p.totalDeaths} deaths in ${p.battles} battles`,
+      }),
+    ),
+    makeBoard(
+      'mostLosses',
+      'Most Losses',
+      'Most defeats on parsed scoreboards',
+      'negative',
+      scored
+        .filter((p) => Number(p.losses ?? 0) > 0)
+        .sort((a, b) => Number(b.losses) - Number(a.losses) || Number(a.totalDamage) - Number(b.totalDamage)),
+      (p) => ({
+        value: Number(p.losses),
+        display: `${p.losses}L`,
+        sub: `${p.wins}W – ${p.losses}L · ${p.winRate ?? 0}%`,
+      }),
+    ),
+    makeBoard(
+      'worstKd',
+      'Lowest K / D Ratio',
+      ratePool === regular ? 'Lowest kills per death (2+ PBs)' : 'Lowest kills per death',
+      'negative',
+      ratePool
+        .filter((p) => Number(p.totalDeaths ?? 0) > 0)
+        .sort((a, b) => Number(a.kdRatio) - Number(b.kdRatio) || Number(b.totalDeaths) - Number(a.totalDeaths)),
+      (p) => ({
+        value: Number(p.kdRatio),
+        display: `${Number(p.kdRatio).toFixed(2)}`,
+        sub: `${p.totalKills}K / ${p.totalDeaths}D`,
+      }),
+    ),
+    makeBoard(
+      'lowestAvgDamage',
+      'Lowest Avg Damage',
+      ratePool === regular ? 'Lowest damage per battle (2+ PBs)' : 'Lowest damage per battle',
+      'negative',
+      ratePool
+        .filter((p) => Number(p.battles ?? 0) > 0)
+        .sort((a, b) => Number(a.avgDamage) - Number(b.avgDamage) || Number(b.battles) - Number(a.battles)),
+      (p) => ({
+        value: Number(p.avgDamage),
+        display: fmtCompactDmg(Number(p.avgDamage)),
+        sub: `${p.battles} battles · ${p.wins}W–${p.losses}L`,
+      }),
+    ),
+    makeBoard(
+      'lowestWinRate',
+      'Lowest Win Rate',
+      ratePool === regular ? 'Lowest decided win % (2+ PBs)' : 'Lowest decided win %',
+      'negative',
+      ratePool
+        .filter((p) => Number(p.wins ?? 0) + Number(p.losses ?? 0) > 0 && p.winRate != null && (Number(p.losses ?? 0) > 0 || Number(p.winRate) < 100))
+        .sort((a, b) => Number(a.winRate) - Number(b.winRate) || Number(b.losses) - Number(a.losses)),
+      (p) => ({
+        value: Number(p.winRate),
+        display: `${p.winRate}%`,
+        sub: `${p.wins}W – ${p.losses}L`,
+      }),
+    ),
+  ];
+
+  return { highlights, lowlights };
 }
 
 export type MatchMethod = 'manual_link' | 'profile_ign' | 'signup' | 'discord_nick' | 'fuzzy' | 'unmatched';

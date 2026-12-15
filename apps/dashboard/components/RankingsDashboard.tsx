@@ -6,10 +6,11 @@ import { api, fmt, rateLabel } from "./port-battles/helpers";
 import styles from "./RankingsDashboard.module.css";
 
 type Side = "ALLY" | "ENEMY" | "ALL";
-type ViewTab = "players" | "attendance" | "ship" | "rate" | "port" | "size" | "enemyGuild" | "faction" | "timer";
+type ViewTab = "players" | "top10" | "attendance" | "ship" | "rate" | "port" | "size" | "enemyGuild" | "faction" | "timer";
 
 const VIEW_TABS: [ViewTab, string][] = [
   ["players", "Leaderboard"],
+  ["top10", "Top 10"],
   ["attendance", "Attendance"],
   ["ship", "By Ship"],
   ["rate", "By Rate"],
@@ -361,7 +362,6 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
             <option value="attendance">Attendance</option>
             <option value="damage">Avg Damage</option>
             <option value="totalDamage">Total Damage</option>
-            <option value="xp">Avg XP</option>
             <option value="kills">Total Kills</option>
             <option value="kd">K/D Ratio</option>
             <option value="winRate">Win Rate</option>
@@ -391,7 +391,6 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                   <th className={styles.num}>Win %</th>
                   <th className={styles.num}>Avg Dmg</th>
                   <th className={styles.num}>Total Dmg</th>
-                  <th className={styles.num}>Avg XP</th>
                   <th className={styles.num}>K / D</th>
                   <th className={styles.num}>Admirals</th>
                   <th>Top Ship</th>
@@ -401,7 +400,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
               <tbody>
                 {leaderboard.length === 0 ? (
                   <tr>
-                    <td colSpan={isOfficer ? 13 : 12} className={styles.muted}>
+                    <td colSpan={isOfficer ? 12 : 11} className={styles.muted}>
                       No rankings data matches these filters yet. Upload AAR battle screenshots or click “Scan all AARs”.
                     </td>
                   </tr>
@@ -433,7 +432,12 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                             {p.rating ?? "–"}
                           </span>
                           {p.ratingSource && (
-                            <span className={styles.sourceTag}>{p.ratingSource === "manual" ? "M" : "A"}</span>
+                            <span
+                              className={styles.sourceTag}
+                              title={p.ratingSource === "manual" ? "Manual officer override" : "Automatic rating from AAR scoreboards"}
+                            >
+                              {p.ratingSource === "manual" ? "Manual" : "Auto"}
+                            </span>
                           )}
                         </td>
                       )}
@@ -442,7 +446,6 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                       <td className={styles.num}>{p.winRate != null ? `${p.winRate}%` : "—"}</td>
                       <td className={styles.num}>{fmtDmg(p.avgDamage)}</td>
                       <td className={styles.num}>{fmtDmg(p.totalDamage)}</td>
-                      <td className={styles.num}>{fmtNum(p.avgXp)}</td>
                       <td className={styles.num}>
                         {p.totalKills} / {p.totalDeaths} ({p.kdRatio})
                       </td>
@@ -458,6 +461,60 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
             </table>
           </div>
         </section>
+      ) : tab === "top10" ? (
+        <div className={styles.top10Sections}>
+          {(
+            [
+              ["highlights", "Top 10 — Hall of Fame", "Best marks across the selected side and filters", data?.top10?.highlights ?? []],
+              ["lowlights", "Top 10 — Hall of Shame", "Rough numbers, heavy casualties, and tough streaks", data?.top10?.lowlights ?? []],
+            ] as const
+          ).map(([sectionKey, heading, sub, boards]) => (
+            <section key={sectionKey} className={styles.top10Section} aria-label={heading}>
+              <div className={styles.top10Head}>
+                <div>
+                  <h2>{heading}</h2>
+                  <p>{sub}</p>
+                </div>
+              </div>
+              <div className={styles.top10Grid}>
+                {boards.map((board: any) => (
+                  <article
+                    key={board.key}
+                    className={`${styles.top10Card} ${board.tone === "negative" ? styles.top10CardNegative : ""}`}
+                  >
+                    <header className={styles.top10CardHead}>
+                      <strong>{board.title}</strong>
+                      <small>{board.subtitle}</small>
+                    </header>
+                    {board.entries?.length ? (
+                      <ol className={styles.top10List}>
+                        {board.entries.map((entry: any) => (
+                          <li key={`${board.key}-${entry.playerKey}`} className={styles.top10Row}>
+                            <span className={styles.top10Rank}>#{entry.rank}</span>
+                            <button
+                              type="button"
+                              className={styles.top10Player}
+                              onClick={() => setSelectedPlayerKey(entry.playerKey)}
+                            >
+                              <span>
+                                {entry.guildTag && <small>[{entry.guildTag}]</small>}
+                                {entry.name}
+                              </span>
+                              <small className={styles.top10Sub}>{entry.subtext}</small>
+                            </button>
+                            <span className={styles.top10Metric}>{entry.displayValue}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className={styles.muted}>No qualifying records in this slice yet.</p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
       ) : tab === "attendance" ? (
         <section className={styles.tableCard}>
           <div className={styles.tableScroll}>
@@ -554,10 +611,6 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                   <div>
                     <small>Avg Damage</small>
                     <b>{fmtDmg(g.avgDamage)}</b>
-                  </div>
-                  <div>
-                    <small>Avg XP</small>
-                    <b>{fmtNum(g.avgXp)}</b>
                   </div>
                   <div>
                     <small>W / L</small>
@@ -777,7 +830,6 @@ function PlayerDetailModal({ playerKey, onClose }: { playerKey: string; onClose:
                       <th>Size / Vs</th>
                       <th>Ship</th>
                       <th className={styles.num}>Rank</th>
-                      <th className={styles.num}>XP</th>
                       <th className={styles.num}>Damage</th>
                       <th className={styles.num}>K / D</th>
                     </tr>
@@ -800,7 +852,6 @@ function PlayerDetailModal({ playerKey, onClose }: { playerKey: string; onClose:
                           #{h.rankInSide}
                           {h.isFleetAdmiral ? " ★" : ""}
                         </td>
-                        <td className={styles.num}>{fmtNum(h.xp)}</td>
                         <td className={styles.num}>{fmtDmg(h.damage)}</td>
                         <td className={styles.num}>
                           {h.kills} / {h.deaths}
