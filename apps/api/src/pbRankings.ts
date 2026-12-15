@@ -574,6 +574,13 @@ async function parseBattleAarScreenshotsInner(
     const battleSizeLabel = battle.team_size ? `${battle.team_size}v${battle.team_size}` : `${Math.max(allyList.length, enemyList.length)}v${Math.max(allyList.length, enemyList.length)}`;
     const reporterKey = merged.reporterName ? normalizeIgn(merged.reporterName) : null;
     const reporterShipInfo = resolveShipInfo(merged.reporterShip, shipsByKey);
+    const reporterShipByKey = new Map<string, { name: string | null; rate: number | null }>();
+    for (const rs of merged.reporterShips ?? []) {
+      const resolved = resolveShipInfo(rs.ship, shipsByKey);
+      if (resolved.name && !reporterShipByKey.has(rs.nameKey)) {
+        reporterShipByKey.set(rs.nameKey, resolved);
+      }
+    }
     const friendlyWon = (effectiveReviewResult ?? merged.outcome) === 'WIN';
     const hasAdmiralMedal = Boolean(merged.topMedal && /admiral/i.test(merged.topMedal));
     const ownerTag = battleOwnerGuildTag(battle, guilds);
@@ -607,9 +614,12 @@ async function parseBattleAarScreenshotsInner(
 
         let shipName: string | null = old?.ship_name ?? null;
         let shipRate: number | null = old?.ship_rate != null ? Number(old.ship_rate) : null;
-        if (!shipName && isReporter && reporterShipInfo.name) {
-          shipName = reporterShipInfo.name;
-          shipRate = reporterShipInfo.rate;
+        if (!shipName) {
+          const directRepShip = reporterShipByKey.get(r.ignKey) ?? (isReporter && reporterShipInfo.name ? reporterShipInfo : null);
+          if (directRepShip?.name) {
+            shipName = directRepShip.name;
+            shipRate = directRepShip.rate;
+          }
         }
         if (!shipName && signup?.build_ship_key) {
           const bShip = resolveShipInfo(signup.build_ship_key, shipsByKey);
