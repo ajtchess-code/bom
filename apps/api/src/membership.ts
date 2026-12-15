@@ -5,6 +5,7 @@ import {z} from 'zod';
 import sharp from 'sharp';
 import {db,many,oneOrNone} from '@bom/db';
 import {discordAccess,discordContext,hasDashboardAdminAccess} from './authz.js';
+import {checkAssignableRoles,getRoleAuthorityContext,validateRoleAuthority} from './roleAssign.js';
 import {sentinelRecord} from './sentinel.js';
 import {collapseDuplicateLeadingTags,nicknameBase,proposedNickname} from './prefixHygiene.js';
 
@@ -160,6 +161,19 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     const configured=Object.values(roles).filter(Boolean);
     if(new Set(configured).size!==configured.length)return reply.code(400).send({error:'BOM and BoM 2 membership/AFK roles must all be distinct.'});
     if(Boolean(roles.second)!==Boolean(roles.secondAfk))return reply.code(400).send({error:'Configure both BoM 2 member and BoM 2 AFK roles, or leave both empty.'});
+    const autoAssignedRoleIds=[b.tradeRoleId,b.memberRoleId,b.allianceRoleId,b.afkRoleId,b.bom2MemberRoleId,b.bom2AfkRoleId,...(b.leaveMemberRoleIds??[])].filter((v):v is string=>Boolean(v));
+    const configuredRoleIds=[b.diplomacyRoleId,b.customRoleApprovalRoleId,b.customRoleAnchorRoleId,b.profileReminderRoleId,b.leaveOfficerRoleId,...(b.officerRoleIds??[])].filter((v):v is string=>Boolean(v));
+    if(autoAssignedRoleIds.length||configuredRoleIds.length){
+      const authCtx=await getRoleAuthorityContext(guildId,userId(req));
+      if(autoAssignedRoleIds.length){
+        const check=validateRoleAuthority(authCtx,autoAssignedRoleIds,{actorId:userId(req)});
+        if(!check.ok)return reply.code(check.status).send({error:check.error,message:check.message});
+      }
+      if(configuredRoleIds.length){
+        const check=validateRoleAuthority(authCtx,configuredRoleIds,{actorId:userId(req),allowOwnerHigherRoles:true});
+        if(!check.ok)return reply.code(check.status).send({error:check.error,message:check.message});
+      }
+    }
     const mapping:any={welcomeEnabled:'welcome_enabled',welcomeChannelId:'welcome_channel_id',applicationUrl:'application_url',tradeUrl:'trade_url',tradeRoleId:'trade_role_id',diplomacyEnabled:'diplomacy_enabled',diplomacyCategoryId:'diplomacy_category_id',diplomacyRoleId:'diplomacy_role_id',diplomacyArchiveChannelId:'diplomacy_archive_channel_id',diplomacyVoiceEnabled:'diplomacy_voice_enabled',customRolesEnabled:'custom_roles_enabled',customRoleApprovalChannelId:'custom_role_approval_channel_id',customRoleApprovalRoleId:'custom_role_approval_role_id',customRoleAnchorRoleId:'custom_role_anchor_role_id',memberRoleId:'member_role_id',allianceRoleId:'alliance_role_id',memberConsoleChannelId:'member_console_channel_id',rosterEnabled:'roster_enabled',profileReminderRoleId:'profile_reminder_role_id',officerRoleIds:'officer_role_ids',leaveEnabled:'leave_enabled',leaveOfficerRoleId:'leave_officer_role_id',leaveReminderChannelId:'leave_reminder_channel_id',afkRoleId:'afk_role_id',bom2MemberRoleId:'bom2_member_role_id',bom2AfkRoleId:'bom2_afk_role_id',leaveMemberRoleIds:'leave_member_role_ids'};
     const assignments:string[]=[],values:any[]=[guildId];for(const [key,column] of Object.entries(mapping)){if(!(key in b))continue;let value=(b as any)[key];if(key==='officerRoleIds'||key==='leaveMemberRoleIds')value=JSON.stringify(value??[]);values.push(value);assignments.push(`${column}=$${values.length}${key==='officerRoleIds'||key==='leaveMemberRoleIds'?'::jsonb':''}`);}values.push(userId(req));assignments.push(`updated_by=$${values.length}`,'updated_at=NOW()');if(assignments.length)await db.query(`UPDATE membership_settings SET ${assignments.join(',')} WHERE guild_id=$1`,values);
     await sentinelRecord({source:'bom',category:'membership',action:'membership.settings.updated',actorId:userId(req),metadata:{keys:Object.keys(b)}});return {ok:true};});
@@ -249,6 +263,10 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     if(b.applyPrefix){if(matching.length>1)return reply.code(409).send({error:'multiple_guild_roles_manual_resolution_required'});await applyPrefixToMember(guildId,member,rules,positions);}
     const granted:string[]=[];
     if(b.applyConnections){const required=[...new Set(connections.filter(c=>held.has(String(c.source_role_id))).flatMap(c=>json<string[]>(c.destination_role_ids,[])).filter(id=>!held.has(id)))];
+      if(required.length){
+        const check=await checkAssignableRoles(guildId,userId(req),required,{targetId:uid});
+        if(!check.ok)return reply.code(check.status).send({error:check.error,message:check.message});
+      }
       for(const id of required){await discord(`/guilds/${guildId}/members/${uid}/roles/${id}`,{method:'PUT',body:''});granted.push(id);}}
     await sentinelRecord({source:'bom',category:'membership',action:'membership.audit.correction',actorId:userId(req),targetId:uid,metadata:{prefix:b.applyPrefix,granted}});
     return {ok:true,granted};
@@ -286,6 +304,11 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
       if(current!==expected){await discord(`/guilds/${guildId}/members/${uid}`,{method:'PATCH',body:JSON.stringify({nick:expected})});changedNickname=true;}}
     if(b.fixConnections){const required=[...new Set<string>(connections.filter((x:any)=>held.has(String(x.source_role_id))).flatMap((x:any)=>json<string[]>(x.destination_role_ids,[])).map(String))].filter((id:string)=>!held.has(id));
       const valid=new Set<string>((context.roles??[]).map((x:any)=>String(x.id)));
+      const validRequired=required.filter(id=>valid.has(id));
+      if(validRequired.length){
+        const check=await checkAssignableRoles(guildId,userId(req),validRequired,{targetId:uid});
+        if(!check.ok)return reply.code(check.status).send({error:check.error,message:check.message});
+      }
       for(const roleId of required){if(!valid.has(roleId)){failures.push(`${roleId}: missing role`);continue;}
         try{await discord(`/guilds/${guildId}/members/${uid}/roles/${roleId}`,{method:'PUT',body:''});addedRoles.push(roleId);}catch(e:any){failures.push(`${roleId}: ${String(e.message??e).slice(0,100)}`);}}
     }
@@ -297,7 +320,7 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
   app.delete('/v1/membership/prefixes/:roleId',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const before=await knownPrefixes(guildId);await db.query(`DELETE FROM guild_prefix_rules WHERE guild_id=$1 AND role_id=$2`,[guildId,String(req.params.roleId)]);const [members,ctx,rules]=await Promise.all([allMembers(guildId),discordContext(),knownPrefixes(guildId)]),positions=new Map<string,number>((ctx.roles??[]).map((r:any)=>[String(r.id),Number(r.position??0)])),stripRules=[...before,...rules];for(const m of members.filter((x:any)=>!x.user?.bot))await applyPrefixToMember(guildId,m,rules,positions,stripRules);await sentinelRecord({source:'bom',category:'membership',action:'guild_prefix.removed',actorId:userId(req),targetId:String(req.params.roleId)});return {ok:true};});
 
   app.get('/v1/membership/connections',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;return (await many<any>(`SELECT * FROM role_connections WHERE guild_id=$1`,[guildId])).map((x:any)=>({...x,destination_role_ids:json(x.destination_role_ids,[])}));});
-  app.put('/v1/membership/connections/:sourceRoleId',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const b=z.object({destinationRoleIds:z.array(z.string()).max(5)}).parse(req.body??{}),source=String(req.params.sourceRoleId),dest=[...new Set<string>((b.destinationRoleIds??[]) as string[])].filter(x=>x!==source);if(!dest.length){await db.query(`DELETE FROM role_connections WHERE guild_id=$1 AND source_role_id=$2`,[guildId,source]);await sentinelRecord({source:'bom',category:'membership',action:'role_connection.removed',actorId:userId(req),targetId:source});return {ok:true,removed:true};}await db.query(`INSERT INTO role_connections(guild_id,source_role_id,destination_role_ids,updated_by) VALUES($1,$2,$3::jsonb,$4) ON CONFLICT(guild_id,source_role_id) DO UPDATE SET destination_role_ids=EXCLUDED.destination_role_ids,updated_by=EXCLUDED.updated_by,updated_at=NOW()`,[guildId,source,JSON.stringify(dest),userId(req)]);const members=await allMembers(guildId);for(const m of members.filter((x:any)=>!x.user?.bot&&(x.roles??[]).includes(source)))for(const roleId of dest)if(!(m.roles??[]).includes(roleId))await discord(`/guilds/${guildId}/members/${m.user.id}/roles/${roleId}`,{method:'PUT',body:''}).catch(()=>{});await sentinelRecord({source:'bom',category:'membership',action:'role_connection.saved',actorId:userId(req),targetId:source,metadata:{destinationRoleIds:dest}});return {ok:true};});
+  app.put('/v1/membership/connections/:sourceRoleId',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const b=z.object({destinationRoleIds:z.array(z.string()).max(5)}).parse(req.body??{}),source=String(req.params.sourceRoleId),dest=[...new Set<string>((b.destinationRoleIds??[]) as string[])].filter(x=>x!==source);if(!dest.length){await db.query(`DELETE FROM role_connections WHERE guild_id=$1 AND source_role_id=$2`,[guildId,source]);await sentinelRecord({source:'bom',category:'membership',action:'role_connection.removed',actorId:userId(req),targetId:source});return {ok:true,removed:true};}const check=await checkAssignableRoles(guildId,userId(req),dest);if(!check.ok)return reply.code(check.status).send({error:check.error,message:check.message});await db.query(`INSERT INTO role_connections(guild_id,source_role_id,destination_role_ids,updated_by) VALUES($1,$2,$3::jsonb,$4) ON CONFLICT(guild_id,source_role_id) DO UPDATE SET destination_role_ids=EXCLUDED.destination_role_ids,updated_by=EXCLUDED.updated_by,updated_at=NOW()`,[guildId,source,JSON.stringify(dest),userId(req)]);const members=await allMembers(guildId);for(const m of members.filter((x:any)=>!x.user?.bot&&(x.roles??[]).includes(source)))for(const roleId of dest)if(!(m.roles??[]).includes(roleId))await discord(`/guilds/${guildId}/members/${m.user.id}/roles/${roleId}`,{method:'PUT',body:''}).catch(()=>{});await sentinelRecord({source:'bom',category:'membership',action:'role_connection.saved',actorId:userId(req),targetId:source,metadata:{destinationRoleIds:dest}});return {ok:true};});
   app.delete('/v1/membership/connections/:sourceRoleId',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const source=String(req.params.sourceRoleId);await db.query(`DELETE FROM role_connections WHERE guild_id=$1 AND source_role_id=$2`,[guildId,source]);await sentinelRecord({source:'bom',category:'membership',action:'role_connection.removed',actorId:userId(req),targetId:source});return {ok:true};});
 
   app.post('/v1/membership/remind',async(req:any,reply:any)=>{if(!await rosterManager(userId(req),guildId))return reply.code(403).send({error:'roster_manager_required'});const b=z.object({userIds:z.array(z.string()).min(1).max(100)}).parse(req.body??{});let sent=0;for(const uid of b.userIds){await dm(uid,`Your Band of Misfits roster profile needs an update. Please review your captain name, rank and ships here:\n${dashboard}/dashboard/members`);await db.query(`UPDATE member_profiles SET last_reminded_at=NOW() WHERE guild_id=$1 AND user_id=$2`,[guildId,uid]);sent++;}await sentinelRecord({source:'bom',category:'membership',action:'member.profile.reminded',actorId:userId(req),metadata:{count:sent,userIds:b.userIds.slice(0,100)}});return {ok:true,sent};});
@@ -336,6 +359,8 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     const held=new Set<string>((member.roles??[]).map(String));
     if(held.has(target)&&!held.has(other))return reply.code(409).send({error:'Member already has exactly one configured membership role. No change needed.'});
     const roleById=new Map<string,any>(roles.map((r:any)=>[String(r.id),r]));
+    const check=await checkAssignableRoles(guildId,userId(req),[target,...(held.has(other)?[other]:[])],{targetId:uid});
+    if(!check.ok)return reply.code(check.status).send({error:check.error,message:check.message});
     for(const id of [target,...(held.has(other)?[other]:[])]){
       if(!roleById.has(id))return reply.code(409).send({error:`Configured role ${id} does not exist.`});
       if(roleById.get(id)?.managed)return reply.code(409).send({error:`Role ${id} is managed by another integration.`});

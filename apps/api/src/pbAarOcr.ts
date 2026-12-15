@@ -10,7 +10,7 @@ type Bbox = { x0: number; y0: number; x1: number; y1: number };
 type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
-const POOL_SIZE = Math.min(4, Math.max(2, Math.floor((cpus()?.length || 4) / 2)));
+const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
 
 type PoolEntry = { worker: any; busy: boolean };
 let poolPromise: Promise<PoolEntry[]> | null = null;
@@ -259,6 +259,7 @@ async function preprocessCrop(
   return pipe
     .negate({ alpha: false })
     .extend({ top: 18, bottom: 18, left: 18, right: 18, background: '#ffffff' })
+    .withMetadata({ density: 150 })
     .png()
     .toBuffer();
 }

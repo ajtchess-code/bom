@@ -179,7 +179,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
               <th>#</th>
               <th>Captain</th>
               <th>Ship</th>
-              <th className={styles.num}>XP</th>
               <th className={styles.num}>Damage</th>
               <th className={styles.num}>K / D</th>
             </tr>
@@ -233,7 +232,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
                     <span>{r.shipName ?? (r.shipRate ? `Rate ${r.shipRate}` : "—")}</span>
                   )}
                 </td>
-                <td className={styles.num}>{fmtNum(r.xp)}</td>
                 <td className={styles.num} title={fmtNum(r.damage)}>
                   {fmtDmg(r.damage)}
                 </td>

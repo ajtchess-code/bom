@@ -18,22 +18,21 @@ async function discord(path:string,init:RequestInit&{reason?:string}={}){
 }
 
 let botId:string|null=null;
-async function roleContext(guildId:string,actorId?:string){
-  botId??=String((await discord('/users/@me')).id);
-  const [guild,roles,me,actorMember]=await Promise.all([
-    discord(`/guilds/${guildId}`),
-    discord(`/guilds/${guildId}/roles`),
-    discord(`/guilds/${guildId}/members/${botId}`),
-    actorId&&idOk(actorId)?discord(`/guilds/${guildId}/members/${actorId}`).catch(()=>null):Promise.resolve(null)
-  ]);
+export type RoleAuthorityEntry={id:string;name:string;color:string|null;position:number;assignable:boolean;why:string|null;powerful:boolean};
+export type RoleAuthorityContext={roles:RoleAuthorityEntry[];rolesById:Map<string,RoleAuthorityEntry>;actorIsOwner:boolean;actorCanManageRoles:boolean;actorTop:number;targetIsOwner:boolean;targetTop:number};
+
+export function evaluateRoleAuthority(params:{guildId:string;guildOwnerId?:string|null;roles:any[];botRoleIds:string[];actorId?:string;actorRoleIds?:string[]|null;targetId?:string;targetRoleIds?:string[]|null;actorIsDashboardOwner?:boolean}):RoleAuthorityContext{
+  const {guildId,guildOwnerId,roles,botRoleIds,actorId,actorRoleIds,targetId,targetRoleIds,actorIsDashboardOwner}=params;
   const pos=new Map<string,number>(roles.map((r:any)=>[String(r.id),Number(r.position)]));
-  const botTop=Math.max(0,...(me.roles??[]).map((id:string)=>pos.get(String(id))??0));
-  const actorIsOwner=Boolean(actorId&&(String(guild?.owner_id)===actorId||isDashboardOwner(actorId)));
-  const actorRoleSet=new Set<string>([guildId,...(actorMember?.roles??[]).map(String)]);
+  const botTop=Math.max(0,...botRoleIds.map((id:string)=>pos.get(String(id))??0));
+  const actorIsOwner=Boolean(actorId&&(String(guildOwnerId??'')===actorId||actorIsDashboardOwner));
+  const actorRoleSet=new Set<string>([guildId,...(actorRoleIds??[]).map(String)]);
   let actorPerms=0n;
   for(const r of roles)if(actorRoleSet.has(String(r.id)))actorPerms|=BigInt(r.permissions??'0');
   const actorCanManageRoles=actorIsOwner||Boolean(actorPerms&(ADMINISTRATOR|MANAGE_ROLES));
-  const actorTop=actorIsOwner?Number.MAX_SAFE_INTEGER:Math.max(0,...(actorMember?.roles??[]).map((id:string)=>pos.get(String(id))??0));
+  const actorTop=actorIsOwner?Number.MAX_SAFE_INTEGER:Math.max(0,...(actorRoleIds??[]).map((id:string)=>pos.get(String(id))??0));
+  const targetIsOwner=Boolean(targetId&&String(guildOwnerId??'')===targetId);
+  const targetTop=Math.max(0,...(targetRoleIds??[]).map((id:string)=>pos.get(String(id))??0));
   const list=roles.filter((r:any)=>String(r.id)!==guildId).sort((a:any,b:any)=>b.position-a.position).map((r:any)=>{
     const perms=BigInt(r.permissions??'0'),powerful=Boolean(perms&(ADMINISTRATOR|MANAGE_ROLES|MANAGE_GUILD));
     const why=r.managed
@@ -47,8 +46,57 @@ async function roleContext(guildId:string,actorId?:string){
             :null;
     return {id:String(r.id),name:r.name,color:r.color?`#${Number(r.color).toString(16).padStart(6,'0')}`:null,position:r.position,assignable:!why,why,powerful};
   });
-  return {roles:list,actorIsOwner,actorCanManageRoles,actorTop};
+  return {roles:list,rolesById:new Map(list.map(r=>[r.id,r])),actorIsOwner,actorCanManageRoles,actorTop,targetIsOwner,targetTop};
 }
+
+export function validateRoleAuthority(ctx:RoleAuthorityContext,roleIds:string[],opts:{actorId?:string;targetId?:string;allowOwnerHigherRoles?:boolean}={}){
+  const {actorId,targetId,allowOwnerHigherRoles}=opts;
+  if(targetId&&targetId!==actorId&&!ctx.actorIsOwner&&(ctx.targetIsOwner||ctx.targetTop>=ctx.actorTop)){
+    return {ok:false as const,status:403,error:'target_outranks_actor',message:'You cannot modify roles of a member whose highest role is at or above yours.'};
+  }
+  for(const rawId of roleIds){
+    const rid=String(rawId);
+    const role=ctx.rolesById.get(rid);
+    if(!role)return {ok:false as const,status:404,error:'role_not_found',message:`Role ${rid} no longer exists or cannot be assigned.`};
+    if(!(allowOwnerHigherRoles&&ctx.actorIsOwner)){
+      if(!role.assignable)return {ok:false as const,status:403,error:'role_not_assignable',message:`Cannot use “${role.name}”: ${role.why}.`};
+      if(!ctx.actorIsOwner&&role.powerful)return {ok:false as const,status:403,error:'privileged_role_forbidden',message:`You cannot configure or assign privileged role “${role.name}”.`};
+    }
+  }
+  return {ok:true as const};
+}
+
+async function roleContext(guildId:string,actorId?:string,targetId?:string){
+  botId??=String((await discord('/users/@me')).id);
+  const [guild,roles,me,actorMember,targetMember]=await Promise.all([
+    discord(`/guilds/${guildId}`),
+    discord(`/guilds/${guildId}/roles`),
+    discord(`/guilds/${guildId}/members/${botId}`),
+    actorId&&idOk(actorId)?discord(`/guilds/${guildId}/members/${actorId}`).catch(()=>null):Promise.resolve(null),
+    targetId&&idOk(targetId)?discord(`/guilds/${guildId}/members/${targetId}`):Promise.resolve(null)
+  ]);
+  return evaluateRoleAuthority({
+    guildId,
+    guildOwnerId:guild?.owner_id,
+    roles,
+    botRoleIds:(me.roles??[]).map(String),
+    actorId,
+    actorRoleIds:actorMember?.roles?.map(String)??null,
+    targetId,
+    targetRoleIds:targetMember?.roles?.map(String)??null,
+    actorIsDashboardOwner:actorId?isDashboardOwner(actorId):false
+  });
+}
+
+export async function getRoleAuthorityContext(guildId:string,actorId?:string,targetId?:string){
+  return roleContext(guildId,actorId,targetId);
+}
+
+export async function checkAssignableRoles(guildId:string,actorId:string|undefined,roleIds:string[],opts:{targetId?:string;allowOwnerHigherRoles?:boolean}={}){
+  const ctx=await roleContext(guildId,actorId,opts.targetId);
+  return validateRoleAuthority(ctx,roleIds,{actorId,targetId:opts.targetId,allowOwnerHigherRoles:opts.allowOwnerHigherRoles});
+}
+
 const shape=(m:any)=>({id:String(m.user?.id),name:m.nick??m.user?.global_name??m.user?.username,username:m.user?.username,avatar:m.user?.avatar?`https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=64`:null,bot:Boolean(m.user?.bot),roles:(m.roles??[]).map(String)});
 
 export function registerRoleAssignRoutes(app:any,{guildId,requireAdmin,userId}:{guildId:string;requireAdmin:any;userId:(req:any)=>string}){
@@ -70,8 +118,9 @@ export function registerRoleAssignRoutes(app:any,{guildId,requireAdmin,userId}:{
     if(!idOk(uid)||!idOk(rid))return reply.code(400).send({error:'invalid_id'});
     try{
       const actor=userId(req);
-      const ctx=await roleContext(guildId,actor),role=ctx.roles.find((r:any)=>r.id===rid);
+      const ctx=await roleContext(guildId,actor,uid),role=ctx.roles.find((r:any)=>r.id===rid);
       if(!role)return reply.code(404).send({error:'role_not_found',message:'That role no longer exists.'});
+      if(uid!==actor&&!ctx.actorIsOwner&&(ctx.targetIsOwner||ctx.targetTop>=ctx.actorTop))return reply.code(403).send({error:'target_outranks_actor',message:'You cannot modify roles of a member whose highest role is at or above yours.'});
       if(!role.assignable)return reply.code(403).send({error:'role_not_assignable',message:`Cannot change “${role.name}”: ${role.why}.`});
       if(method==='PUT'&&uid===actor&&!ctx.actorIsOwner&&role.powerful)return reply.code(403).send({error:'self_escalation_forbidden',message:'You cannot assign a privileged role to yourself.'});
       await discord(`/guilds/${guildId}/members/${uid}/roles/${rid}`,{method,body:method==='PUT'?'':undefined,reason:`${method==='PUT'?'Added':'Removed'} from the dashboard by ${actor}`});

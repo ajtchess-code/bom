@@ -9,13 +9,17 @@ function scryptAsync(password: string, salt: Buffer): Promise<Buffer> {
   });
 }
 
-function clientIp(req: IncomingMessage): string {
+export function clientIp(req: IncomingMessage, trustProxy = ['1', 'true'].includes(String(process.env.TRUST_PROXY ?? '').toLowerCase())): string {
   const remote = req.socket.remoteAddress ?? 'unknown';
-  if (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1') {
+  if (trustProxy && (remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1')) {
     const cf = req.headers['cf-connecting-ip'];
     if (typeof cf === 'string' && cf.trim()) return cf.trim().slice(0, 64);
     const xff = req.headers['x-forwarded-for'];
-    if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0]!.trim().slice(0, 64);
+    if (typeof xff === 'string' && xff.trim()) {
+      const parts = xff.split(',').map(s => s.trim()).filter(Boolean);
+      const rightmost = parts.at(-1);
+      if (rightmost) return rightmost.slice(0, 64);
+    }
   }
   return remote;
 }
@@ -25,7 +29,9 @@ export class DashboardServer {
   private attempts = new Map<string, { count: number; until: number }>();
   private hash: Buffer;
   private salt = randomBytes(16);
-  constructor(private manager: AccountManager, password: string, private secure: boolean, private htmlPath: string, private publicOrigin?: string) {
+  private trustProxy: boolean;
+  constructor(private manager: AccountManager, password: string, private secure: boolean, private htmlPath: string, private publicOrigin?: string, trustProxy = ['1', 'true'].includes(String(process.env.TRUST_PROXY ?? '').toLowerCase())) {
+    this.trustProxy = trustProxy;
     this.hash = scryptSync(password, this.salt, 32);
     this.server = http.createServer((req, res) => { void this.handle(req, res).catch(() => { if (!res.headersSent) this.json(res, 500, { error: 'Request failed. Check local service logs.' }); else res.end(); }); });
     this.server.requestTimeout = 120_000; this.server.headersTimeout = 15_000;
@@ -64,14 +70,28 @@ export class DashboardServer {
     for (const [key, value] of this.attempts) if (value.until <= now) this.attempts.delete(key);
     const cookie = req.headers.cookie?.match(/(?:^|;\s*)relay_session=([a-f0-9]{64})(?:;|$)/)?.[1];
     if (url.pathname === '/api/login' && req.method === 'POST') {
-      const ip = clientIp(req);
+      const ip = clientIp(req, this.trustProxy);
       const attempts = this.attempts.get(ip) ?? { count: 0, until: now + 15 * 60_000 };
-      if (attempts.count >= 10 || this.attempts.size > 10000 || this.sessions.size >= 1000) return this.json(res, 429, { error: 'Too many login attempts. Try again later.' });
-      attempts.count++; this.attempts.set(ip, attempts);
+      if (attempts.count >= 10) return this.json(res, 429, { error: 'Too many login attempts. Try again later.' });
+      attempts.count++;
+      this.attempts.delete(ip);
+      this.attempts.set(ip, attempts);
+      while (this.attempts.size > 10000) {
+        const oldestIp = this.attempts.keys().next().value;
+        if (oldestIp === undefined) break;
+        this.attempts.delete(oldestIp);
+      }
       const body = await this.body(req);
       const derived = typeof body.password === 'string' && body.password.length <= 1024 ? await scryptAsync(body.password, this.salt) : null;
       if (!derived || !timingSafeEqual(derived, this.hash)) return this.json(res, 401, { error: 'Incorrect password.' });
-      this.attempts.delete(ip); const session = randomBytes(32).toString('hex'); this.sessions.set(session, now + 8 * 3600_000);
+      this.attempts.delete(ip);
+      const session = randomBytes(32).toString('hex');
+      while (this.sessions.size >= 1000) {
+        const oldestSession = this.sessions.keys().next().value;
+        if (oldestSession === undefined) break;
+        this.sessions.delete(oldestSession);
+      }
+      this.sessions.set(session, now + 8 * 3600_000);
       res.setHeader('Set-Cookie', `relay_session=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800${this.secure ? '; Secure' : ''}`);
       return this.json(res, 200, { ok: true });
     }

@@ -246,7 +246,7 @@ function findTunnelToken(){
     try{
       const raw=readFileSync(file,"utf8").trim();
       console.log(`[startup] Cloudflare token candidate ${file} exists (${statSync(file).size} bytes).`);
-      const match=raw.match(/eyJ[A-Za-z0-9._=-]+/);
+      const match=raw.match(/eyJ[A-Za-z0-9._=+/-]+/);
       const token=(match?.[0]||raw).trim();
       if(token)return {token,source:file};
     }catch(error){console.warn(`[startup] Unable to read Cloudflare token candidate ${file}: ${error?.message??error}`);}

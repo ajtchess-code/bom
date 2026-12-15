@@ -220,9 +220,118 @@
   border-color: #8b1e1e;
 }
 .sourceTag {
-  font-size: 0.66rem;
+  font-size: 0.68rem;
   color: var(--cc-muted);
-  margin-left: 5px;
+  margin-left: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.top10Sections {
+  display: grid;
+  gap: 20px;
+}
+.top10Section {
+  display: grid;
+  gap: 12px;
+}
+.top10Head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+.top10Head p {
+  margin: 3px 0 0;
+  color: var(--cc-muted);
+  font-size: 0.86rem;
+}
+.top10Grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 12px;
+}
+.top10Card {
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+  background: var(--cc-surface);
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+.top10CardNegative {
+  border-color: rgba(217, 83, 79, 0.35);
+}
+.top10CardHead {
+  display: grid;
+  gap: 2px;
+}
+.top10CardHead strong {
+  font-size: 0.98rem;
+}
+.top10CardHead small {
+  color: var(--cc-muted);
+  font-size: 0.74rem;
+}
+.top10List {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.top10Row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: var(--cc-surface-2);
+}
+.top10Rank {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--cc-muted);
+}
+.top10Player {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  display: grid;
+  min-width: 0;
+  font: inherit;
+  font-size: 0.85rem;
+}
+.top10Player:hover {
+  color: var(--cc-accent);
+}
+.top10Player > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.top10Player small {
+  color: var(--cc-muted);
+  font-weight: 400;
+}
+.top10Sub {
+  font-size: 0.71rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.top10Metric {
+  font-weight: 700;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.top10CardNegative .top10Metric {
+  color: #eb8480;
 }
 .unlinkedPill {
   font-size: 0.68rem;

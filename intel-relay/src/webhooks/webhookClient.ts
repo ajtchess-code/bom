@@ -3,7 +3,7 @@ import type {Logger} from '../logging/logger.js';
 function statusFromError(error:any):number|null{return typeof(error?.status??error?.httpStatus)==='number'?(error.status??error.httpStatus):null;}
 function retryable(error:any){if(Number(error?.code)===50006)return false;const status=statusFromError(error);return !status||status===408||status===429||status>=500;}
 export interface WebhookMessageRef{id:string;}
-export interface DestinationPolicy{allowedGuildIds:Set<string>;blockedGuildIds?:Set<string>;}
+export interface DestinationPolicy{allowedGuildIds?:Set<string>;blockedGuildIds?:Set<string>;}
 export class ManagedWebhook{
  public health:{state:string;lastSuccess:string|null;lastAttempt:string|null;error:string|null;channelId?:string;guildId?:string}={state:'untested',lastSuccess:null,lastAttempt:null,error:null};
  private invalidWebhook:unknown=null;
@@ -15,19 +15,20 @@ export class ManagedWebhook{
  public get disabled(){return this.invalidWebhook!==null;}
  public get pending(){return this.queue.length;}
  public blockSourceGuilds(ids:Iterable<string>){this.destinationPolicy.blockedGuildIds=new Set(ids);}
- public constructor(url:string,private readonly logger:Logger,private readonly label:string,private readonly destinationPolicy:DestinationPolicy={allowedGuildIds:new Set((process.env.DESTINATION_GUILD_IDS??'').split(',').map(s=>s.trim()).filter(Boolean))}){
+ public constructor(url:string,private readonly logger:Logger,private readonly label:string,private readonly destinationPolicy:DestinationPolicy={}){
   this.url=url;this.client=new WebhookClient({url});
  }
  /** This GET uses the destination webhook token, NEVER the source account token. */
  public async verifyDestination():Promise<void>{
   try{
-   if(!this.destinationPolicy.allowedGuildIds.size)throw new Error('Destination blocked: configure BOM destination server ID.');
    const response=await fetch(this.url,{method:'GET',redirect:'error',signal:AbortSignal.timeout(10000)});
    const body=await response.json().catch(()=>({})) as any;
    if(!response.ok){const error=Object.assign(new Error('Destination access unavailable.'),{status:response.status,code:body.code});if(Number(body.code)===10015)this.invalidWebhook=error;throw error;}
-   if(!this.destinationPolicy.allowedGuildIds.has(String(body.guild_id))||this.destinationPolicy.blockedGuildIds?.has(String(body.guild_id)))throw new Error('Destination blocked: webhook is not in an approved BOM server.');
-   this.health={...this.health,state:this.health.lastSuccess?'ok':'verified',error:null,guildId:String(body.guild_id),channelId:String(body.channel_id)};
-  }catch(error:any){const status=statusFromError(error),temporary=status===null&&!String(error?.message??'').startsWith('Destination blocked')||status===429||Boolean(status&&status>=500);this.health={...this.health,state:this.invalidWebhook?'error':temporary?'delayed':'blocked',error:this.invalidWebhook?'Unknown webhook: replace this route’s destination URL.':temporary?'Destination validation temporarily unavailable; delivery is waiting.':status===403?'Destination permission missing: check destination webhook access.':'Destination validation failed. Confirm the webhook belongs to the approved BOM server.'};throw error;}
+   const guildId=String(body.guild_id??'');
+   if(this.destinationPolicy.blockedGuildIds?.has(guildId))throw new Error('Destination blocked: webhook points to a monitored source server.');
+   if(this.destinationPolicy.allowedGuildIds?.size&&!this.destinationPolicy.allowedGuildIds.has(guildId))throw new Error('Destination blocked: webhook server is not permitted.');
+   this.health={...this.health,state:this.health.lastSuccess?'ok':'verified',error:null,guildId,channelId:String(body.channel_id)};
+  }catch(error:any){const status=statusFromError(error),temporary=status===null&&!String(error?.message??'').startsWith('Destination blocked')||status===429||Boolean(status&&status>=500);this.health={...this.health,state:this.invalidWebhook?'error':temporary?'delayed':'blocked',error:this.invalidWebhook?'Unknown webhook: replace this route’s destination URL.':temporary?'Destination validation temporarily unavailable; delivery is waiting.':status===403?'Destination permission missing: check destination webhook access.':'Destination blocked: webhook points to a monitored source server or is not permitted.'};throw error;}
  }
  public send(options:WebhookMessageCreateOptions,priority=0):Promise<WebhookMessageRef>{const fresh=freshOptions(options);return this.enqueue(()=>this.retry(async()=>{await this.verifyDestination();return this.client.send(fresh())}),priority);}
  public edit(id:string,options:WebhookMessageEditOptions,priority=0):Promise<WebhookMessageRef>{const fresh=freshOptions(options);return this.enqueue(()=>this.retry(async()=>{await this.verifyDestination();return this.client.editMessage(id,fresh())}),priority);}
