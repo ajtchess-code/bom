@@ -66,20 +66,32 @@ export async function extractAarScreenshot(mime: string, bytes: Buffer): Promise
   provider: string;
   model: string;
 }> {
-  const { generateAi } = await import('./aiGateway.js');
-  const result = await generateAi({
-    feature: 'aar',
-    instructions: VISION_INSTRUCTIONS,
-    input: VISION_PROMPT,
-    images: [{ mime, base64: bytes.toString('base64') }],
-    jsonMode: true,
-    maxOutputTokens: 3500,
-    timeoutMs: 40000,
-    sensitivity: 'private',
-  });
-  if (!result) {
-    throw new Error('AI vision provider is unavailable or rate-limited. Check Admin -> AI Providers (Gemini/OpenAI).');
+  const engine = String(process.env.BOM_AAR_OCR_ENGINE ?? 'auto').toLowerCase();
+  if (engine !== 'local') {
+    try {
+      const { generateAi } = await import('./aiGateway.js');
+      const result = await generateAi({
+        feature: 'aar',
+        instructions: VISION_INSTRUCTIONS,
+        input: VISION_PROMPT,
+        images: [{ mime, base64: bytes.toString('base64') }],
+        jsonMode: true,
+        maxOutputTokens: 3500,
+        timeoutMs: 40000,
+        sensitivity: 'private',
+      });
+      if (result) {
+        return { extracted: parseVisionJson(result.text), provider: result.provider, model: result.model };
+      }
+    } catch (err) {
+      if (engine === 'ai') throw err;
+      console.warn('[pb-aar-vision] AI vision failed; using built-in OCR', (err as any)?.message ?? err);
+    }
+    if (engine === 'ai') {
+      throw new Error('AI vision provider is unavailable or rate-limited. Check Admin -> AI Providers (Gemini/OpenAI).');
+    }
   }
-  const extracted = parseVisionJson(result.text);
-  return { extracted, provider: result.provider, model: result.model };
+  // Free, offline fallback that runs on the host itself.
+  const { extractAarScreenshotLocalOcr } = await import('./pbAarOcr.js');
+  return { extracted: await extractAarScreenshotLocalOcr(bytes), provider: 'local-ocr', model: 'tesseract-wosb-v1' };
 }

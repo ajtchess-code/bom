@@ -46,7 +46,7 @@ const help: Record<Feature, string> = {
   banter: "Short, sarcastic guild responses. Lowest priority and strict anti-spam limits.",
   wiki: "Grounded ship data, guides, follow-up questions and explanations. Database-first.",
   sentinel: "Guild permissions, logs and administrative analysis. Keep private data protected.",
-  aar: "Reads uploaded AAR battle report screenshots with AI vision (Gemini 3.5 Flash default, OpenAI fallback).",
+  aar: "Reads uploaded AAR battle report screenshots. Uses AI vision when available (Gemini 3.5 Flash, OpenAI fallback) and the free built-in OCR on the host otherwise.",
 };
 const modelHelp: Record<"groq" | "gemini" | "openai", string> = {
   groq: "Groq model ID (for example openai/gpt-oss-20b)",
