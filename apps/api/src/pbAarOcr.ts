@@ -294,9 +294,15 @@ export function normalizeOcrDamage(raw: string): { value: string; exact: boolean
   if (!m) return null;
   const [, intPart, dec, unitRaw] = m;
   const unit = (unitRaw ?? '').toLowerCase();
+  // Single-battle damage >= 1,000,000 ('m') cannot occur in WoSB; reject so fallback OCR passes re-read it.
+  if (unit === 'm') return null;
   if (dec != null) {
     // Require a unit OR reasonable decimal value (e.g., "30.1" when trailing 'k' dropped)
     if (!unit && (Number(intPart) === 0 || Number(intPart) >= 500)) return null;
+    // 10x shifted decimal spike from stray leading HUD digit ("471.3k" -> "47.1k", "206.5k" -> "20.6k")
+    if (intPart.length === 3 && Number(intPart) >= 200) {
+      return { value: `${intPart.slice(0, 2)}.${intPart.slice(2)}k`, exact: false };
+    }
     return { value: `${intPart}.${dec}${unit || 'k'}`, exact: true };
   }
   if (intPart.length >= 3) {
@@ -321,13 +327,38 @@ export function cleanOcrName(raw: string): string {
     // Strip stray mid-name colons/semicolons/pipes attached to word boundaries before spaces ("Cyborg: Sallie" -> "Cyborg Sallie")
     .replace(/([\p{L}\p{N}])[:;|]+(?=\s+[\p{L}\p{N}])/gu, '$1')
     .trim();
-  const tokens = cleanedRaw
+  const rawTokens = cleanedRaw
     .split(/\s+/)
     .filter((t) => Boolean(t) && !/^[:;|,.]+$/.test(t));
-  while (tokens.length > 1 && (NAME_NOISE_TOKEN.test(tokens[0]) || /^[a-z|]$/.test(tokens[0]))) tokens.shift();
-  while (tokens.length > 1 && NAME_NOISE_TOKEN.test(tokens[tokens.length - 1])) tokens.pop();
+  while (rawTokens.length > 1 && (NAME_NOISE_TOKEN.test(rawTokens[0]) || /^[a-z|]$/.test(rawTokens[0]))) rawTokens.shift();
+  while (rawTokens.length > 1 && NAME_NOISE_TOKEN.test(rawTokens[rawTokens.length - 1])) rawTokens.pop();
+
+  // Collapse consecutive duplicate/near-duplicate words ("Dictator Dictator", "Sir Litefoot Litefoot", "ogxwAas ogxwas")
+  const tokens: string[] = [];
+  const normTok = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  for (const tok of rawTokens) {
+    const cur = normTok(tok);
+    const prev = tokens.length ? normTok(tokens[tokens.length - 1]) : '';
+    if (cur && prev && cur === prev) continue;
+    tokens.push(tok);
+  }
+  if (tokens.length >= 2) {
+    const half = Math.floor(tokens.length / 2);
+    if (tokens.length % 2 === 0 && normTok(tokens.slice(0, half).join('')) === normTok(tokens.slice(half).join(''))) {
+      tokens.length = half;
+    } else if (tokens.length >= 3 && normTok(tokens[tokens.length - 1]) === normTok(tokens[tokens.length - 2])) {
+      tokens.pop();
+    } else if (tokens.length === 3 && normTok(tokens.slice(1).join('')) === normTok(tokens[0])) {
+      tokens.length = 2;
+    }
+  }
+
   let name = tokens.join(' ');
   name = name.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[^\p{L}\p{N})\]]+$/u, '');
+  // Strip unmatched trailing bracket/paren and trailing underscore ("Masca_)" -> "Masca")
+  if (name.endsWith(')') && !name.includes('(')) name = name.slice(0, -1);
+  if (name.endsWith(']') && !name.includes('[')) name = name.slice(0, -1);
+  name = name.replace(/_+$/, '');
   return cleanIgnDisplay(name);
 }
 

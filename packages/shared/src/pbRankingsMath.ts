@@ -564,12 +564,12 @@ export function computeAnchoredRating(
 
 /**
  * Aggregate per-battle scores into an overall score & letter rating using Bayesian shrinkage
- * toward a neutral prior (55, weight 0.5) so 1-battle outliers don't prematurely lock S+.
+ * toward a neutral prior (55, weight 5.5) so 1-battle spikes stay near B while 10-70 battle veterans lead.
  */
 export function computeOverallRating(battleScores: number[]): { score: number; rating: LetterRating } {
   if (!battleScores.length) return { score: 0, rating: 'C' };
   const PRIOR_SCORE = 55;
-  const PRIOR_WEIGHT = 0.5;
+  const PRIOR_WEIGHT = 5.5;
   const sum = battleScores.reduce((acc, s) => acc + s, 0);
   const score = Math.round(((sum + PRIOR_SCORE * PRIOR_WEIGHT) / (battleScores.length + PRIOR_WEIGHT)) * 100) / 100;
   return { score, rating: scoreToLetterRating(score) };
@@ -595,16 +595,23 @@ export function isSPlusBenchmarkName(names: Array<string | null | undefined>): b
 }
 
 /**
- * Derive a scaling factor above the 55 baseline from the median of qualifying (rawScore >= 68)
+ * Derive a scaling factor above the 55 baseline from the median of qualifying (rawScore >= 64)
  * S+ benchmark captains so typical S+ performers reach ~92 while individual slumps can still drop.
  */
 export function computeSPlusCalibrationScale(
   entries: Array<{ rawScore: number; battles: number; names: Array<string | null | undefined> }>,
 ): number {
-  const sortedBench = entries
-    .filter((e) => e.battles >= 1 && e.rawScore >= 68 && isSPlusBenchmarkName(e.names))
+  const multiBench = entries
+    .filter((e) => e.battles >= 3 && e.rawScore >= 64 && isSPlusBenchmarkName(e.names))
     .map((e) => e.rawScore)
     .sort((a, b) => a - b);
+  const sortedBench =
+    multiBench.length > 0
+      ? multiBench
+      : entries
+          .filter((e) => e.battles >= 1 && e.rawScore >= 64 && isSPlusBenchmarkName(e.names))
+          .map((e) => e.rawScore)
+          .sort((a, b) => a - b);
   const allTopScores = entries
     .filter((e) => e.battles >= 1 && e.rawScore >= 60)
     .map((e) => e.rawScore);
@@ -1002,6 +1009,77 @@ export function matchIgnToCandidates(
           confidence: 0.74,
           guildTag: best.guildTag ?? null,
         };
+      }
+    }
+  }
+
+  // Tier 3: Repeated-token collapse ("Dictator Dictator", "Sir Litefoot Litefoot") and leading/trailing HUD noise ("FA Dictator", "Dictator B51", "saxual + Fi", "Plax Plax fies57").
+  const rawTokens = String(ign ?? '')
+    .replace(TAG_PREFIX, '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  if (rawTokens.length >= 2) {
+    const dedupTokens: string[] = [];
+    for (const tok of rawTokens) {
+      const tk = normalizeIgn(tok);
+      const prev = dedupTokens.length ? normalizeIgn(dedupTokens[dedupTokens.length - 1]) : '';
+      const isDup =
+        tk &&
+        prev &&
+        (tk === prev || (tk.length >= 5 && prev.length >= 5 && levenshtein(tk, prev) <= 2));
+      if (isDup) {
+        if (tok.length <= dedupTokens[dedupTokens.length - 1].length && /^[A-Za-z0-9]/.test(tok)) {
+          dedupTokens[dedupTokens.length - 1] = tok;
+        }
+        continue;
+      }
+      dedupTokens.push(tok);
+    }
+
+    const pickUniquePhrase = (phrase: string, confidence: number) => {
+      const key = normalizeIgn(phrase);
+      if (!key || key.length < 4) return null;
+      const hits = candidates.filter((c) => c.key === key && c.key.length >= 4);
+      const unique = new Set(hits.map((c) => c.playerKey));
+      if (unique.size === 1 && hits.length > 0) {
+        const best = hits.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
+        return {
+          discordUserId: best.discordUserId,
+          playerKey: best.playerKey,
+          method: 'fuzzy' as const,
+          confidence,
+          guildTag: best.guildTag ?? null,
+        };
+      }
+      return null;
+    };
+
+    const collapsedMatch = pickUniquePhrase(dedupTokens.join(' '), 0.76);
+    if (collapsedMatch) return collapsedMatch;
+
+    if (dedupTokens.length >= 2) {
+      const subPhrases: string[] = [];
+      const firstLen = dedupTokens[0].length;
+      const last = dedupTokens[dedupTokens.length - 1];
+      const lastLen = last.length;
+      if (firstLen <= 3) subPhrases.push(dedupTokens.slice(1).join(' '));
+      if (lastLen <= 3 || (lastLen <= 6 && /\d/.test(last))) {
+        subPhrases.push(dedupTokens.slice(0, -1).join(' '));
+      }
+      if (dedupTokens.length >= 3) {
+        const penult = dedupTokens[dedupTokens.length - 2];
+        if (penult.length <= 2 || /^[^\p{L}\p{N}]+$/u.test(penult)) {
+          subPhrases.push(dedupTokens.slice(0, -2).join(' '));
+        }
+        if (firstLen <= 3 && (lastLen <= 3 || (lastLen <= 6 && /\d/.test(last)))) {
+          subPhrases.push(dedupTokens.slice(1, -1).join(' '));
+        }
+      }
+      for (const phrase of subPhrases) {
+        const match = pickUniquePhrase(phrase, 0.74);
+        if (match) return match;
       }
     }
   }

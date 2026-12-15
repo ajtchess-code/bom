@@ -37,8 +37,13 @@ test('pbAarOcr name and damage helpers clean underscore spaces, colons and Cyril
   assert.equal(cleanOcrName('Diablos_ poodle'), 'Diablos_poodle');
   assert.equal(cleanOcrName('Diablos__poodle'), 'Diablos_poodle');
   assert.equal(cleanOcrName('Khaotic__Unicorn'), 'Khaotic_Unicorn');
+  assert.equal(cleanOcrName('Dictator Dictator'), 'Dictator');
+  assert.equal(cleanOcrName('Sir Litefoot Litefoot'), 'Sir Litefoot');
+  assert.equal(cleanOcrName('Masca_)'), 'Masca');
 
   assert.deepEqual(normalizeOcrDamage('41,0\u043a'), { value: '41.0k', exact: true });
   assert.deepEqual(normalizeOcrDamage('30.1'), { value: '30.1k', exact: true });
   assert.deepEqual(normalizeOcrDamage('417k'), { value: '41.7k', exact: true });
+  assert.deepEqual(normalizeOcrDamage('471.3k'), { value: '47.1k', exact: false });
+  assert.equal(normalizeOcrDamage('1.0m'), null);
 });

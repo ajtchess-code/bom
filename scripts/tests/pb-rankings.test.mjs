@@ -166,9 +166,11 @@ test('computeBattlePerformanceScore and computeOverallRating produce S+..F- grad
   assert.ok(lowPerf <= 30);
 
   const singleTop = computeOverallRating([topPerf]);
-  const multiTop = computeOverallRating([topPerf, topPerf, topPerf, topPerf, topPerf]);
-  assert.ok(multiTop.score > singleTop.score);
-  assert.equal(multiTop.rating, 'S+');
+  const twentyStrong = computeOverallRating(Array(20).fill(85));
+  const sustainedTop = computeOverallRating(Array(16).fill(topPerf));
+  assert.ok(['B', 'C'].includes(singleTop.rating), `1-battle spike should stay capped below S (got ${singleTop.rating}: ${singleTop.score})`);
+  assert.ok(twentyStrong.score > singleTop.score, `20-battle strong captain (${twentyStrong.score}) should outrank 1-battle outlier (${singleTop.score})`);
+  assert.equal(sustainedTop.rating, 'S+');
 
   const multiLow = computeOverallRating([lowPerf, lowPerf, lowPerf, lowPerf, lowPerf]);
   assert.ok(['D', 'F', 'F-'].includes(multiLow.rating));
@@ -566,4 +568,32 @@ test('groupExtractedScreenshots auto-groups scrolled screenshots, separates same
     { name: 'Hounnnd', nameKey: 'hounnnd', ship: 'Huracan' },
     { name: 'Yankeeslaya', nameKey: 'yankeeslaya', ship: 'St. Pavel' },
   ]);
+});
+
+test('matchIgnToCandidates merges repeated-token & HUD-noise garbles without false compound matches', () => {
+  const candidates = [
+    { discordUserId: '1', playerKey: '1', key: normalizeIgn('Dictator'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '2', playerKey: '2', key: normalizeIgn('Slick Willy'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '3', playerKey: '3', key: normalizeIgn('Diablos_poodle'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '4', playerKey: '4', key: normalizeIgn('Masca'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '5', playerKey: '5', key: normalizeIgn('saxual'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '6', playerKey: '6', key: normalizeIgn('Sir Litefoot'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '7', playerKey: '7', key: normalizeIgn('Plax'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '8', playerKey: '8', key: normalizeIgn('Boats'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '9', playerKey: '9', key: normalizeIgn('Hounnnd'), source: 'profile_ign', guildTag: 'BOM' },
+  ];
+
+  for (const variant of ['FA Dictator', 'SN Dictator', 'Dictator B51', 'Dictator Dictator']) {
+    assert.equal(matchIgnToCandidates(variant, candidates).playerKey, '1', `${variant} should match Dictator`);
+  }
+  assert.equal(matchIgnToCandidates('Arh Slick Willy', candidates).playerKey, '2');
+  assert.equal(matchIgnToCandidates('Diablos poodle M39', candidates).playerKey, '3');
+  assert.equal(matchIgnToCandidates('Masca SP', candidates).playerKey, '4');
+  assert.equal(matchIgnToCandidates('saxual + Fi', candidates).playerKey, '5');
+  assert.equal(matchIgnToCandidates('Sir Litefoot Litefoot', candidates).playerKey, '6');
+  assert.equal(matchIgnToCandidates('Plax Plax fies57', candidates).playerKey, '7');
+
+  // Compound distinct IGNs must remain unmatched
+  assert.equal(matchIgnToCandidates('BoatsLivesMatter', candidates).method, 'unmatched');
+  assert.equal(matchIgnToCandidates('Hounnddawg', candidates).method, 'unmatched');
 });
