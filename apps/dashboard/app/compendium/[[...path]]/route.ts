@@ -35,17 +35,17 @@ async function serve(req: Request, parts: string[], head: boolean) {
   if (moved) return new Response(null, { status: 301, headers: { location: home + moved } });
   let file = isPrivateFile(parts) ? null : safeJoin(active.directory, parts.length ? parts : ["index.html"]);
   if (!file) return new Response("Not found", { status: 404 });
-  let info = await stat(file).catch(() => null);
+  let info = await stat(/*turbopackIgnore: true*/ file).catch(() => null);
   let wasDirectory = false;
   if (info?.isDirectory()) {
     wasDirectory = true;
     file = join(file, "index.html");
-    info = await stat(file).catch(() => null);
+    info = await stat(/*turbopackIgnore: true*/ file).catch(() => null);
   }
   if (!info?.isFile()) {
-    const own = await readFile(join(active.directory, "404.html"), "utf8").catch(() => "");
+    const own = await readFile(/*turbopackIgnore: true*/ join(active.directory, "404.html"), "utf8").catch(() => "");
     if (own) return new Response(head ? null : own.replace(/<base href="\/">/i, `<base href="${home}">`), { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
-    const page = await readFile(join(active.directory, "index.html"), "utf8").catch(() => "");
+    const page = await readFile(/*turbopackIgnore: true*/ join(active.directory, "index.html"), "utf8").catch(() => "");
     let missing = page
       .replace(/<meta name="robots" content="index/i, '<meta name="robots" content="noindex')
       .replace(/<main[\s\S]*?<\/main>/i, () => '<main><h1>Page not found</h1><p>That page isn\'t in the Compendium. Try the search box or the <a href="' + home + '">main page</a>.</p></main>');
@@ -75,12 +75,12 @@ async function serve(req: Request, parts: string[], head: boolean) {
     const reqUrl = new URL(req.url);
     const publicPath = home === "/" ? reqUrl.pathname.replace(/^\/compendium(?=\/|$)/, "") || "/" : reqUrl.pathname;
     const publicUrl = `${reqUrl.origin}${publicPath}${reqUrl.search}`;
-    const html = decorate(await readFile(file, "utf8"), publicSettings(), home, publicUrl, base);
+    const html = decorate(await readFile(/*turbopackIgnore: true*/ file, "utf8"), publicSettings(), home, publicUrl, base);
     // The language menu needs the original site's root paths, so it is left out where the wiki lives in a folder.
     return new Response(home === "/" ? html : html.replace(/<div id="langs"[^>]*><\/div>/, ""), { headers });
   }
-  if (parts.join("/") === "assets/site.js") return new Response(allowOwnFrame(await readFile(file, "utf8")), { headers });
-  return new Response(new Uint8Array(await readFile(file)), { headers });
+  if (parts.join("/") === "assets/site.js") return new Response(allowOwnFrame(await readFile(/*turbopackIgnore: true*/ file, "utf8")), { headers });
+  return new Response(new Uint8Array(await readFile(/*turbopackIgnore: true*/ file)), { headers });
 }
 
 type Ctx = { params: Promise<{ path?: string[] }> };
