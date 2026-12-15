@@ -2,7 +2,7 @@
 import {db,oneOrNone,many} from '@bom/db';
 import {redis,stateBackend,reserveCounters} from '@bom/redis';
 
-type Feature='banter'|'wiki'|'sentinel'|'aar';
+type Feature='banter'|'wiki'|'aar';
 type Provider='groq'|'gemini'|'openai'|'none';
 export type AiFeature=Feature;
 export type AiProvider=Provider;
@@ -11,13 +11,12 @@ export type AiGatewayResult={text:string;requestId:string|null;urls:{url:string;
 export type AiGenerateArgs={feature:Feature;instructions?:string;input:string;images?:AiGatewayImage[];jsonMode?:boolean;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private';providerOnly?:Exclude<Provider,'none'>};
 export type AiRoute={feature:Feature;enabled:boolean;primary_provider:Provider;fallback_provider:Provider;groq_model:string;gemini_model:string;openai_model:string;allow_gemini_fallback:boolean;allow_private_gemini:boolean;daily_limit:number;minute_limit:number;updated_at?:string};
 const GUILD_ID=process.env.DISCORD_GUILD_ID??'';
-const FEATURES:Feature[]=['banter','wiki','sentinel','aar'];
+const FEATURES:Feature[]=['banter','wiki','aar'];
 const PROVIDERS:Provider[]=['groq','gemini','openai','none'];
 const MODEL_IDS:Record<Exclude<Provider,'none'>,string>={groq:'openai/gpt-oss-20b',gemini:'gemini-3.5-flash-lite',openai:'gpt-4.1-mini'};
 const BASE:Record<Feature,AiRoute>={
   banter:{feature:'banter',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:80,minute_limit:8},
   wiki:{feature:'wiki',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-120b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:true,allow_private_gemini:false,daily_limit:150,minute_limit:12},
-  sentinel:{feature:'sentinel',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-120b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:60,minute_limit:8},
   aar:{feature:'aar',enabled:true,primary_provider:'gemini',fallback_provider:'openai',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash',openai_model:'gpt-4.1-mini',allow_gemini_fallback:true,allow_private_gemini:true,daily_limit:200,minute_limit:15}
 };
 const TOKEN_ESTIMATE=(s:string)=>Math.ceil(s.length/4);
@@ -136,7 +135,7 @@ export async function generateAi(args:AiGenerateArgs):Promise<AiGatewayResult|nu
     if(provider==='none'||visited.has(provider)||!providerConfigured(provider))continue;
     if(args.images?.length&&provider==='groq')continue;
     visited.add(provider);
-    // Public Wiki can fall back by default. Banter/Sentinel must be explicitly opted in.
+    // Public Wiki can fall back by default. Banter must be explicitly opted in.
     if(provider==='gemini'&&!args.providerOnly&&((provider!==route.primary_provider&&!route.allow_gemini_fallback)||(args.sensitivity==='private'&&!route.allow_private_gemini)))continue;
     const model=String(route[`${provider}_model` as keyof AiRoute]||MODEL_IDS[provider]);
     if(!await reserve(args.feature,provider,route))continue;

@@ -6,7 +6,6 @@ import {allianceApiAllowed,allianceSchedulerApiAllowed,dashboardRoleScope} from 
 import {getAlliedGrant,getPBAccessConfig,allianceScheduling,pbAllyPathAllowed} from './pbAllies.js';
 import {registerCommunityRoutes} from './community.js';
 import {installAssistantRequestLocks} from './assistantContext.js';
-import {registerSentinelRoutes,sentinelRecord} from "./sentinel.js";
 import {registerMusicDiscoveryRoutes} from "./musicDiscovery.js";
 import {registerBanterRoutes} from "./banter.js";
 import {registerAiGatewayRoutes} from "./aiGatewayRoutes.js";
@@ -103,7 +102,6 @@ app.addHook("onResponse",async(req,reply)=>{
   else if(reply.statusCode>=400)app.log.warn(fields,"request completed with client error");
   else if(durationMs>=slowRequestMs)app.log.warn({...fields,slowRequestMs},"slow request completed");
   else app.log.debug(fields,"request completed");
-  if(path!=="/health"&&uid)void sentinelRecord({source:"api",category:"api",action:"api.request",actorId:uid,initiatorId:uid,executorId:"api",severity:reply.statusCode>=500?"error":reply.statusCode>=400?"warning":"info",outcome:reply.statusCode>=400?"failed":"success",metadata:{requestId:req.id,method:req.method,url:path,statusCode:reply.statusCode,durationMs}}).catch(()=>{});
   // One normalized event stream backs Activity, diagnostics and cross-module auditing.
   // Only successful mutations are promoted to the human-facing feed so ordinary GETs
   // and failures do not drown out meaningful guild changes.
@@ -153,7 +151,6 @@ app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!ui
 registerBrandingRoutes(app,{guildId,requireAdmin,userId});
 registerSecretSantaRoutes(app,{guildId,requireAdmin,userId});
 registerFeatureRoutes(app,{guildId,requireMember,requireAdmin,requirePermission,userId});
-registerSentinelRoutes(app,requireAdmin,userId);
 registerMusicDiscoveryRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerBanterRoutes(app,{guildId,requireAdmin,userId});
 registerCommunityRoutes(app,{guildId,requireAdmin,userId});
@@ -414,8 +411,7 @@ app.get("/v1/admin/health",async(req:any,reply)=>{
   try{const wiki=await oneOrNone<any>(`SELECT COUNT(*)::int total,COUNT(*) FILTER (WHERE updated_at<CURRENT_TIMESTAMP-INTERVAL '90 days')::int stale FROM wiki_articles WHERE guild_id=$1 AND status='PUBLISHED'`,[guildId]);const stale=Number(wiki?.stale??0);services.push({key:"wiki",label:"Wiki knowledge",status:stale>25?"degraded":"healthy",detail:`${Number(wiki?.total??0)} published · ${stale} stale-review candidates`});}catch{services.push({key:"wiki",label:"Wiki knowledge",status:"degraded",detail:"Wiki check unavailable"});}
   try{const r=await oneOrNone<any>(`SELECT COUNT(*) FILTER (WHERE status IN ('RECRUITER_REVIEW','INTERVIEW'))::int active,COUNT(*) FILTER (WHERE status IN ('RECRUITER_REVIEW','INTERVIEW') AND waiting_on<>'APPLICANT' AND updated_at<CURRENT_TIMESTAMP-INTERVAL '14 days')::int aging FROM recruitment_applications WHERE guild_id=$1`,[guildId]);services.push({key:"recruitment",label:"Recruitment",status:Number(r?.aging??0)>0?"degraded":"healthy",detail:`${Number(r?.active??0)} open applications${Number(r?.aging??0)?` · ${Number(r.aging)} need attention`:""}`});}catch{services.push({key:"recruitment",label:"Recruitment",status:"degraded",detail:"Recruitment check unavailable"});}
   try{const pb=await oneOrNone<any>(`SELECT COUNT(*) FILTER (WHERE status IN ('OPEN','CLOSED'))::int current FROM pb_battles WHERE guild_id=$1`,[guildId]);services.push({key:"port-battles",label:"Port Battles",status:"healthy",detail:`${Number(pb?.current??0)} current battles`});}catch{services.push({key:"port-battles",label:"Port Battles",status:"degraded",detail:"Port Battle check unavailable"});}
-  let apiPerformance:any={count:0,avgMs:null,p95Ms:null,errorRate:0};
-  try{const r=await oneOrNone<any>(`SELECT COUNT(*)::int AS count, AVG((metadata->>'durationMs')::numeric)::float AS avg_ms, percentile_cont(0.95) WITHIN GROUP (ORDER BY (metadata->>'durationMs')::numeric)::float AS p95_ms, SUM(CASE WHEN (metadata->>'statusCode')::int>=500 THEN 1 ELSE 0 END)::int AS errors FROM sentinel_events WHERE guild_id=$1 AND action='api.request' AND metadata ? 'durationMs' AND occurred_at > CURRENT_TIMESTAMP-INTERVAL '24 hours'`,[guildId]);const count=Number(r?.count??0),errors=Number(r?.errors??0);apiPerformance={count,avgMs:r?.avg_ms==null?null:Number(r.avg_ms),p95Ms:r?.p95_ms==null?null:Number(r.p95_ms),errorRate:count?errors/count:0};}catch{}
+  const apiPerformance:any={count:0,avgMs:null,p95Ms:null,errorRate:0};
   let clientPerformance:any[]=[];
   try{clientPerformance=await many<any>(`SELECT metric,COUNT(*)::int AS count,AVG(value)::float AS avg,percentile_cont(0.95) WITHIN GROUP (ORDER BY value)::float AS p95 FROM dashboard_performance_samples WHERE guild_id=$1 AND created_at>CURRENT_TIMESTAMP-INTERVAL '24 hours' GROUP BY metric ORDER BY metric`,[guildId]);}catch{}
   const overall=services.some(x=>x.status==="offline")?"degraded":services.some(x=>x.status==="degraded")?"degraded":"healthy";

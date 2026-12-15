@@ -442,7 +442,7 @@ export default function SecretSantaDashboard({
     if (!selectedEventId || inspectReason.trim().length < 4) return;
     if (
       !window.confirm(
-        "Emergency Inspect reveals live Secret Santa pairings and logs your name and reason in Sentinel. Continue?",
+        "Emergency Inspect reveals live Secret Santa pairings and logs your name and reason in server audit logs. Continue?",
       )
     ) {
       return;
@@ -456,7 +456,7 @@ export default function SecretSantaDashboard({
       });
       setInspectedPairings(res.pairings ?? []);
       setInspectReason("");
-      showNotice("ok", "Emergency inspection recorded in Sentinel.");
+      showNotice("ok", "Emergency inspection recorded in server audit logs.");
     } catch (err: any) {
       showNotice("err", err.message);
     } finally {
@@ -1245,13 +1245,13 @@ export default function SecretSantaDashboard({
                   <section className="ssCard">
                     <div className="ssCardHead">
                       <div>
-                        <span className="eyebrow">SENTINEL-AUDITED</span>
+                        <span className="eyebrow">AUDITED</span>
                         <h2>Emergency Pairing Inspect</h2>
                       </div>
                     </div>
                     <p className="uiMuted" style={{ margin: 0 }}>
                       Only use this if you must resolve a dispute or missing gift. Your user ID and reason are
-                      permanently logged to Sentinel.
+                      logged to server audit logs.
                     </p>
                     <form className="ssForm" onSubmit={handleEmergencyInspect}>
                       <label>

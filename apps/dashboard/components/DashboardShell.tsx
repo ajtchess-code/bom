@@ -65,8 +65,6 @@ async function experienceApi(path: string, init: RequestInit = {}) {
 function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/secret-santa"))
     return { title: "Secret Santa", subtitle: "Christmas gift exchange, wishlists and anonymous matches" };
-  if (pathname.startsWith("/dashboard/sentinel"))
-    return { title: "Sentinel", subtitle: "Audit, recovery and server history" };
   if (pathname.startsWith("/dashboard/recruitment"))
     return { title: "Recruitment", subtitle: "Applications, interviews, trials and final review" };
   if (pathname.startsWith("/dashboard/diplomacy"))
@@ -651,13 +649,6 @@ export default function DashboardShell({
       ? [
           {
             kind: "Action",
-            label: "Ask Sentinel",
-            detail: "Investigate server history in natural language",
-            href: "/dashboard/sentinel?tab=ask",
-            key: "ask-sentinel",
-          },
-          {
-            kind: "Action",
             label: "Open System Health",
             detail: "Review services, workers and performance",
             href: "/dashboard/admin/diagnostics",
@@ -1158,7 +1149,7 @@ export default function DashboardShell({
               <div>
                 {nav
                   .filter((x) => !x.exact || x.href === "/dashboard")
-                  .filter((x) => !["/dashboard/sentinel", "/dashboard/admin"].includes(x.href) || admin)
+                  .filter((x) => !["/dashboard/admin"].includes(x.href) || admin)
                   .map((item) => {
                     const pinned = mobileDock.includes(item.href);
                     return (

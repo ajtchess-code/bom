@@ -90,7 +90,7 @@ export const NAV_SECTIONS: NavSection[] = [
     group: "Run the server",
     requires: "admin",
     // Admin has its own section list (AdminNavigation), so no tab bar here.
-    tabs: [{ href: "/dashboard/admin", label: "Admin", match: ["/dashboard/sentinel"] }],
+    tabs: [{ href: "/dashboard/admin", label: "Admin" }],
   },
 ];
 

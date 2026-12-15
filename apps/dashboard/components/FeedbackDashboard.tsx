@@ -16,7 +16,6 @@ const categories = [
   "Wiki",
   "Music",
   "Prep & Review",
-  "Sentinel",
   "Administration",
   "Community",
   "Other",

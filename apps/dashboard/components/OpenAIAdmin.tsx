@@ -41,7 +41,7 @@ export default function OpenAIAdmin() {
     <section className="panel">
       <h2>OpenAI Connection</h2>
       <p>
-        This page manages legacy stored OpenAI credentials. Banter, Wiki and Sentinel gateway routes currently
+        This page manages legacy stored OpenAI credentials. Banter, Wiki and AAR gateway routes currently
         read OPENAI_API_KEY from the server environment; saving a key here does not configure those routes. A
         ChatGPT subscription does not provide API credit. Keys are encrypted on the server and never returned
         to this page.

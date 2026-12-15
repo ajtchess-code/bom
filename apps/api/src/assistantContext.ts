@@ -7,9 +7,9 @@ export function contextSystem(req:any,system='wiki'){
 }
 export function installAssistantRequestLocks(app:FastifyInstance,guildId:string){
  app.addHook('preHandler',async(req:any,reply)=>{
-  if(!['POST','PUT'].includes(req.method)||!/^\/v1\/(wiki\/(ask|context(?:\/reset)?)|sentinel\/ask)$/.test(req.url.split('?')[0]))return;
+  if(!['POST','PUT'].includes(req.method)||!/^\/v1\/wiki\/(ask|context(?:\/reset)?)$/.test(req.url.split('?')[0]))return;
   const actor=String(req.headers['x-discord-user-id']??'');if(!actor)return;
-  const system=contextSystem(req,req.url.startsWith('/v1/sentinel')?'sentinel':'wiki');
+  const system=contextSystem(req,'wiki');
   const key=`assistant:busy:${guildId}:${actor}:${system}`,token=randomUUID();
   if(await redis.set(key,token,'EX',180,'NX')!=='OK')return reply.code(409).send({error:'A question in this conversation is still processing. Please wait for its answer.'});
   req.bomAssistantLease={key,token};

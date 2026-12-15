@@ -66,13 +66,6 @@ export const ADMIN_SECTION_LIST: Section[] = [
     ],
   },
   {
-    key: "sentinel",
-    title: "Sentinel",
-    description: "Audit archive, retention and recovery",
-    group: "Members & community",
-    keywords: ["audit log", "backup", "restore", "retention", "deleted messages", "recovery"],
-  },
-  {
     key: "music",
     title: "Music",
     description: "Permissions, playback defaults and DJ roles",
