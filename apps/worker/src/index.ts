@@ -105,7 +105,7 @@ async function verifyLavalinkEndpoint(lavalink:{restBase:string;auth:string},lab
   }
 }
 
-type Runtime={roomId:string;guildId:string;requesterId:string;requestId:string;traceId?:string;player:any;track?:TrackInfo;transitionMode?:string;transitionMs?:number;transitionTimer?:NodeJS.Timeout;fallbackTracks?:any[];fallbackAttempts?:number;origin?:string;surface?:string;originalQuery?:string;voiceChannelId?:string;baseVolume?:number;ducked?:boolean};
+type Runtime={roomId:string;guildId:string;requesterId:string;requestId:string;traceId?:string;player:any;track?:TrackInfo;transitionMode?:string;transitionMs?:number;transitionTimer?:NodeJS.Timeout;fallbackTracks?:any[];fallbackAttempts?:number;fallbackInProgress?:boolean;origin?:string;surface?:string;originalQuery?:string;voiceChannelId?:string;baseVolume?:number;ducked?:boolean};
 let runtime:Runtime|null=null;
 let reconnects=0,recentFailures=0,nodeReady=false,lastNodePing=0;
 // Lavalink reports, once a minute, how many 20 ms audio frames it sent to Discord
@@ -303,27 +303,54 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
 }
 
 async function attemptRuntimeFallback(reason:string){
-  const r=runtime;if(!r?.fallbackTracks?.length)return false;
-  const next=r.fallbackTracks.shift();if(!next)return false;
+  const r=runtime;if(!r?.fallbackTracks?.length||r.fallbackInProgress)return false;
+  r.fallbackInProgress=true;
   try{
-    r.fallbackAttempts=(r.fallbackAttempts??0)+1;const previous=r.track;const nextInfo=toInfo(next);r.track=nextInfo;
-    diagWarn("playback-fallback","switching to resolver fallback",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,reason,attempt:r.fallbackAttempts,title:nextInfo.title,author:nextInfo.author,source:nextInfo.sourceName});
-    const restoredVolume=r.ducked?Math.max(0,Math.round(Number(r.baseVolume??100)*.35)):Number(r.baseVolume??100);
-    await r.player.playTrack({
-      track:{encoded:next.encoded,userData:{roomId:r.roomId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,fallback:true}},
-      volume:restoredVolume,
-      paused:false,
-    });
-    await setPresence(nextInfo);
-    await publishEvent({type:"TRACK_FALLBACK",workerId,roomId:r.roomId,guildId:r.guildId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,previousTrack:previous,track:nextInfo,reason,origin:r.origin as any,surface:r.surface as any,originalQuery:r.originalQuery});
-    return true;
-  }catch(err:any){diagWarn("playback-fallback","fallback candidate failed",{roomId:r.roomId,message:err?.message??String(err)});return attemptRuntimeFallback(reason);}
+    while(runtime===r&&r.fallbackTracks?.length){
+      const next=r.fallbackTracks.shift();if(!next)return false;
+      try{
+        r.fallbackAttempts=(r.fallbackAttempts??0)+1;const previous=r.track;const nextInfo=toInfo(next);r.track=nextInfo;
+        diagWarn("playback-fallback","switching to resolver fallback",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,reason,attempt:r.fallbackAttempts,title:nextInfo.title,author:nextInfo.author,source:nextInfo.sourceName});
+        const restoredVolume=r.ducked?Math.max(0,Math.round(Number(r.baseVolume??100)*.35)):Number(r.baseVolume??100);
+        await r.player.playTrack({
+          track:{encoded:next.encoded,userData:{roomId:r.roomId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,fallback:true}},
+          volume:restoredVolume,
+          paused:false,
+        });
+        if(runtime!==r)return false;
+        await setPresence(nextInfo);
+        await publishEvent({type:"TRACK_FALLBACK",workerId,roomId:r.roomId,guildId:r.guildId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,previousTrack:previous,track:nextInfo,reason,origin:r.origin as any,surface:r.surface as any,originalQuery:r.originalQuery});
+        return true;
+      }catch(err:any){
+        diagWarn("playback-fallback","fallback candidate failed",{roomId:r.roomId,message:err?.message??String(err)});
+      }
+    }
+    return false;
+  }finally{
+    if(runtime===r)r.fallbackInProgress=false;
+  }
 }
 
 const wired=new WeakSet<object>();
 function wirePlayer(player:any){
   if(wired.has(player))return; wired.add(player);
-  player.on?.("end",async(e:any)=>{ if(ignoredEndPlayers.has(player)){ignoredEndPlayers.delete(player);return;} if(!isCurrentPlayerEvent(runtime,player,e)||String(e?.reason??'').toUpperCase()==='REPLACED')return; const r=runtime!;if(r.transitionTimer)clearTimeout(r.transitionTimer); const skipped=skippedEndPlayers.has(player);if(skipped)skippedEndPlayers.delete(player); runtime=null; const reason=skipped?"SKIPPED":(e?.reason??"FINISHED");diag("playback","player ended track",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,reason}); await setPresence(); await publishEvent({type:"TRACK_END",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,reason}); });
+  player.on?.("end",async(e:any)=>{
+    if(ignoredEndPlayers.has(player)){ignoredEndPlayers.delete(player);return;}
+    if(!isCurrentPlayerEvent(runtime,player,e)||String(e?.reason??'').toUpperCase()==='REPLACED')return;
+    const r=runtime!;
+    if(r.fallbackInProgress)return;
+    const skipped=skippedEndPlayers.has(player);if(skipped)skippedEndPlayers.delete(player);
+    if(!skipped&&String(e?.reason??'').toUpperCase()==='LOAD_FAILED'&&r.fallbackTracks?.length){
+      if(await attemptRuntimeFallback("Track load failed"))return;
+      if(runtime!==r)return;
+    }
+    if(r.transitionTimer)clearTimeout(r.transitionTimer);
+    runtime=null;
+    const reason=skipped?"SKIPPED":(e?.reason??"FINISHED");
+    diag("playback","player ended track",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,reason});
+    await setPresence();
+    await publishEvent({type:"TRACK_END",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,reason});
+  });
   player.on?.("exception",async(e:any)=>{ if(runtime&&isCurrentPlayerEvent(runtime,player,e)){const message=e?.exception?.message??"Playback exception";diagWarn("playback-error","Lavalink player exception",{traceId:runtime.traceId,requestId:runtime.requestId,roomId:runtime.roomId,message});if(!await attemptRuntimeFallback(message))await failRuntime(message);} });
   player.on?.("stuck",async(e:any)=>{ if(runtime&&isCurrentPlayerEvent(runtime,player,e)){diagWarn("playback-error","Lavalink player stuck",{traceId:runtime.traceId,requestId:runtime.requestId,roomId:runtime.roomId});if(!await attemptRuntimeFallback("Playback became stuck"))await failRuntime("Playback became stuck");} });
   player.on?.("update",async(e:any)=>{ if(runtime&&isCurrentPlayerEvent(runtime,player,e))await publishEvent({type:"PLAYER_UPDATE",workerId,roomId:runtime.roomId,guildId:runtime.guildId,position:Number(e?.state?.position??player.position??0),ping:Number(e?.state?.ping??0)}); });
@@ -362,10 +389,13 @@ async function handle(raw:string){
   if(cmd.type==="PLAY")return play(cmd);
   diag("worker-command","control received",{type:cmd.type,roomId:cmd.roomId});
   if(cmd.type==="LEAVE"){
-    if(runtime&&runtime.guildId===guildId){ignoredEndPlayers.add(runtime.player);const r=runtime;runtime=null;if(r.transitionTimer)clearTimeout(r.transitionTimer);await r.player.stopTrack?.().catch(()=>{});}
+    if(runtime&&runtime.guildId===guildId){
+      if(cmd.roomId&&runtime.roomId!==cmd.roomId)return;
+      ignoredEndPlayers.add(runtime.player);const r=runtime;runtime=null;if(r.transitionTimer)clearTimeout(r.transitionTimer);await r.player.stopTrack?.().catch(()=>{});
+    }
     await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});await setPresence();return;
   }
-  if(cmd.guildId!==guildId||!runtime||runtime.guildId!==guildId)return;
+  if(cmd.guildId!==guildId||!runtime||runtime.guildId!==guildId||(cmd.roomId&&runtime.roomId!==cmd.roomId))return;
   const active=runtime;
   if(cmd.type==="PAUSE"){ if(active.transitionTimer){clearTimeout(active.transitionTimer);active.transitionTimer=undefined;} await active.player.setPaused?.(true).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:true}); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PAUSED"}); return; }
   if(cmd.type==="RESUME"){ await active.player.setPaused?.(false).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:false}); scheduleFadeOut(active,Number(active.player.position??0)); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PLAYING"}); return; }
@@ -414,18 +444,20 @@ async function commandLoop(){
 
 setInterval(async()=>{
   try{
-    const playerPing=Number((runtime?.player as any)?.ping??0);if(Number.isFinite(playerPing)&&playerPing>=0)lastNodePing=playerPing;
+    const active=runtime;
+    const playerPing=Number((active?.player as any)?.ping??0);if(Number.isFinite(playerPing)&&playerPing>=0)lastNodePing=playerPing;
     try{readAudioHealth();}catch{}
-    const signature=JSON.stringify({workerId,userId:client.user?.id??null,tag:client.user?.tag??null,roomId:runtime?.roomId??null,nodeReady,lavalinkPingMs:lastNodePing,eventLoopLagMs,reconnects,recentFailures,...audioHealth});
+    const signature=JSON.stringify({workerId,userId:client.user?.id??null,tag:client.user?.tag??null,roomId:active?.roomId??null,nodeReady,lavalinkPingMs:lastNodePing,eventLoopLagMs,reconnects,recentFailures,...audioHealth});
     const payload=JSON.stringify({...JSON.parse(signature),at:Date.now()});
     // Avoid redundant persistence churn while recreating the key if Redis restarted or evicted it.
-    if(signature!==lastHeartbeatPayload||runtime){await redis.set(keys.workerHeartbeat(workerId),payload,"EX",30);lastHeartbeatPayload=signature;}
+    if(signature!==lastHeartbeatPayload||active){await redis.set(keys.workerHeartbeat(workerId),payload,"EX",30);lastHeartbeatPayload=signature;}
     else{const extended=await redis.expire(keys.workerHeartbeat(workerId),30);if(!extended)await redis.set(keys.workerHeartbeat(workerId),payload,"EX",30);}
-    if(runtime){
+    if(active&&runtime===active){
       const lease=await redis.get(keys.workerLease(workerId));
-      if(lease===runtime.roomId)await redis.expire(keys.workerLease(workerId),45);
-      else if(!lease)await redis.set(keys.workerLease(workerId),runtime.roomId,"EX",45,"NX");
-      await redis.set(keys.roomWorker(runtime.roomId),workerId,"EX",45);
+      if(runtime!==active)return;
+      if(lease===active.roomId)await redis.expire(keys.workerLease(workerId),45);
+      else if(!lease)await redis.set(keys.workerLease(workerId),active.roomId,"EX",45,"NX");
+      if(runtime===active)await redis.set(keys.roomWorker(active.roomId),workerId,"EX",45);
     }
     if(recentFailures>0)recentFailures=Math.max(0,recentFailures-1);
   }catch(err){console.warn(`[worker] heartbeat failed worker=${workerId}`,err);}

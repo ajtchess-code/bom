@@ -1,5 +1,10 @@
 import {randomUUID} from "node:crypto";
 import {db,many,oneOrNone,pool} from "@bom/db";
+import {hasDashboardAdminAccess} from "./authz.js";
+
+export function canDeletePrepReviewSession(createdBy:string|null|undefined,actorId:string,isAdmin:boolean){
+  return Boolean(isAdmin||(createdBy&&String(createdBy)===String(actorId)));
+}
 
 type RegisterOpts={guildId:string;requireMember:(req:any,reply:any)=>Promise<any>;userId:(req:any)=>string};
 
@@ -77,5 +82,14 @@ export function registerPrepReviewRoutes(app:any,opts:RegisterOpts){
   app.post("/v1/prep-review/sessions/:id/restore/:revisionId",async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;const uid=userId(req),id=String(req.params.id),rev=await oneOrNone<any>(`SELECT * FROM prep_review_revisions WHERE guild_id=$1 AND session_id=$2 AND id=$3`,[guildId,id,String(req.params.revisionId)]),current=await oneOrNone<any>(`SELECT * FROM prep_review_sessions WHERE guild_id=$1 AND id=$2`,[guildId,id]);if(!rev||!current)return reply.code(404).send({error:"not_found"});const s=json(rev.snapshot,{}),port=portByName(s.portName??current.port_name),next=Number(current.version)+1;await db.query(`UPDATE prep_review_sessions SET kind=$1,title=$2,port_name=$3,map_key=$4,video_url=$5,drawing=$6::jsonb,map_drawing=$7::jsonb,view_state=$8::jsonb,version=$9,updated_by=$10,updated_at=CURRENT_TIMESTAMP WHERE guild_id=$11 AND id=$12`,[cleanKind(s.kind),title(s.title,s.kind,port.name),port.name,port.mapFile,safeUrl(s.videoUrl),JSON.stringify(s.drawing??[]),JSON.stringify(s.mapDrawing??[]),JSON.stringify(s.viewState??{}),next,uid,guildId,id]);return compactSession(await oneOrNone<any>(`SELECT * FROM prep_review_sessions WHERE guild_id=$1 AND id=$2`,[guildId,id]));
   });
-  app.delete("/v1/prep-review/sessions/:id",async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;await db.query(`DELETE FROM prep_review_sessions WHERE guild_id=$1 AND id=$2`,[guildId,String(req.params.id)]);return {ok:true};});
+  app.delete("/v1/prep-review/sessions/:id",async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;
+    const uid=userId(req),id=String(req.params.id);
+    const row=await oneOrNone<any>(`SELECT created_by FROM prep_review_sessions WHERE guild_id=$1 AND id=$2`,[guildId,id]);
+    if(!row)return reply.code(404).send({error:"not_found"});
+    const isAdmin=String(row.created_by??"")===uid?false:await hasDashboardAdminAccess(uid);
+    if(!canDeletePrepReviewSession(row.created_by,uid,isAdmin))return reply.code(403).send({error:"forbidden",message:"Only the session creator or a dashboard admin can delete this session."});
+    await db.query(`DELETE FROM prep_review_sessions WHERE guild_id=$1 AND id=$2`,[guildId,id]);
+    return {ok:true};
+  });
 }

@@ -226,11 +226,21 @@ export class RelayDatabase {
   }
 
   public cleanup(retentionDays: number): { mappings: number; audit: number } {
-    
     const cutoff = Date.now() - retentionDays * 86_400_000;
     const mappings = retentionDays <= 0 ? 0 : this.db.prepare("DELETE FROM relay_messages WHERE updated_at < ? AND source_message_id NOT IN (SELECT substr(key, 8) FROM settings WHERE key LIKE 'delete:%')").run(cutoff).changes;
     this.db.prepare('DELETE FROM intel_archive WHERE received_at < ?').run(Date.now()-30*86400000);
     const audit = this.db.prepare('DELETE FROM audit_log WHERE created_at < ?').run(Date.now() - 30 * 86_400_000).changes;
+    this.db.prepare(`
+      DELETE FROM settings
+      WHERE (
+        (key LIKE 'relay-identity:%' AND substr(key, 16) NOT IN (SELECT source_message_id FROM relay_messages))
+        OR (key LIKE 'relay-author-style:%' AND substr(key, 20) NOT IN (SELECT source_message_id FROM relay_messages))
+        OR (key LIKE 'relay-retired:%' AND substr(key, 15) NOT IN (SELECT source_message_id FROM relay_messages))
+        OR (key LIKE 'burst-for:%' AND substr(key, 11) NOT IN (SELECT source_message_id FROM relay_messages))
+        OR (key LIKE 'burst:%' AND substr(key, 7) NOT IN (SELECT source_message_id FROM relay_messages))
+        OR (key LIKE 'deleted:%' AND substr(key, 9) NOT IN (SELECT source_message_id FROM relay_messages) AND substr(key, 9) NOT IN (SELECT source_id FROM intel_archive))
+      )
+    `).run();
     return { mappings: Number(mappings), audit: Number(audit) };
   }
 

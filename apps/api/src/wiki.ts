@@ -38,7 +38,19 @@ const normalize=(v:any)=>String(v??"").normalize("NFKD").replace(/\p{M}/gu,"").t
 const keyNorm=(v:any)=>normalize(v).replaceAll(" ","-");
 function editDistance(a:string,b:string){const x=[...a],y=[...b],m=x.length,n=y.length,dp=Array.from({length:m+1},()=>Array(n+1).fill(0));for(let i=0;i<=m;i++)dp[i][0]=i;for(let j=0;j<=n;j++)dp[0][j]=j;for(let i=1;i<=m;i++)for(let j=1;j<=n;j++){const c=x[i-1]===y[j-1]?0:1;dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+c);if(i>1&&j>1&&x[i-1]===y[j-2]&&x[i-2]===y[j-1])dp[i][j]=Math.min(dp[i][j],dp[i-2][j-2]+c);}return dp[m][n];}
 function fuzzySimilarity(a:string,b:string){const x=normalize(a),y=normalize(b);if(!x||!y)return 0;if(x===y)return 1;return 1-editDistance(x,y)/Math.max([...x].length,[...y].length);}
-function wildcardMatch(pattern:string,value:string){if(!pattern.includes("*"))return false;const escaped=pattern.split("*").map(x=>normalize(x).replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join(".*");try{return new RegExp(`^.*${escaped}.*$`,"iu").test(normalize(value));}catch{return false;}}
+export function wildcardMatch(pattern:string,value:string){
+  if(!pattern.includes("*"))return false;
+  const parts=pattern.split("*").map(x=>normalize(x)).filter(Boolean);
+  if(!parts.length)return true;
+  const target=normalize(value);
+  let pos=0;
+  for(const part of parts){
+    const idx=target.indexOf(part,pos);
+    if(idx<0)return false;
+    pos=idx+part.length;
+  }
+  return true;
+}
 const getPath=(obj:any,path:string)=>path.split(".").reduce((a,k)=>a==null?undefined:(/^\d+$/.test(k)&&Array.isArray(a)?a[Number(k)]:a[k]),obj);
 function setPath(obj:any,path:string,value:any){const parts=path.split(".");let cur=obj;for(let i=0;i<parts.length-1;i++){const p=parts[i],next=parts[i+1];if(/^\d+$/.test(next)){if(!Array.isArray(cur[p]))cur[p]=[];}else if(!cur[p]||typeof cur[p]!=="object")cur[p]={};cur=cur[p];}const last=parts.at(-1)!;if(/^\d+$/.test(last)&&Array.isArray(cur))cur[Number(last)]=value;else cur[last]=value;}
 function deepClone<T>(v:T):T{return JSON.parse(JSON.stringify(v));}
