@@ -10,6 +10,7 @@ import {
   computeOverallRating,
   computeSPlusCalibrationScale,
   determineFriendlySide,
+  groupExtractedScreenshots,
   matchIgnToCandidates,
   mergeScoreboardParts,
   normalizeIgn,
@@ -385,4 +386,174 @@ test('normalizePlayerGuildTag and stripDuplicateGuildPrefix handle brackets, pun
   assert.equal(stripDuplicateGuildPrefix('[DED] [DED] MaJieMao', 'ded'), 'MaJieMao');
   assert.equal(stripDuplicateGuildPrefix('[FAT]MaJieMao', 'DED'), '[FAT]MaJieMao');
   assert.equal(stripDuplicateGuildPrefix('Hounnnd', null), 'Hounnnd');
+});
+
+test('mergeScoreboardParts reconciles K/D ghosts, damage spikes, 3-shot consensus and rewards noise', () => {
+  const shot1 = {
+    isScoreboard: true,
+    portName: 'Nevis',
+    outcome: 'WIN',
+    reporterName: 'Handsaw',
+    rewards: { gold: 231929, xp: 18554, medals: 12, warPoints: 29335 },
+    left: [
+      { name: 'Sylvie Abyss', xp: 6044, damage: '19.1k', kd: '2 / 6' },
+      { name: '⚔Slice⚔', xp: 9257, damage: '31.3k', kd: '5 / 8' },
+      { name: 'Cpt James T Duck', xp: 4475, damage: '11.2k', kd: '1 / 5' },
+    ],
+    right: [
+      { name: 'Handsaw', xp: 18554, damage: '27.8k', kd: '5 / 2', highlighted: true },
+      { name: 'SilverLion', xp: 11783, damage: '39k', kd: '2 / 3' },
+      { name: 'Plax', xp: 7302, damage: '24.7k', kd: '37 / 2' },
+      { name: 'Cyborg: Sallie', xp: 5684, damage: '15.8k', kd: '2 / 3' },
+    ],
+  };
+  const shot2 = {
+    isScoreboard: true,
+    rewards: { gold: 251929, xp: 18554, medals: 12, warPoints: 2933 },
+    left: [
+      { name: 'Sylvie Abyss', xp: 6044, damage: '191k', kd: '2 / 6' },
+      { name: 'xSlicex', xp: 9257, damage: '31.3k', kd: '5 / 8' },
+      { name: 'Cpt James T Duck', xp: 4475, damage: '1.2k', kd: '1 / 5' },
+    ],
+    right: [
+      { name: 'SilverLion', xp: 11783, damage: '39.1k', kd: '2 / 3' },
+      { name: 'Plax', xp: 7302, damage: '24.7k', kd: '3 / 2' },
+      { name: 'Cyborg Sallie', xp: 5684, damage: '15.8k', kd: '2 / 3' },
+    ],
+  };
+  const shot3 = {
+    isScoreboard: true,
+    rewards: { gold: 231929, xp: 18554, medals: 12, warPoints: 2933 },
+    left: [{ name: 'Sylvie Abyss', xp: 6044, damage: '19.1k', kd: '2 / 6' }],
+    right: [{ name: 'Plax', xp: 7302, damage: '24.7k', kd: '3 / 2' }],
+  };
+
+  const merged = mergeScoreboardParts([shot1, shot2, shot3]);
+  assert.ok(merged);
+  assert.equal(merged.rewards.gold, 231929);
+  assert.equal(merged.rewards.xp, 18554);
+  assert.equal(merged.rewards.medals, 12);
+  assert.equal(merged.rewards.warPoints, 2933);
+
+  assert.equal(merged.left.length, 3);
+  assert.equal(merged.left[0].damage, 19100);
+  assert.equal(merged.left[1].ign, '⚔Slice⚔');
+  assert.equal(merged.left[2].damage, 11200);
+
+  const silver = merged.right.find((r) => r.ign === 'SilverLion');
+  assert.ok(silver);
+  assert.equal(silver.damage, 39100);
+
+  const plax = merged.right.find((r) => r.ign === 'Plax');
+  assert.ok(plax);
+  assert.equal(plax.kills, 3);
+  assert.equal(plax.deaths, 2);
+
+  const cyborg = merged.right.find((r) => /cyborg/i.test(r.ign));
+  assert.ok(cyborg);
+  assert.equal(cyborg.ign, 'Cyborg Sallie');
+});
+
+test('matchIgnToCandidates handles OCR-confusable glyphs and sword wrappers without false positives', () => {
+  const candidates = [
+    { discordUserId: '101', playerKey: '101', key: normalizeIgn('OG WAR'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '102', playerKey: '102', key: normalizeIgn('Joedonkulous'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '103', playerKey: '103', key: normalizeIgn('⚔Slice⚔'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '104', playerKey: '104', key: normalizeIgn('NFLD_KiNgZ'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '105', playerKey: '105', key: normalizeIgn('[DED]MaJieMao'), source: 'profile_ign', guildTag: 'DED' },
+    { discordUserId: '201', playerKey: '201', key: normalizeIgn('Ambiguous1'), source: 'profile_ign', guildTag: 'BOM' },
+    { discordUserId: '202', playerKey: '202', key: normalizeIgn('Ambiguousl'), source: 'profile_ign', guildTag: 'BOM' },
+  ];
+
+  assert.equal(matchIgnToCandidates('0G WAR', candidates).playerKey, '101');
+  assert.equal(matchIgnToCandidates('loedonkulous', candidates).playerKey, '102');
+  assert.equal(matchIgnToCandidates('xSlicex', candidates).playerKey, '103');
+  assert.equal(matchIgnToCandidates('NFLD_KIiNgZ', candidates).playerKey, '104');
+  assert.equal(matchIgnToCandidates('MadieMao', candidates).playerKey, '105');
+
+  // Ambiguous confusable targets must stay unmatched
+  assert.equal(matchIgnToCandidates('AmbiguousI', candidates).method, 'unmatched');
+});
+
+test('groupExtractedScreenshots auto-groups scrolled screenshots, separates same-port battles with different stats, and skips non-scoreboards', () => {
+  const nevis1 = {
+    id: 'n1',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Nevis',
+      outcome: 'WIN',
+      reporterName: 'Handsaw',
+      left: [
+        { name: '⚔Slice⚔', damage: '31.3k', kd: '5 / 8' },
+        { name: 'Intruder63', damage: '30.2k', kd: '0 / 0' },
+        { name: 'Sylvie Abyss', damage: '19.1k', kd: '2 / 6' },
+      ],
+      right: [
+        { name: 'Handsaw', damage: '27.8k', kd: '5 / 2', highlighted: true },
+        { name: 'Masca', damage: '32.2k', kd: '3 / 0' },
+      ],
+    },
+  };
+  const nevis2 = {
+    id: 'n2',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Nevis',
+      outcome: 'WIN',
+      reporterName: 'Handsaw',
+      left: [
+        { name: 'xSlicex', damage: '31.3k', kd: '5 / 8' },
+        { name: 'Intruder63', damage: '30.2k', kd: '0 / 0' },
+        { name: 'Sylvie Abyss', damage: '19.1k', kd: '2 / 6' },
+        { name: 'Fulgrim', damage: '32.4k', kd: '2 / 6' },
+      ],
+      right: [
+        { name: 'Masca', damage: '32.2k', kd: '3 / 0' },
+        { name: 'Cyborg Sallie', damage: '15.8k', kd: '2 / 3' },
+      ],
+    },
+  };
+  const nevisDifferentBattle = {
+    id: 'n3',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Nevis',
+      outcome: 'WIN',
+      reporterName: 'Handsaw',
+      left: [
+        { name: 'Intruder63', damage: '14.2k', kd: '2 / 4' },
+        { name: 'Sylvie Abyss', damage: '45.0k', kd: '6 / 1' },
+      ],
+      right: [{ name: 'Masca', damage: '11.1k', kd: '0 / 5' }],
+    },
+  };
+  const aruba1 = {
+    id: 'a1',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Aruba',
+      outcome: 'LOSS',
+      left: [{ name: 'Boats', damage: '48.2k', kd: '7 / 2' }],
+      right: [{ name: 'PirateA', damage: '22.0k', kd: '2 / 1' }],
+    },
+  };
+  const junk = { id: 'j1', extracted: { isScoreboard: false, left: [], right: [] } };
+
+  const res = groupExtractedScreenshots([nevis1, aruba1, nevis2, junk, nevisDifferentBattle]);
+  assert.equal(res.skipped.length, 1);
+  assert.equal(res.skipped[0].id, 'j1');
+  assert.equal(res.groups.length, 3);
+  assert.deepEqual(res.groups[0].items.map((x) => x.id), ['n1', 'n2']);
+  assert.equal(res.groups[0].portName, 'Nevis');
+  assert.equal(res.groups[0].leftCount, 4);
+  assert.equal(res.groups[0].rightCount, 3);
+  assert.deepEqual(res.groups[1].items.map((x) => x.id), ['a1']);
+  assert.deepEqual(res.groups[2].items.map((x) => x.id), ['n3']);
+
+  // Also verify xp: 0 overlap deduplicates ⚔Slice⚔ + xSlicex cleanly
+  const merged = mergeScoreboardParts([nevis1.extracted, nevis2.extracted]);
+  assert.ok(merged);
+  assert.equal(merged.left.length, 4);
+  assert.equal(merged.left[0].ign, '⚔Slice⚔');
+  assert.equal(merged.left[0].xp, 0);
 });

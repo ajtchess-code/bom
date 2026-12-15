@@ -277,7 +277,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
                   <span className={styles.pill}>{String(meta.timerHour).padStart(2, "0")}:00 timer</span>
                 )}
                 {meta.topMedal && <span className={styles.pill}>{meta.topMedal}</span>}
-                {meta.rewards?.gold ? <span className={styles.pill}>{fmtNum(meta.rewards.gold)} Gold</span> : null}
                 {meta.rewards?.warPoints ? <span className={styles.pill}>{fmtNum(meta.rewards.warPoints)} WP</span> : null}
               </>
             ) : (

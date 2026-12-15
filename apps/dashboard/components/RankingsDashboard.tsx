@@ -193,6 +193,9 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
               <Link href="/dashboard/admin/rankings" className="outlineButton">
                 Manage Guilds
               </Link>
+              <Link href="/dashboard/admin/rankings?tab=import" className="outlineButton">
+                Import Screenshots
+              </Link>
             </>
           )}
         </div>

@@ -3,7 +3,7 @@ export type LetterRating = (typeof LETTER_RATINGS)[number];
 
 export type ExtractedScoreboardPlayer = {
   name: string;
-  xp: number | string;
+  xp?: number | string;
   damage: number | string;
   kills?: number | string;
   deaths?: number | string;
@@ -172,6 +172,10 @@ function coerceOptionalInt(raw: unknown): number | null {
   return n > 0 ? n : 0;
 }
 
+function ocrConfusableKey(key: string): string {
+  return key.replace(/0/g, 'o').replace(/[1lj]/g, 'i');
+}
+
 function reconcileXp(a: number, b: number): number {
   if (!a) return b;
   if (!b) return a;
@@ -183,11 +187,108 @@ function reconcileXp(a: number, b: number): number {
   return Math.max(a, b);
 }
 
+function pickModeNumber(values: number[]): number | null {
+  const counts = new Map<number, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let bestVal: number | null = null;
+  let bestCount = 0;
+  for (const [val, cnt] of counts) {
+    if (cnt > bestCount) {
+      bestVal = val;
+      bestCount = cnt;
+    }
+  }
+  return bestCount >= 2 ? bestVal : null;
+}
+
+function reconcileDamagePair(a: number, b: number): number {
+  if (!a) return b;
+  if (!b) return a;
+  if (a === b) return a;
+  const lo = Math.min(a, b);
+  const hi = Math.max(a, b);
+  // Missing decimal point spike ("191k" vs "19.1k" -> hi === lo * 10) or absurd spike
+  if (hi === lo * 10 || (hi > 250_000 && lo <= 150_000)) return lo;
+  // Clipped leading digit ("1.2k" -> 1200 vs "11.2k" -> 11200)
+  if (hi <= 300_000 && String(Math.round(hi / 100)).endsWith(String(Math.round(lo / 100)))) return hi;
+  // Prefer tenths-precise damage ("39.1k" = 39100) over truncated whole-k ("39k" = 39000)
+  if (Math.abs(a - b) < 1000) {
+    if (a % 1000 === 0 && b % 1000 !== 0) return b;
+    if (b % 1000 === 0 && a % 1000 !== 0) return a;
+  }
+  // Prefer the first valid sighting rather than blindly taking Math.max
+  return a;
+}
+
+function reconcileDamageList(values: number[]): number {
+  const pos = values.filter((v) => v > 0);
+  if (!pos.length) return 0;
+  const mode = pickModeNumber(pos);
+  if (mode !== null) return mode;
+  let cur = pos[0];
+  for (let i = 1; i < pos.length; i++) cur = reconcileDamagePair(cur, pos[i]);
+  return cur;
+}
+
+function reconcileKdPair(a: { kills: number; deaths: number }, b: { kills: number; deaths: number }) {
+  const aZero = a.kills === 0 && a.deaths === 0;
+  const bZero = b.kills === 0 && b.deaths === 0;
+  if (aZero && !bZero && b.kills <= 25 && b.deaths <= 25) return b;
+  if (bZero && !aZero && a.kills <= 25 && a.deaths <= 25) return a;
+  if (a.kills > 25 && b.kills <= 25) return b;
+  if (b.kills > 25 && a.kills <= 25) return a;
+  if (a.deaths > 25 && b.deaths <= 25) return b;
+  if (b.deaths > 25 && a.deaths <= 25) return a;
+  return a;
+}
+
+function reconcileKdList(values: Array<{ kills: number; deaths: number }>): { kills: number; deaths: number } {
+  if (!values.length) return { kills: 0, deaths: 0 };
+  const counts = new Map<string, { v: { kills: number; deaths: number }; count: number }>();
+  for (const v of values) {
+    const k = `${v.kills}:${v.deaths}`;
+    const cur = counts.get(k);
+    if (cur) cur.count += 1;
+    else counts.set(k, { v, count: 1 });
+  }
+  let best: { v: { kills: number; deaths: number }; count: number } | null = null;
+  for (const c of counts.values()) {
+    if (!best || c.count > best.count) best = c;
+  }
+  if (best && best.count >= 2) return best.v;
+  let cur = values[0];
+  for (let i = 1; i < values.length; i++) cur = reconcileKdPair(cur, values[i]);
+  return cur;
+}
+
+function pickBetterDisplayName(prevIgn: string, nextIgn: string, prevXp: number, nextXp: number, mergedXp: number): boolean {
+  const prevCleanPunct = !/[:;|]/.test(prevIgn);
+  const nextCleanPunct = !/[:;|]/.test(nextIgn);
+  if (nextCleanPunct && !prevCleanPunct) return true;
+  if (prevCleanPunct && !nextCleanPunct) return false;
+
+  if (nextXp > prevXp && mergedXp === nextXp && String(nextXp).endsWith(String(prevXp))) return true;
+
+  const prevHasUnderscore = prevIgn.includes('_');
+  const nextHasUnderscore = nextIgn.includes('_');
+  if (nextHasUnderscore && !prevHasUnderscore) return true;
+  if (prevHasUnderscore && !nextHasUnderscore) return false;
+
+  // Prefer leading uppercase/digit over lowercase 'l' OCR confusion ("Joedonkulous" over "loedonkulous")
+  if (/^[l]/.test(prevIgn) && /^[A-Z0-9]/.test(nextIgn) && ocrConfusableKey(normalizeIgn(prevIgn)) === ocrConfusableKey(normalizeIgn(nextIgn))) {
+    return true;
+  }
+
+  return nextIgn.length >= prevIgn.length && !/^[^A-Za-z0-9]/.test(nextIgn) && (nextIgn.length > prevIgn.length || (/^[A-Z0-9]/.test(nextIgn) && !/^[A-Z0-9]/.test(prevIgn)));
+}
+
 function mergeColumn(
   lists: ExtractedScoreboardPlayer[][],
   reporterNameKey: string | null,
 ): MergedScoreboardPlayer[] {
-  const merged: MergedScoreboardPlayer[] = [];
+  const merged: Array<
+    MergedScoreboardPlayer & { dmgSightings: number[]; kdSightings: Array<{ kills: number; deaths: number }> }
+  > = [];
   const byKey = new Map<string, number>();
 
   for (const list of lists) {
@@ -196,7 +297,7 @@ function mergeColumn(
       const ignKey = normalizeIgn(ign);
       if (!ign || !ignKey) continue;
 
-      const xp = parseScoreboardNumber(raw.xp);
+      const xp = parseScoreboardNumber(raw.xp ?? 0);
       const damage = parseScoreboardNumber(raw.damage);
       const { kills, deaths } = parseKd(raw.kd, raw.kills, raw.deaths);
       const highlighted = Boolean(raw.highlighted) || (reporterNameKey !== null && ignKey === reporterNameKey);
@@ -204,14 +305,20 @@ function mergeColumn(
       let existingIdx = byKey.get(ignKey);
       if (existingIdx === undefined && ignKey.length >= 4) {
         // Near-match overlap reconciliation across screenshots when stats strongly agree.
+        const confusable = ocrConfusableKey(ignKey);
         for (let i = 0; i < merged.length; i++) {
           const prev = merged[i];
           const maxDist = Math.max(ignKey.length, prev.ignKey.length) >= 5 ? 2 : 1;
-          const statHits =
-            Number(prev.xp > 0 && xp > 0 && (prev.xp === xp || String(prev.xp).endsWith(String(xp)) || String(xp).endsWith(String(prev.xp)))) +
-            Number(prev.damage > 0 && prev.damage === damage) +
-            Number(prev.kills === kills && prev.deaths === deaths && (kills > 0 || deaths > 0 || prev.damage === damage));
-          if (statHits >= 2 && levenshtein(ignKey, prev.ignKey) <= maxDist) {
+          const xpMatch = prev.xp > 0 && xp > 0 && (prev.xp === xp || String(prev.xp).endsWith(String(xp)) || String(xp).endsWith(String(prev.xp)));
+          const dmgMatch = prev.damage > 0 && prev.damage === damage;
+          const kdMatch = prev.kills === kills && prev.deaths === deaths && (kills > 0 || deaths > 0 || dmgMatch);
+          const statHits = Number(xpMatch) + Number(dmgMatch) + Number(kdMatch);
+          const allExact = damage > 0 && dmgMatch && prev.kills === kills && prev.deaths === deaths && (prev.xp === 0 || xp === 0 || prev.xp === xp);
+          const minLen = Math.min(ignKey.length, prev.ignKey.length);
+          if (
+            (statHits >= 2 && (levenshtein(ignKey, prev.ignKey) <= maxDist || ocrConfusableKey(prev.ignKey) === confusable)) ||
+            (allExact && minLen >= 4 && (ignKey.includes(prev.ignKey) || prev.ignKey.includes(ignKey)))
+          ) {
             existingIdx = i;
             break;
           }
@@ -220,18 +327,25 @@ function mergeColumn(
       if (existingIdx !== undefined) {
         const prev = merged[existingIdx];
         const nextXp = reconcileXp(prev.xp, xp);
-        const keepNewName =
-          (xp > prev.xp && nextXp === xp && String(xp).endsWith(String(prev.xp))) ||
-          (ign.length >= prev.ign.length && !/^[^A-Za-z0-9]/.test(ign) && (ign.length > prev.ign.length || /^[A-Z0-9]/.test(ign)));
+        const keepNewName = pickBetterDisplayName(prev.ign, ign, prev.xp, xp, nextXp);
+        const chosenIgn = keepNewName ? ign : prev.ign;
+        const chosenKey = keepNewName ? ignKey : prev.ignKey;
+        if (chosenKey !== prev.ignKey) byKey.set(chosenKey, existingIdx);
+        byKey.set(ignKey, existingIdx);
+        prev.dmgSightings.push(damage);
+        prev.kdSightings.push({ kills, deaths });
+        const bestKd = reconcileKdList(prev.kdSightings);
         merged[existingIdx] = {
-          ign: keepNewName ? ign : prev.ign,
-          ignKey: keepNewName ? ignKey : prev.ignKey,
+          ign: chosenIgn,
+          ignKey: chosenKey,
           rankInSide: prev.rankInSide,
           xp: nextXp,
-          damage: prev.damage > 0 && damage > 0 ? Math.max(prev.damage, damage) : prev.damage || damage,
-          kills: Math.max(prev.kills, kills),
-          deaths: Math.max(prev.deaths, deaths),
+          damage: reconcileDamageList(prev.dmgSightings),
+          kills: bestKd.kills,
+          deaths: bestKd.deaths,
           highlighted: prev.highlighted || highlighted,
+          dmgSightings: prev.dmgSightings,
+          kdSightings: prev.kdSightings,
         };
       } else {
         byKey.set(ignKey, merged.length);
@@ -244,11 +358,34 @@ function mergeColumn(
           kills,
           deaths,
           highlighted,
+          dmgSightings: [damage],
+          kdSightings: [{ kills, deaths }],
         });
       }
     }
   }
-  return merged;
+  return merged.map(({ dmgSightings: _d, kdSightings: _k, ...row }) => row);
+}
+
+function reconcileRewardNumbers(
+  values: Array<number | null>,
+  opts: { preferMatch?: number | null; stripTrailingNoise?: boolean } = {},
+): number | null {
+  const nums = values.filter((v): v is number => v !== null && Number.isFinite(v) && v > 0);
+  if (!nums.length) return values.find((v) => v !== null) ?? null;
+  if (opts.preferMatch && nums.includes(opts.preferMatch)) return opts.preferMatch;
+  const mode = pickModeNumber(nums);
+  if (mode !== null) return mode;
+  if (opts.stripTrailingNoise) {
+    // Prefer a 4-digit warPoints value when another shot appended a 5th edge-emblem digit (e.g. 2933 vs 29335)
+    const strings = nums.map((n) => String(n));
+    const cleanPrefix = nums.find((n) => {
+      const s = String(n);
+      return s.length === 4 && strings.some((o) => o.length === 5 && o.startsWith(s));
+    });
+    if (cleanPrefix !== undefined) return cleanPrefix;
+  }
+  return nums[0];
 }
 
 /**
@@ -265,10 +402,10 @@ export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreb
   let reporterName: string | null = null;
   let reporterShip: string | null = null;
   let reporterSide: 'left' | 'right' | null = null;
-  let gold: number | null = null;
-  let xp: number | null = null;
-  let medals: number | null = null;
-  let warPoints: number | null = null;
+  const goldVals: Array<number | null> = [];
+  const xpVals: Array<number | null> = [];
+  const medalVals: Array<number | null> = [];
+  const wpVals: Array<number | null> = [];
 
   for (const p of boards) {
     if (!portName && p.portName) portName = cleanIgnDisplay(p.portName) || null;
@@ -277,10 +414,10 @@ export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreb
     if (!reporterName && p.reporterName) reporterName = cleanIgnDisplay(p.reporterName) || null;
     if (!reporterShip && p.reporterShip) reporterShip = cleanIgnDisplay(p.reporterShip) || null;
     if (!reporterSide && (p.reporterSide === 'left' || p.reporterSide === 'right')) reporterSide = p.reporterSide;
-    if (gold === null && p.rewards?.gold != null) gold = coerceOptionalInt(p.rewards.gold);
-    if (xp === null && p.rewards?.xp != null) xp = coerceOptionalInt(p.rewards.xp);
-    if (medals === null && p.rewards?.medals != null) medals = coerceOptionalInt(p.rewards.medals);
-    if (warPoints === null && p.rewards?.warPoints != null) warPoints = coerceOptionalInt(p.rewards.warPoints);
+    if (p.rewards?.gold != null) goldVals.push(coerceOptionalInt(p.rewards.gold));
+    if (p.rewards?.xp != null) xpVals.push(coerceOptionalInt(p.rewards.xp));
+    if (p.rewards?.medals != null) medalVals.push(coerceOptionalInt(p.rewards.medals));
+    if (p.rewards?.warPoints != null) wpVals.push(coerceOptionalInt(p.rewards.warPoints));
   }
 
   const reporterKey = reporterName ? normalizeIgn(reporterName) : null;
@@ -301,6 +438,12 @@ export function mergeScoreboardParts(parts: ExtractedScreenshot[]): MergedScoreb
     if (left.some((r) => r.highlighted) && !right.some((r) => r.highlighted)) reporterSide = 'left';
     else if (right.some((r) => r.highlighted) && !left.some((r) => r.highlighted)) reporterSide = 'right';
   }
+
+  const reporterRow = [...left, ...right].find((r) => r.highlighted || (reporterKey !== null && r.ignKey === reporterKey));
+  const gold = reconcileRewardNumbers(goldVals);
+  const xp = reconcileRewardNumbers(xpVals, { preferMatch: reporterRow?.xp ?? null });
+  const medals = reconcileRewardNumbers(medalVals);
+  const warPoints = reconcileRewardNumbers(wpVals, { stripTrailingNoise: true });
 
   return {
     portName,
@@ -817,6 +960,43 @@ export function matchIgnToCandidates(
     }
   }
 
+  // Tier 2.5: OCR-confusable glyphs (0/O, 1/l/I/J) or ornamental `x<name>x` sword wrappers (`xSlicex` -> `⚔Slice⚔`).
+  if (ignKey.length >= 5) {
+    const conf = ocrConfusableKey(ignKey);
+    const confNear = candidates.filter(
+      (c) => c.key && c.key.length >= 5 && ocrConfusableKey(c.key) === conf && levenshtein(ignKey, c.key) <= 2,
+    );
+    const uniqueConf = new Set(confNear.map((c) => c.playerKey));
+    if (uniqueConf.size === 1 && confNear.length > 0) {
+      const best = confNear.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
+      return {
+        discordUserId: best.discordUserId,
+        playerKey: best.playerKey,
+        method: 'fuzzy',
+        confidence: 0.78,
+        guildTag: best.guildTag ?? null,
+      };
+    }
+  }
+
+  if (ignKey.length >= 6 && ignKey.startsWith('x') && ignKey.endsWith('x')) {
+    const inner = ignKey.slice(1, -1);
+    if (inner.length >= 4) {
+      const wrapped = candidates.filter((c) => c.key === inner);
+      const uniqueWrapped = new Set(wrapped.map((c) => c.playerKey));
+      if (uniqueWrapped.size === 1 && wrapped.length > 0) {
+        const best = wrapped.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
+        return {
+          discordUserId: best.discordUserId,
+          playerKey: best.playerKey,
+          method: 'fuzzy',
+          confidence: 0.74,
+          guildTag: best.guildTag ?? null,
+        };
+      }
+    }
+  }
+
   return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
 }
 
@@ -847,4 +1027,163 @@ export function stripDuplicateGuildPrefix(name: string, guildTag: string | null 
     .replace(new RegExp(`^(?:[\\[(【]\\s*${escaped}\\s*[\\])】]\\s*)+`, 'i'), '')
     .trim();
   return stripped || rawName;
+}
+
+export type ExtractedBatchItem = {
+  id: string;
+  extracted: ExtractedScreenshot;
+};
+
+export type GroupedBattleBatch<T extends ExtractedBatchItem = ExtractedBatchItem> = {
+  groupIndex: number;
+  portName: string | null;
+  outcome: 'WIN' | 'LOSS' | 'DRAW' | null;
+  reporterName: string | null;
+  reporterShip: string | null;
+  battleSize: string;
+  leftCount: number;
+  rightCount: number;
+  items: T[];
+};
+
+type BatchRowDigest = { key: string; confKey: string; side: 'L' | 'R'; damage: number; kills: number; deaths: number };
+
+function digestScreenshot(ex: ExtractedScreenshot) {
+  const portKey = normalizeIgn(ex.portName ?? '');
+  const outcome = normalizeOutcome(ex.outcome);
+  const reporterKey = normalizeIgn(ex.reporterName ?? '');
+  const wp = ex.rewards?.warPoints != null ? coerceOptionalInt(ex.rewards.warPoints) : null;
+  const rows: BatchRowDigest[] = [];
+  const pushSide = (side: 'L' | 'R', list?: ExtractedScoreboardPlayer[]) => {
+    for (const r of list ?? []) {
+      const k = normalizeIgn(r?.name);
+      if (!k) continue;
+      const { kills, deaths } = parseKd(r.kd, r.kills, r.deaths);
+      rows.push({
+        key: k,
+        confKey: ocrConfusableKey(k),
+        side,
+        damage: parseScoreboardNumber(r.damage),
+        kills,
+        deaths,
+      });
+    }
+  };
+  pushSide('L', ex.left);
+  pushSide('R', ex.right);
+  return { portKey, outcome, reporterKey, wp, rows };
+}
+
+function shotsMatchSameBattle(a: ReturnType<typeof digestScreenshot>, b: ReturnType<typeof digestScreenshot>): boolean {
+  if (a.portKey && b.portKey && a.portKey !== b.portKey) {
+    if (!a.portKey.includes(b.portKey) && !b.portKey.includes(a.portKey) && levenshtein(a.portKey, b.portKey) > 1) {
+      return false;
+    }
+  }
+  if (a.outcome && b.outcome && a.outcome !== b.outcome) return false;
+
+  const bBySideKey = new Map<string, BatchRowDigest>();
+  const bBySideConf = new Map<string, BatchRowDigest>();
+  for (const r of b.rows) {
+    bBySideKey.set(`${r.side}:${r.key}`, r);
+    if (r.confKey.length >= 4) bBySideConf.set(`${r.side}:${r.confKey}`, r);
+  }
+
+  let matchedStats = 0;
+  let sameNameAnySide = 0;
+  let conflicts = 0;
+  const bAll = new Map(b.rows.map((r) => [r.key, r]));
+
+  for (const ra of a.rows) {
+    const rbSame = bBySideKey.get(`${ra.side}:${ra.key}`) ?? (ra.confKey.length >= 4 ? bBySideConf.get(`${ra.side}:${ra.confKey}`) : undefined);
+    if (rbSame) {
+      const dmgClose = ra.damage > 0 && rbSame.damage > 0 && Math.abs(ra.damage - rbSame.damage) <= 1000;
+      const kdSame = ra.kills === rbSame.kills && ra.deaths === rbSame.deaths;
+      if (dmgClose || (kdSame && ra.damage > 0 && rbSame.damage > 0)) {
+        matchedStats++;
+      } else if (ra.damage > 0 && rbSame.damage > 0 && Math.abs(ra.damage - rbSame.damage) > 1000 && !kdSame) {
+        conflicts++;
+      }
+      continue;
+    }
+    const rbAny = bAll.get(ra.key);
+    if (rbAny && ra.damage > 0 && rbAny.damage > 0) {
+      const dmgClose = Math.abs(ra.damage - rbAny.damage) <= 1000;
+      const kdSame = ra.kills === rbAny.kills && ra.deaths === rbAny.deaths;
+      if (dmgClose || kdSame) sameNameAnySide++;
+    }
+  }
+
+  if (conflicts >= 2) return false;
+  if (matchedStats >= 2) return true;
+  if (matchedStats + sameNameAnySide >= 3 && conflicts === 0) return true;
+
+  if (
+    a.portKey &&
+    b.portKey &&
+    (a.portKey === b.portKey || levenshtein(a.portKey, b.portKey) <= 1) &&
+    a.reporterKey &&
+    b.reporterKey &&
+    a.reporterKey === b.reporterKey &&
+    ((a.wp && b.wp && a.wp === b.wp) || matchedStats >= 1 || sameNameAnySide >= 1)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Group an uploaded batch of extracted scoreboard screenshots into logical battles.
+ * Overlapping scrolled parts from the same battle are merged into one group; non-scoreboards go to `skipped`.
+ */
+export function groupExtractedScreenshots<T extends ExtractedBatchItem>(
+  items: T[],
+  maxPerBattle = 10,
+): { groups: GroupedBattleBatch<T>[]; skipped: T[] } {
+  const skipped: T[] = [];
+  const buckets: Array<{ items: T[]; digests: Array<ReturnType<typeof digestScreenshot>> }> = [];
+
+  for (const item of items) {
+    const ex = item?.extracted;
+    if (!ex?.isScoreboard || (!ex.left?.length && !ex.right?.length)) {
+      skipped.push(item);
+      continue;
+    }
+    const digest = digestScreenshot(ex);
+    let targetBucket: (typeof buckets)[number] | null = null;
+    for (const b of buckets) {
+      if (b.items.length >= maxPerBattle) continue;
+      if (b.digests.some((d) => shotsMatchSameBattle(d, digest))) {
+        targetBucket = b;
+        break;
+      }
+    }
+    if (targetBucket) {
+      targetBucket.items.push(item);
+      targetBucket.digests.push(digest);
+    } else {
+      buckets.push({ items: [item], digests: [digest] });
+    }
+  }
+
+  const groups: GroupedBattleBatch<T>[] = buckets.map((b, groupIndex) => {
+    const merged = mergeScoreboardParts(b.items.map((x) => x.extracted));
+    const leftCount = merged?.left.length ?? 0;
+    const rightCount = merged?.right.length ?? 0;
+    const n = Math.max(leftCount, rightCount);
+    return {
+      groupIndex,
+      portName: merged?.portName ?? null,
+      outcome: merged?.outcome ?? null,
+      reporterName: merged?.reporterName ?? null,
+      reporterShip: merged?.reporterShip ?? null,
+      battleSize: `${n}v${n}`,
+      leftCount,
+      rightCount,
+      items: b.items,
+    };
+  });
+
+  return { groups, skipped };
 }
