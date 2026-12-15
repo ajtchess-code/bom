@@ -31,6 +31,12 @@ export default async function PortBattlesPage({
       if (detail.battle) battles.push(detail.battle);
     }
   }
+  const isOfficer = Boolean((access.dashboardAdmin || pbAccess.manager) && !pbConfig.pbOnly);
+  const initialRatings = isOfficer
+    ? await internalFetch("/v1/wosb/player-ratings")
+        .then((r) => (r.ok ? r.json() : {}))
+        .catch(() => ({}))
+    : {};
   return (
     <PortBattlesDashboard
       mapData={map}
@@ -46,6 +52,7 @@ export default async function PortBattlesPage({
         name: String(session?.globalName ?? session?.username ?? "Captain"),
       }}
       initialConfig={pbConfig}
+      initialRatings={initialRatings}
     />
   );
 }

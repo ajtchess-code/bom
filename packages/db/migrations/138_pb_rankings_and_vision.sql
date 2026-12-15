@@ -99,7 +99,13 @@ ALTER TABLE pb_player_ratings ADD COLUMN IF NOT EXISTS auto_battles integer NOT 
 DO $$
 DECLARE r record;
 BEGIN
-  IF to_regclass('bom_ai_routes') IS NOT NULL THEN
+  IF to_regclass('bom_ai_routes') IS NOT NULL AND NOT EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conrelid = 'bom_ai_routes'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) LIKE '%''aar''%'
+  ) THEN
     FOR r IN
       SELECT conname
       FROM pg_constraint

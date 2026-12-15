@@ -23,7 +23,7 @@ export function portStatus(port:any,now=Date.now()){
  const next=windows.find(w=>w.start>now&&w.end>protectedUntil);
  const soon=timerBacked?timerNext!==null&&timerNext-now<7200000:!pending&&!isFixedPort(port.name)&&protectedUntil<=now&&Boolean(next&&next.start-now<7200000);
  const tag=String(port.owner_tag??'').toUpperCase();
- const color=!Object.prototype.hasOwnProperty.call(port,'owner_tag')?'#718096':!tag?'#ffffff':['BOM','BOM 2'].includes(tag)?'#4cce87':['FAT','DPS'].includes(tag)?'#62a8ff':active?'#f26363':soon?'#f6d365':'transparent';
+ const color=!Object.prototype.hasOwnProperty.call(port,'owner_tag')?'#718096':!tag?'#ffffff':['BOM','BOM 2'].includes(tag)?'#4cce87':['FAT','CCE','DED','PAL','TNC'].includes(tag)?'#62a8ff':active?'#f26363':soon?'#f6d365':'transparent';
  return {active,soon,color,protected:protectedUntil>now,protectionMs:Math.max(0,protectedUntil-now),nextStart:timerNext??next?.start??null};
 }
 export function couldChange(port:any,from:number,to:number){if(isFixedPort(port.name))return false;const until=effectiveProtectionUntil(port),since=effectiveProtectionSince(port);return portWindows(port,from,to).some(w=>Math.max(w.start,from)<Math.min(w.end,to)&&!(since<=Math.max(w.start,from)&&until>=Math.min(w.end,to)));}
@@ -95,11 +95,11 @@ export function territoryMapSummary(ports:any[],now=Date.now(),budget=3500,conte
  const group=(p:any)=>{
   const g=guilds.find(g=>territoryKey(g.tag)===territoryKey(p.owner_tag)),ref=g?guildReference(g):String(p.owner_tag??'');
   const alliance=diplomacyMemberships({alliances:dip.alliances??[],memberships:dip.memberships??[],relations:[],trackedGuilds:[]},ref).map(a=>a.name).join(' / ');
-  return {priority:['bom','fat','dps'].includes(territoryKey(p.owner_tag))?0:1,faction:diplomacyFaction(ref,g,dip),alliance:alliance||'Independent guilds'};
+  return {priority:['bom','fat','cce','ded','pal','tnc'].includes(territoryKey(p.owner_tag))?0:1,faction:diplomacyFaction(ref,g,dip),alliance:alliance||'Independent guilds'};
  };
  list.sort((a,b)=>{const x=group(a),y=group(b);return x.priority-y.priority||String(x.faction).localeCompare(String(y.faction))||x.alliance.localeCompare(y.alliance)||(nextPortAttackAt(a,now)??Infinity)-(nextPortAttackAt(b,now)??Infinity);});
  const lines:string[]=[];let last='',shown=0;
- for(const p of list){const at=nextPortAttackAt(p,now),until=effectiveProtectionUntil(p),g=group(p),heading=g.priority===0?'BOM · FAT · DPS':`${safe(g.faction)} · ${safe(g.alliance)}`;
+ for(const p of list){const at=nextPortAttackAt(p,now),until=effectiveProtectionUntil(p),g=group(p),heading=g.priority===0?'BOM Alliance':`${safe(g.faction)} · ${safe(g.alliance)}`;
   const status=!Object.hasOwn(p,'timer_hour')&&isFixedPort(p.name)?'🔵':at!==null&&at<=now?'🟢':at!==null&&at-now<=7200000?'🟡':'🔴';
   const attack=Date.parse(p.tension_battle_at??'')>now?'Battle pending '+stamp(Date.parse(p.tension_battle_at)):!Object.hasOwn(p,'timer_hour')&&isFixedPort(p.name)?'Fixed port':at===null?'Attack window not set':at<=now?'Available for attack **now**':`Available for attack ${stamp(at)}`;
   const pending=Date.parse(p.tension_battle_at??'');

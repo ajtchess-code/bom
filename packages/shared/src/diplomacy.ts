@@ -55,7 +55,7 @@ export function diplomacyFaction(ref:string, guild:DiplomacyGuild|undefined, dat
   case 'pirate': case 'pirates': return 'Pirate';
   case 'trader': case 'trade union': return 'Trader';
   case 'kai & severia': return 'Kai & Severia';
-  case 'spain': case 'español': return 'Spain';
+  case 'spain': case 'español': case 'hispaniola': return 'Spain';
   case 'antilia': return 'Antilia';
   default: return 'Unassigned';
  }

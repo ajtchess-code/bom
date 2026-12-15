@@ -6,10 +6,14 @@ export const MIN_ALLIED_INFLUENCE_MEMBERS = 2;
 const TAG_PREFIX = /^\s*[\[(【]\s*([A-Za-z0-9]{2,6})\s*[\])】]\s*/;
 
 export function normalizeGuildTag(value: unknown): string {
-  return String(value ?? '')
+  const cleaned = String(value ?? '')
     .trim()
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, '');
+    .replace(/[\[\]()【】\s]+/g, '')
+    .toUpperCase();
+  if (!cleaned) return '';
+  const alnum = cleaned.replace(/[^A-Z0-9]/g, '');
+  // Preserve Unicode/symbol tags (e.g. "海神殿", "!@%", "ДДТ") when ASCII alphanumeric stripping empties them.
+  return alnum || cleaned;
 }
 
 /** Resolve the guild tag a signup flies for: [TAG] in display name first, else signup.guild_tag, else BOM for Discord members. */
@@ -107,8 +111,10 @@ export function alliedGuildsForBattle(
     else if (isOwnerEndpoint(r.to)) addEndpoint(r.from);
   }
 
-  if (alliesByTag.size === 0 && ownerTag === 'BOM') {
-    for (const tag of portBattleSignupGuildTags(guilds)) {
+  const fallbackAllianceTags = portBattleSignupGuildTags(guilds);
+  const ownerInFallbackAlliance = fallbackAllianceTags.some((tag) => normalizeGuildTag(tag) === ownerTag);
+  if (alliesByTag.size === 0 && (ownerTag === 'BOM' || ownerInFallbackAlliance)) {
+    for (const tag of fallbackAllianceTags) {
       const t = normalizeGuildTag(tag);
       if (t && t !== ownerTag && t !== enemyTag && t !== 'YIP') {
         alliesByTag.set(t, tag.trim().toUpperCase());
@@ -161,7 +167,7 @@ export function computeAlliedInfluence(
     const g = signupGuildTagOf(s);
     if (!g || g === 'GUEST' || g === 'ALLY') continue;
     const status = String(s?.signup_status ?? 'ATTENDING').toUpperCase();
-    const inFleet = Boolean(s?.confirmed_ship || s?.fleet_pending);
+    const inFleet = !NON_ATTENDING.has(status) && Boolean(s?.confirmed_ship || s?.fleet_pending);
     if (inFleet) fleetCounts.set(g, (fleetCounts.get(g) ?? 0) + 1);
     if (inFleet || !NON_ATTENDING.has(status)) {
       signupCounts.set(g, (signupCounts.get(g) ?? 0) + 1);

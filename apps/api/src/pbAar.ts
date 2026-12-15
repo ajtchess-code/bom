@@ -121,8 +121,14 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
   });
 
   app.get('/v1/wosb/port-battles/:id/aar/images/:imageId',async(req:any,reply:any)=>{
-    if(!(await requireMember(req,reply))?.member)return;if(!okId(req.params.id)||!okId(req.params.imageId))return reply.code(400).send({error:'invalid_image'});
-    const img=await oneOrNone<any>('SELECT mime,bytes FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 AND id=$3',[guildId,String(req.params.id),String(req.params.imageId)]);if(!img)return reply.code(404).send({error:'image_not_found'});
+    const access=await requireMember(req,reply);if(!access?.member)return;
+    if(!okId(req.params.id)||!okId(req.params.imageId))return reply.code(400).send({error:'invalid_image'});
+    const battleId=String(req.params.id),officer=await isOfficer(access,userId(req));
+    if(!officer){
+      if(access.pbOnly){if(!await pbManager(req,reply))return;}
+      else{const rev=await oneOrNone<any>('SELECT report_submitted_at FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2',[guildId,battleId]);if(!rev?.report_submitted_at)return reply.code(404).send({error:'aar_not_written',message:'No report has been written for this battle yet.'});}
+    }
+    const img=await oneOrNone<any>('SELECT mime,bytes FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 AND id=$3',[guildId,battleId,String(req.params.imageId)]);if(!img)return reply.code(404).send({error:'image_not_found'});
     return reply.type(img.mime).header('cache-control','private, max-age=86400, immutable').send(img.bytes);
   });
   app.post('/v1/wosb/port-battles/:id/aar/images',{bodyLimit:12*1024*1024},async(req:any,reply:any)=>{

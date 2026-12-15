@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { api, fmt, rateLabel } from "./port-battles/helpers";
 import styles from "./RankingsDashboard.module.css";
@@ -63,13 +63,20 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
     return p.toString();
   }, [side, tab, sort, query, ship, rate, port, size, enemyGuild, faction, timer, role, guild]);
 
+  const loadIdRef = useRef(0);
+
   const load = useCallback(() => {
+    const id = ++loadIdRef.current;
     return api(`/rankings?${buildQuery()}`)
       .then((d) => {
+        if (loadIdRef.current !== id) return;
         setData(d);
         setError("");
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => {
+        if (loadIdRef.current !== id) return;
+        setError(e.message);
+      });
   }, [buildQuery]);
 
   useEffect(() => {
@@ -80,8 +87,8 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
   // Poll while a retroactive AAR backfill scan is running.
   useEffect(() => {
     if (!data?.backfill?.running) return;
-    const t = setTimeout(() => void load(), 3000);
-    return () => clearTimeout(t);
+    const t = setInterval(() => void load(), 3000);
+    return () => clearInterval(t);
   }, [data?.backfill?.running, load]);
 
   function clearFilters() {
@@ -658,7 +665,7 @@ function LinkCaptainsModal({ onClose, onLinked }: { onClose: () => void; onLinke
           <p className={styles.muted}>All captains are linked!</p>
         ) : (
           items.map((item) => {
-            const st = choices[item.ignKey] ?? { uid: item.suggestions?.[0]?.userId ?? "", tag: "", search: "" };
+            const st = choices[item.ignKey] ?? { uid: "", tag: "", search: "" };
             const q = st.search.trim().toLowerCase();
             const memberOpts = q
               ? members.filter((m) => `${m.name} ${m.username ?? ""} ${m.captainName ?? ""}`.toLowerCase().includes(q)).slice(0, 30)

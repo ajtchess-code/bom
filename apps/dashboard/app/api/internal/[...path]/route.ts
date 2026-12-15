@@ -23,7 +23,7 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const rawBody = method === "GET" || method === "HEAD" ? undefined : await req.text();
   const { body, contentType } = forwardBody(method, req.headers.get("content-type"), rawBody);
   if (contentType) headers.set("content-type", contentType);
-  const up = await fetch(`${base}/v1/${path.join("/")}${qs}`, { method, headers, body, cache: "no-store" });
+  const up = await fetch(`${base}/v1/${path.map(encodeURIComponent).join("/")}${qs}`, { method, headers, body, cache: "no-store" });
   const h = new Headers(up.headers);
   h.delete("content-encoding");
   h.delete("content-length");

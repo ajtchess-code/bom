@@ -68,7 +68,7 @@ export function scheduleMessage(battles:any[],dashboard:string,identity:{usernam
  return {...identity,allowed_mentions:{parse:[] as string[]},flags:V2,components:[{type:17,accent_color:0xe3a93f,components:parts}]};
 }
 export const messageHash=(m:any)=>createHash('sha256').update(JSON.stringify(m)).digest('hex');
-const activeBattles=(guildId:string)=>many<any>(`SELECT b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.signup_guild,b.status,COUNT(s.id)::int signups,COUNT(s.id) FILTER (WHERE s.confirmed_ship IS NOT NULL)::int confirmed FROM pb_battles b LEFT JOIN pb_signups s ON s.battle_id=b.id WHERE b.guild_id=$1 AND b.status IN ('OPEN','CLOSED') AND (b.starts_at IS NULL OR b.starts_at>now()-interval '3 hours') GROUP BY b.id ORDER BY COALESCE(b.starts_at,'infinity'::timestamptz),b.created_at`,[guildId]);
+const activeBattles=(guildId:string)=>many<any>(`SELECT b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.signup_guild,b.status,COUNT(s.id)::int signups,COUNT(s.id) FILTER (WHERE s.confirmed_ship IS NOT NULL)::int confirmed FROM pb_battles b LEFT JOIN pb_signups s ON s.battle_id=b.id WHERE b.guild_id=$1 AND b.status IN ('OPEN','CLOSED') AND (b.starts_at IS NULL OR b.starts_at>now()-interval '60 minutes') GROUP BY b.id ORDER BY COALESCE(b.starts_at,'infinity'::timestamptz),b.created_at`,[guildId]);
 
 const busy=new Map<string,Promise<any>>();
 /** One sync at a time per webhook, so a manual refresh and the timer can never both post. */

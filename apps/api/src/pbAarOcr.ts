@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { cleanIgnDisplay, type ExtractedScoreboardPlayer, type ExtractedScreenshot } from '@bom/shared';
 
 const require = createRequire(import.meta.url);
@@ -9,8 +10,11 @@ type Bbox = { x0: number; y0: number; x1: number; y1: number };
 type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
-let workerPromise: Promise<any> | null = null;
-let recognizeQueue: Promise<any> = Promise.resolve();
+const POOL_SIZE = Math.min(4, Math.max(2, Math.floor((cpus()?.length || 4) / 2)));
+
+type PoolEntry = { worker: any; busy: boolean };
+let poolPromise: Promise<PoolEntry[]> | null = null;
+const waiters: Array<(entry: PoolEntry) => void> = [];
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 
 function resolveEngLangPath(): string {
@@ -27,34 +31,61 @@ function scheduleWorkerIdleShutdown() {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
     idleTimer = null;
-    const p = workerPromise;
-    workerPromise = null;
+    if (waiters.length > 0) return;
+    const p = poolPromise;
+    poolPromise = null;
     if (p) {
-      void p.then((w) => w?.terminate?.()).catch(() => {});
+      void p.then((pool) => Promise.all(pool.map((e) => e.worker?.terminate?.().catch(() => {})))).catch(() => {});
     }
   }, 120_000);
   idleTimer.unref?.();
 }
 
-async function getWorker() {
-  if (!workerPromise) {
-    workerPromise = (async () => {
+async function getPool(): Promise<PoolEntry[]> {
+  if (!poolPromise) {
+    poolPromise = (async () => {
       const { createWorker, OEM } = await import('tesseract.js');
       const langPath = resolveEngLangPath();
-      const worker = await createWorker('eng', OEM.LSTM_ONLY, {
-        langPath,
-        gzip: true,
-        cacheMethod: 'none',
-        logger: () => {},
-        errorHandler: () => {},
-      });
-      return worker;
+      const workers = await Promise.all(
+        Array.from({ length: POOL_SIZE }, () =>
+          createWorker('eng', OEM.LSTM_ONLY, {
+            langPath,
+            gzip: true,
+            cacheMethod: 'none',
+            logger: () => {},
+            errorHandler: () => {},
+          }),
+        ),
+      );
+      return workers.map((worker) => ({ worker, busy: false }));
     })().catch((err) => {
-      workerPromise = null;
+      poolPromise = null;
       throw err;
     });
   }
-  return workerPromise;
+  return poolPromise;
+}
+
+async function acquireWorker(): Promise<PoolEntry> {
+  const pool = await getPool();
+  const free = pool.find((e) => !e.busy);
+  if (free) {
+    free.busy = true;
+    return free;
+  }
+  return new Promise((resolve) => {
+    waiters.push(resolve);
+  });
+}
+
+function releaseWorker(entry: PoolEntry) {
+  const next = waiters.shift();
+  if (next) {
+    next(entry);
+    return;
+  }
+  entry.busy = false;
+  scheduleWorkerIdleShutdown();
 }
 
 export async function terminateLocalOcrWorker() {
@@ -62,22 +93,21 @@ export async function terminateLocalOcrWorker() {
     clearTimeout(idleTimer);
     idleTimer = null;
   }
-  const p = workerPromise;
-  workerPromise = null;
+  const p = poolPromise;
+  poolPromise = null;
   if (p) {
-    await p.then((w) => w?.terminate?.()).catch(() => {});
+    await p.then((pool) => Promise.all(pool.map((e) => e.worker?.terminate?.().catch(() => {})))).catch(() => {});
   }
 }
 
 async function runOcr(
   image: Buffer,
   params: Record<string, string>,
-): Promise<{ text: string; lines: OcrLine[] }> {
-  const job = recognizeQueue.then(async () => {
-    const worker = await getWorker();
-    await worker.setParameters(params);
-    const res = await worker.recognize(image, {}, { blocks: true, text: true });
-    scheduleWorkerIdleShutdown();
+): Promise<{ text: string; confidence: number; lines: OcrLine[] }> {
+  const entry = await acquireWorker();
+  try {
+    await entry.worker.setParameters({ user_defined_dpi: '150', ...params });
+    const res = await entry.worker.recognize(image, {}, { blocks: true, text: true });
     const lines: OcrLine[] = [];
     for (const block of res?.data?.blocks ?? []) {
       for (const para of block?.paragraphs ?? []) {
@@ -96,10 +126,14 @@ async function runOcr(
         }
       }
     }
-    return { text: String(res?.data?.text ?? ''), lines };
-  });
-  recognizeQueue = job.catch(() => {});
-  return job;
+    return {
+      text: String(res?.data?.text ?? ''),
+      confidence: Number(res?.data?.confidence ?? 0),
+      lines,
+    };
+  } finally {
+    releaseWorker(entry);
+  }
 }
 
 async function loadSharp() {
@@ -107,7 +141,7 @@ async function loadSharp() {
   return mod.default ?? (mod as any);
 }
 
-/** Build a max(R,G,B) gray buffer and detect per-row yellow highlight energy for each side. */
+/** Build luminance channels (white-bright max + warm blue-suppressed) and yellow highlight mask. */
 async function analyzeImagePixels(bytes: Buffer) {
   const sharp = await loadSharp();
   const { data, info } = await sharp(bytes).removeAlpha().raw().toBuffer({ resolveWithObject: true });
@@ -116,24 +150,58 @@ async function analyzeImagePixels(bytes: Buffer) {
   const channels = info.channels;
 
   const maxChannel = Buffer.allocUnsafe(width * height);
-  // 0..width yellow pixel mask per (x,y) isn't even needed — store per-pixel boolean bit
+  const warmChannel = Buffer.allocUnsafe(width * height);
   const yellowMask = new Uint8Array(width * height);
 
   for (let i = 0, p = 0; i < width * height; i++, p += channels) {
     const r = data[p];
     const g = data[p + 1];
     const b = data[p + 2];
-    maxChannel[i] = r >= g ? (r >= b ? r : b) : g >= b ? g : b;
+    const maxRgb = r >= g ? (r >= b ? r : b) : g >= b ? g : b;
+    maxChannel[i] = maxRgb;
+    const blueExcess = Math.max(0, b - (r >= g ? r : g));
+    warmChannel[i] = Math.max(0, Math.min(255, Math.round(0.55 * r + 0.45 * g - 0.35 * blueExcess)));
     // Highlighted reporter row uses gold/amber text: bright R & G, significantly lower B.
     if (r > 150 && g > 130 && r - b > 50 && g - b > 30) {
       yellowMask[i] = 1;
     }
   }
 
-  return { sharp, width, height, maxChannel, yellowMask };
+  return { sharp, width, height, maxChannel, warmChannel, yellowMask };
 }
 
-/** Local background-subtracted + normalized grayscale crop (dark text on clean white background). */
+function computeOtsuThreshold(pixels: Buffer, minT = 105, maxT = 185): number {
+  const hist = new Uint32Array(256);
+  const total = pixels.length;
+  if (!total) return 140;
+  for (let i = 0; i < total; i++) hist[pixels[i]]++;
+
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+
+  let sumB = 0;
+  let wB = 0;
+  let maxVar = -1;
+  let bestT = 140;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > maxVar) {
+      maxVar = between;
+      bestT = t;
+    }
+  }
+  return Math.max(minT, Math.min(maxT, bestT));
+}
+
+type PreprocessMode = 'gray' | 'gray_sharp' | 'highpass' | 'warm' | 'otsu' | 'thresh120';
+
 async function preprocessCrop(
   sharp: any,
   grayBuf: Buffer,
@@ -141,7 +209,7 @@ async function preprocessCrop(
   imgH: number,
   rect: { left: number; top: number; width: number; height: number },
   scale: number,
-  mode: 'highpass' | 'contrast' = 'highpass',
+  mode: PreprocessMode = 'gray',
 ): Promise<Buffer> {
   const left = Math.max(0, Math.min(imgW - 1, Math.floor(rect.left)));
   const top = Math.max(0, Math.min(imgH - 1, Math.floor(rect.top)));
@@ -154,7 +222,7 @@ async function preprocessCrop(
     .raw()
     .toBuffer();
 
-  let enhanced: Buffer;
+  let enhanced: Buffer = cropRaw;
   if (mode === 'highpass') {
     const bgBuf = await sharp(cropRaw, { raw: { width: w, height: h, channels: 1 } })
       .blur(Math.max(4, Math.round(6 * Math.min(2, Math.max(1, w / 600)))))
@@ -164,22 +232,31 @@ async function preprocessCrop(
     enhanced = Buffer.allocUnsafe(w * h);
     for (let i = 0; i < w * h; i++) {
       const lum = cropRaw[i];
-      const bg = bgBuf[i];
-      const diff = lum - bg * 0.92;
-      // Blend high-pass pop with raw brightness so white letters remain solid.
+      const diff = lum - bgBuf[i] * 0.92;
       const v = diff > 6 ? Math.min(255, diff * 3.4 + (lum > 180 ? 40 : 0)) : 0;
       enhanced[i] = Math.max(0, Math.min(255, Math.round(v)));
     }
-  } else {
-    enhanced = cropRaw;
   }
 
   const outW = Math.max(16, Math.round(w * scale));
   const outH = Math.max(16, Math.round(h * scale));
-  return sharp(enhanced, { raw: { width: w, height: h, channels: 1 } })
-    .resize({ width: outW, height: outH, kernel: 'lanczos3' })
-    .normalize()
-    .sharpen({ sigma: 0.9 })
+  const kernel = mode === 'gray_sharp' || mode === 'highpass' ? 'lanczos3' : 'cubic';
+
+  let pipe = sharp(enhanced, { raw: { width: w, height: h, channels: 1 } })
+    .resize({ width: outW, height: outH, kernel })
+    .normalize();
+
+  if (mode === 'gray_sharp' || mode === 'highpass') {
+    pipe = pipe.sharpen({ sigma: 0.8 });
+  } else if (mode === 'otsu') {
+    const normBuf = await pipe.extractChannel(0).raw().toBuffer();
+    const thresh = computeOtsuThreshold(normBuf, 110, 175);
+    pipe = sharp(normBuf, { raw: { width: outW, height: outH, channels: 1 } }).threshold(thresh);
+  } else if (mode === 'thresh120') {
+    pipe = pipe.threshold(120);
+  }
+
+  return pipe
     .negate({ alpha: false })
     .extend({ top: 18, bottom: 18, left: 18, right: 18, background: '#ffffff' })
     .png()
@@ -187,8 +264,8 @@ async function preprocessCrop(
 }
 
 /**
- * WoSB always renders damage with one decimal and a unit ("41.7k", "41,0k").
- * Tesseract often drops the tiny separator ("417k"), so re-insert it before the last digit.
+ * WoSB renders damage with one decimal and a unit ("41.7k", "41,0k").
+ * Tesseract sometimes drops the tiny decimal dot ("417k") or trailing unit ("30.1").
  */
 export function normalizeOcrDamage(raw: string): { value: string; exact: boolean } | null {
   const s = String(raw ?? '').trim().replace(/\s+/g, '').replace(/%$/, 'k');
@@ -196,20 +273,25 @@ export function normalizeOcrDamage(raw: string): { value: string; exact: boolean
   if (!m) return null;
   const [, intPart, dec, unitRaw] = m;
   const unit = (unitRaw ?? '').toLowerCase();
-  if (dec != null) return { value: `${intPart}.${dec}${unit || 'k'}`, exact: true };
-  if (intPart.length >= 3) return { value: `${intPart.slice(0, -1)}.${intPart.slice(-1)}${unit || 'k'}`, exact: Boolean(unit) };
+  if (dec != null) {
+    // Require a unit OR reasonable decimal value (e.g., "30.1" when trailing 'k' dropped)
+    if (!unit && (Number(intPart) === 0 || Number(intPart) >= 500)) return null;
+    return { value: `${intPart}.${dec}${unit || 'k'}`, exact: true };
+  }
+  if (intPart.length >= 3) {
+    return { value: `${intPart.slice(0, -1)}.${intPart.slice(-1)}${unit || 'k'}`, exact: Boolean(unit) };
+  }
   return unit ? { value: `${intPart}${unit}`, exact: false } : null;
 }
 
 const NAME_NOISE_TOKEN = /^[^\p{L}\p{N}]+$/u;
 
 export function cleanOcrName(raw: string): string {
-  let tokens = String(raw ?? '')
+  const cleanedRaw = String(raw ?? '')
     .replace(/[“”"`´]/g, '')
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  // Drop leading/trailing pure-symbol tokens and lone lowercase/pipe glyphs from background artwork.
+    .replace(/^\s*(?:[A-Z]{1,2}\s+)?[=|§©•·\\/]+\s*/u, '')
+    .trim();
+  const tokens = cleanedRaw.split(/\s+/).filter(Boolean);
   while (tokens.length > 1 && (NAME_NOISE_TOKEN.test(tokens[0]) || /^[a-z|]$/.test(tokens[0]))) tokens.shift();
   while (tokens.length > 1 && NAME_NOISE_TOKEN.test(tokens[tokens.length - 1])) tokens.pop();
   let name = tokens.join(' ');
@@ -228,20 +310,32 @@ export function parseOcrRowText(raw: string): RowParse | null {
     .trim();
   if (!text) return null;
   const m = text.match(
-    /^(.*?)\s*(\d{3,6})[^\d\s]*\s+(\d{1,4}(?:[.,]\s?\d)?\s?[kKmM]?)[^\d\s]*\s+(\d{1,2})\s*[\/\\|]+\s*(\d{1,2})\W*$/,
+    /^(.*?)\s*(\d{3,6})[^\d\s]*\s+(\d{1,4}(?:[.,]\s?\d)?\s?[kKmM]?)[^\d\s]*\s+(\d{1,2})\s*[/\\|]+\s*(\d{1,2})\W*$/,
   );
   if (m) {
     const dmg = normalizeOcrDamage(m[3]);
-    return { name: cleanOcrName(m[1]), xp: Number(m[2]), damage: dmg?.value ?? null, damageExact: Boolean(dmg?.exact), kd: `${Number(m[4])} / ${Number(m[5])}` };
+    return {
+      name: cleanOcrName(m[1]),
+      xp: Number(m[2]),
+      damage: dmg?.value ?? null,
+      damageExact: Boolean(dmg?.exact),
+      kd: `${Number(m[4])} / ${Number(m[5])}`,
+    };
   }
-  // Partial: keep whatever is recoverable so other variants can fill the gaps.
   const xpM = text.match(/^(.*?)\s*(\d{3,6})\b/);
-  const kdM = text.match(/(\d{1,2})\s*[\/\\|]+\s*(\d{1,2})\W*$/);
+  const kdM = text.match(/(\d{1,2})\s*[/\\|]+\s*(\d{1,2})\W*$/);
   const dmgM = text.match(/\s(\d{1,4}(?:[.,]\d)?[kKmM])\b/);
-  if (!xpM && !kdM) return null;
+  if (!xpM && !kdM && !dmgM) return null;
   const dmg = dmgM ? normalizeOcrDamage(dmgM[1]) : null;
+  let fallbackName = '';
+  if (xpM) fallbackName = cleanOcrName(xpM[1]);
+  else if (dmgM) {
+    const beforeDmg = text.slice(0, dmgM.index ?? 0).trim();
+    // Drop a trailing garbled XP token (like "DEBE" in "Angron DEBE 23.7k 1/5") if present
+    fallbackName = cleanOcrName(beforeDmg.replace(/\s+[A-Z]{2,6}$/, ''));
+  }
   return {
-    name: xpM ? cleanOcrName(xpM[1]) : '',
+    name: fallbackName,
     xp: xpM ? Number(xpM[2]) : null,
     damage: dmg?.value ?? null,
     damageExact: Boolean(dmg?.exact),
@@ -249,32 +343,41 @@ export function parseOcrRowText(raw: string): RowParse | null {
   };
 }
 
-function vote<T>(values: Array<T | null | undefined>, key: (v: T) => string = (v) => String(v)): T | null {
-  const counts = new Map<string, { v: T; n: number; first: number }>();
-  values.forEach((v, i) => {
+type WeightedCandidate<T> = { value: T | null | undefined; weight?: number };
+
+function voteWeighted<T>(
+  items: Array<WeightedCandidate<T>>,
+  key: (v: T) => string = (v) => String(v),
+): T | null {
+  const counts = new Map<string, { v: T; score: number; count: number; first: number }>();
+  items.forEach((item, i) => {
+    const v = item.value;
     if (v == null || (typeof v === 'string' && !v)) return;
     const k = key(v);
+    const w = Math.max(0.1, Number(item.weight ?? 1));
     const cur = counts.get(k);
-    if (cur) cur.n++;
-    else counts.set(k, { v, n: 1, first: i });
+    if (cur) {
+      cur.score += w;
+      cur.count += 1;
+    } else {
+      counts.set(k, { v, score: w, count: 1, first: i });
+    }
   });
-  let best: { v: T; n: number; first: number } | null = null;
-  for (const c of counts.values()) if (!best || c.n > best.n || (c.n === best.n && c.first < best.first)) best = c;
+  let best: { v: T; score: number; count: number; first: number } | null = null;
+  for (const c of counts.values()) {
+    if (!best || c.score > best.score || (c.score === best.score && c.first < best.first)) {
+      best = c;
+    }
+  }
   return best?.v ?? null;
-}
-
-function cleanXpToken(raw: string): number {
-  const digits = raw.replace(/[^0-9]/g, '');
-  const n = Number(digits);
-  return Number.isFinite(n) ? n : 0;
 }
 
 function parseKdWords(text: string): { kd: string; valid: boolean } {
   const s = text.trim();
-  const slash = s.match(/(\d{1,3})\s*[/|\\]\s*(\d{1,3})/);
-  if (slash) return { kd: `${slash[1]} / ${slash[2]}`, valid: true };
-  const spaced = s.match(/^(\d{1,3})\s+(\d{1,3})$/);
-  if (spaced) return { kd: `${spaced[1]} / ${spaced[2]}`, valid: true };
+  const slash = s.match(/(\d{1,2})\s*[/|\\]\s*(\d{1,2})/);
+  if (slash) return { kd: `${Number(slash[1])} / ${Number(slash[2])}`, valid: true };
+  const spaced = s.match(/^(\d{1,2})\s+(\d{1,2})$/);
+  if (spaced) return { kd: `${Number(spaced[1])} / ${Number(spaced[2])}`, valid: true };
   return { kd: '0 / 0', valid: false };
 }
 
@@ -343,8 +446,48 @@ function median(nums: number[], fallback: number): number {
   return s[Math.floor(s.length / 2)];
 }
 
+function percentile(nums: number[], q: number, fallback: number): number {
+  if (!nums.length) return fallback;
+  const s = [...nums].sort((a, b) => a - b);
+  const idx = Math.max(0, Math.min(s.length - 1, Math.floor((s.length - 1) * q)));
+  return s[idx];
+}
+
+/**
+ * Find the horizontal split between Left and Right tables from detected stat column clusters,
+ * remaining invariant to off-center crops, ultrawide frames, or extra screen padding.
+ */
+function findPanelSplitX(lines: OcrLine[], imgW: number, imgH: number): number {
+  const statBoxes: Array<{ cx: number; x1: number }> = [];
+  for (const line of lines) {
+    if (line.bbox.y0 < imgH * 0.16 || line.bbox.y1 > imgH * 0.94) continue;
+    for (let i = 0; i < line.words.length; i++) {
+      const wt = line.words[i].text.trim();
+      const box = line.words[i].bbox;
+      if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(wt) || /^\d{1,3}(?:[.,]\d)?[kKmM]$/.test(wt)) {
+        statBoxes.push({ cx: (box.x0 + box.x1) / 2, x1: box.x1 });
+      }
+    }
+  }
+  if (statBoxes.length < 4) return imgW / 2;
+  statBoxes.sort((a, b) => a.cx - b.cx);
+
+  // Look for the largest horizontal gap between Left's K/D column and Right's Damage/K/D column.
+  let bestGap = 0;
+  let splitX = imgW / 2;
+  for (let i = 1; i < statBoxes.length; i++) {
+    const gap = statBoxes[i].cx - statBoxes[i - 1].cx;
+    if (gap > bestGap) {
+      bestGap = gap;
+      // Right table's name column sits between Left's K/D (`x1`) and Right's XP.
+      splitX = statBoxes[i - 1].x1 + Math.max(14, gap * 0.12);
+    }
+  }
+  return bestGap >= imgW * 0.15 ? splitX : imgW / 2;
+}
+
 function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
-  const halfX = imgW / 2;
+  const splitX = findPanelSplitX(lines, imgW, imgH);
   const statsAnchors: Array<{
     side: 'left' | 'right';
     y0: number;
@@ -365,13 +508,12 @@ function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
       explicitHeaderY = Math.max(explicitHeaderY ?? 0, line.bbox.y1);
       continue;
     }
-    if (line.bbox.y0 < imgH * 0.2 || line.bbox.y1 > imgH * 0.92) continue;
+    if (line.bbox.y0 < imgH * 0.16 || line.bbox.y1 > imgH * 0.94) continue;
 
-    // Split words into left half vs right half because full-page OCR sometimes merges left+right table row onto one line!
     for (const side of ['left', 'right'] as const) {
       const words = line.words.filter((w) => {
         const cx = (w.bbox.x0 + w.bbox.x1) / 2;
-        return side === 'left' ? cx < halfX : cx >= halfX;
+        return side === 'left' ? cx < splitX : cx >= splitX;
       });
       if (words.length < 3) continue;
 
@@ -379,7 +521,6 @@ function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
       let xpWord: Bbox | undefined;
       let kdBox: Bbox | undefined;
 
-      // Scan right-to-left for K/D, Damage, XP
       for (let i = words.length - 1; i >= 0; i--) {
         const wt = words[i].text.trim();
         if (!kdBox && /^\d{1,2}\s*\/\s*\d{1,2}$/.test(wt)) {
@@ -429,32 +570,33 @@ function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
     const items = statsAnchors.filter((a) => a.side === side).sort((a, b) => a.yc - b.yc);
     if (items.length < 2) return null;
 
-    const xpX0 = median(items.filter((a) => a.xp).map((a) => a.xp!.x0), side === 'left' ? imgW * 0.25 : imgW * 0.72);
-    const xpX1 = median(items.filter((a) => a.xp).map((a) => a.xp!.x1), xpX0 + imgW * 0.06);
-    const dmgX0 = median(items.filter((a) => a.dmg).map((a) => a.dmg!.x0), xpX1 + imgW * 0.015);
-    const dmgX1 = median(items.filter((a) => a.dmg).map((a) => a.dmg!.x1), dmgX0 + imgW * 0.06);
-    const kdX0 = median(items.filter((a) => a.kd).map((a) => a.kd!.x0), dmgX1 + imgW * 0.01);
-    const kdX1 = median(items.filter((a) => a.kd).map((a) => a.kd!.x1), kdX0 + imgW * 0.06);
-
     const rowHeights: number[] = [];
     for (let i = 1; i < items.length; i++) {
       const diff = items[i].yc - items[i - 1].yc;
       if (diff >= 12 && diff <= imgH * 0.08) rowHeights.push(diff);
     }
     const medianRowHeight = median(rowHeights, Math.round(imgH * 0.032));
+    const padX = Math.max(8, Math.round(medianRowHeight * 0.35));
 
-    // Names are left-aligned; the median row start ignores stray background glyphs picked up on a few rows.
-    const medX0 = median(items.map((a) => a.rowX0), side === 'left' ? 0 : halfX);
-    const nameX0 = side === 'left' ? Math.max(0, medX0 - 8) : Math.max(halfX * 0.96, medX0 - 8);
-    const nameX1 = Math.max(nameX0 + 40, xpX0 - 8);
+    // Use 15th percentile for left boundaries; keep right edge tight on XP/Damage so adjacent columns keep breathing room.
+    const xpX0 = percentile(items.filter((a) => a.xp).map((a) => a.xp!.x0), 0.15, side === 'left' ? imgW * 0.25 : imgW * 0.72) - Math.round(padX * 0.8);
+    const xpX1 = percentile(items.filter((a) => a.xp).map((a) => a.xp!.x1), 0.85, xpX0 + imgW * 0.06) + 3;
+    const dmgX0 = Math.max(xpX1 + 4, percentile(items.filter((a) => a.dmg).map((a) => a.dmg!.x0), 0.15, xpX1 + imgW * 0.015) - Math.round(padX * 1.1));
+    const dmgX1 = percentile(items.filter((a) => a.dmg).map((a) => a.dmg!.x1), 0.85, dmgX0 + imgW * 0.06) + 4;
+    const kdX0 = Math.max(dmgX1 + 2, percentile(items.filter((a) => a.kd).map((a) => a.kd!.x0), 0.15, dmgX1 + imgW * 0.01) - 4);
+    const kdX1 = percentile(items.filter((a) => a.kd).map((a) => a.kd!.x1), 0.85, kdX0 + imgW * 0.06) + 6;
+
+    const p15X0 = percentile(items.map((a) => a.rowX0), 0.15, side === 'left' ? 0 : splitX);
+    const nameX0 = side === 'left' ? Math.max(0, p15X0 - 20) : Math.max(splitX - 2, p15X0 - 20);
+    const nameX1 = Math.max(nameX0 + 40, xpX0 - 6);
 
     const yTop = Math.max(explicitHeaderY ? explicitHeaderY + 2 : 0, items[0].y0 - medianRowHeight * 0.6);
-    const yBottom = Math.min(imgH * 0.88, items[items.length - 1].y1 + medianRowHeight * 0.65);
+    const yBottom = Math.min(imgH * 0.9, items[items.length - 1].y1 + medianRowHeight * 0.65);
 
     return {
       side,
       xMin: nameX0,
-      xMax: kdX1 + 14,
+      xMax: kdX1 + 12,
       xpX0,
       xpX1,
       dmgX0,
@@ -471,56 +613,11 @@ function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
   };
 
   return {
+    splitX,
     explicitHeaderY,
     left: buildSideGeom('left'),
     right: buildSideGeom('right'),
   };
-}
-
-function pairLinesByRow(
-  lines: OcrLine[],
-  cropTopOriginal: number,
-  scale: number,
-  padPx: number,
-  expectedRowHeightOriginal: number,
-): Array<{ yc: number; text: string }> {
-  const mapped = lines
-    .map((l) => {
-      const y0 = (l.bbox.y0 - padPx) / scale + cropTopOriginal;
-      const y1 = (l.bbox.y1 - padPx) / scale + cropTopOriginal;
-      return {
-        yc: (y0 + y1) / 2,
-        text: l.text.trim(),
-      };
-    })
-    .filter((x) => x.text.length > 0)
-    .sort((a, b) => a.yc - b.yc);
-
-  // Merge fragments that fell on the same Y band
-  const merged: Array<{ yc: number; text: string }> = [];
-  for (const item of mapped) {
-    const prev = merged[merged.length - 1];
-    if (prev && Math.abs(item.yc - prev.yc) < expectedRowHeightOriginal * 0.42) {
-      prev.text = `${prev.text} ${item.text}`.trim();
-      prev.yc = (prev.yc + item.yc) / 2;
-    } else {
-      merged.push(item);
-    }
-  }
-  return merged;
-}
-
-function findNearestEntry(entries: Array<{ yc: number; text: string }>, targetYc: number, tol: number): string {
-  let best: { yc: number; text: string } | null = null;
-  let bestDist = tol;
-  for (const e of entries) {
-    const d = Math.abs(e.yc - targetYc);
-    if (d <= bestDist) {
-      bestDist = d;
-      best = e;
-    }
-  }
-  return best?.text ?? '';
 }
 
 function isRowHighlighted(
@@ -548,59 +645,123 @@ function isRowHighlighted(
 
 async function extractRewards(
   sharp: any,
-  grayBuf: Buffer,
+  maxChannel: Buffer,
+  warmChannel: Buffer,
   imgW: number,
   imgH: number,
   yStart: number,
-  extraWords?: OcrWord[],
+  extraWords: OcrWord[],
 ): Promise<{ gold: number | null; xp: number | null; medals: number | null; warPoints: number | null }> {
-  const pass1Nums: Array<{ x: number; val: number }> = [];
   const cropTop = Math.max(Math.floor(imgH * 0.78), Math.floor(yStart));
   if (cropTop >= imgH - 15) return { gold: null, xp: null, medals: null, warPoints: null };
+
   const scale = 2.5;
-  const img = await preprocessCrop(sharp, grayBuf, imgW, imgH, { left: 0, top: cropTop, width: imgW, height: imgH - cropTop }, scale, 'contrast');
-  const ocr = await runOcr(img, {
-    tessedit_pageseg_mode: '11',
-    tessedit_char_whitelist: '0123456789',
-  });
-  const nums: Array<{ x: number; val: number }> = [];
+  const img = await preprocessCrop(sharp, maxChannel, imgW, imgH, { left: 0, top: cropTop, width: imgW, height: imgH - cropTop }, scale, 'gray');
+  const ocr = await runOcr(img, { tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789' });
+
+  type NumBox = { x: number; val: number; bbox: Bbox };
+  const nums: NumBox[] = [];
   for (const line of ocr.lines) {
     for (const w of line.words) {
       const digits = w.text.replace(/[^0-9]/g, '');
       if (!digits) continue;
       const val = Number(digits);
       if (!Number.isFinite(val) || val <= 0) continue;
-      const cx = (w.bbox.x0 + w.bbox.x1) / 2 / scale;
-      nums.push({ x: cx, val });
+      const bbox: Bbox = {
+        x0: (w.bbox.x0 - 18) / scale,
+        y0: (w.bbox.y0 - 18) / scale + cropTop,
+        x1: (w.bbox.x1 - 18) / scale,
+        y1: (w.bbox.y1 - 18) / scale + cropTop,
+      };
+      nums.push({ x: (bbox.x0 + bbox.x1) / 2, val, bbox });
     }
   }
   nums.sort((a, b) => a.x - b.x);
-  for (const w of extraWords ?? []) {
+
+  const pass1Nums: NumBox[] = [];
+  for (const w of extraWords) {
     const digits = w.text.replace(/[^0-9]/g, '');
     if (digits.length < 1 || w.bbox.y0 < cropTop - 4) continue;
     if (w.text.replace(/[0-9]/g, '').length > 1) continue;
-    pass1Nums.push({ x: (w.bbox.x0 + w.bbox.x1) / 2, val: Number(digits) });
+    pass1Nums.push({ x: (w.bbox.x0 + w.bbox.x1) / 2, val: Number(digits), bbox: w.bbox });
   }
   pass1Nums.sort((a, b) => a.x - b.x);
-  // Bottom center icons: Gold, XP, Medals; bottom right: War Points
+
   const inCenter = (n: { x: number }) => n.x > imgW * 0.3 && n.x < imgW * 0.72;
   const p1Center = pass1Nums.filter(inCenter);
   const centerNums = p1Center.length >= 3 ? p1Center : nums.filter(inCenter);
-  const rightNums = [...nums, ...pass1Nums].filter((n) => n.x >= imgW * 0.78 && n.val >= 10);
-  return {
-    gold: centerNums[0]?.val ?? null,
-    xp: centerNums[1]?.val ?? null,
-    medals: centerNums[2]?.val ?? null,
-    warPoints: rightNums[rightNums.length - 1]?.val ?? null,
+
+  const refine = async (n: NumBox, exactLenOnly = false) => {
+    const b = n.bbox;
+    const h = Math.max(14, b.y1 - b.y0);
+    const rect = { left: b.x0 - 8, top: b.y0 - h * 0.3, width: Math.max(24, b.x1 - b.x0 + 16), height: h * 1.6 };
+    const origLen = String(n.val).length;
+    const candidates: Array<WeightedCandidate<number>> = [{ value: n.val, weight: exactLenOnly ? 1.5 : 0.7 }];
+    for (const [ch, mode] of [
+      [maxChannel, 'thresh120'],
+      [warmChannel, 'otsu'],
+      [maxChannel, 'gray'],
+    ] as const) {
+      const cellImg = await preprocessCrop(sharp, ch, imgW, imgH, rect, 4, mode);
+      const r = await runOcr(cellImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' });
+      const d = r.text.replace(/\D/g, '');
+      const valid = exactLenOnly ? d.length === origLen : d.length >= Math.max(1, origLen - 1) && d.length <= 7;
+      if (valid) {
+        candidates.push({ value: Number(d), weight: r.confidence >= 70 ? 1.8 : 1.1 });
+      }
+    }
+    return voteWeighted(candidates) ?? n.val;
   };
+
+  const [gold, xp, medals] = await Promise.all([
+    centerNums[0] ? refine(centerNums[0]) : Promise.resolve(null),
+    centerNums[1] ? refine(centerNums[1]) : Promise.resolve(null),
+    centerNums[2] ? refine(centerNums[2], String(centerNums[2].val).length <= 2) : Promise.resolve(null),
+  ]);
+
+  let warPoints: number | null = null;
+  const rightNums = [...nums, ...pass1Nums].filter((n) => n.x >= imgW * 0.78 && n.val >= 10);
+  if (rightNums.length) {
+    warPoints = rightNums[rightNums.length - 1].val;
+  } else {
+    // War points badge sits in the bottom-right corner (`x: ~86%-97%`, `y: ~93%-99%`).
+    const wpRect = { left: imgW * 0.86, top: imgH * 0.935, width: imgW * 0.125, height: imgH * 0.055 };
+    const wpCandidates: Array<WeightedCandidate<number>> = [];
+    for (const [ch, mode] of [
+      [maxChannel, 'gray'],
+      [warmChannel, 'warm'],
+      [maxChannel, 'thresh120'],
+    ] as const) {
+      const wpImg = await preprocessCrop(sharp, ch, imgW, imgH, wpRect, 5, mode);
+      const r = await runOcr(wpImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' });
+      const d = r.text.replace(/\D/g, '');
+      if (d.length >= 2 && d.length <= 6) {
+        wpCandidates.push({ value: Number(d), weight: r.confidence >= 60 ? 1.5 : 1 });
+      }
+    }
+    warPoints = voteWeighted(wpCandidates);
+  }
+  return { gold, xp, medals, warPoints };
 }
 
-export async function extractAarScreenshotLocalOcr(bytes: Buffer, opts?: { debug?: boolean }): Promise<ExtractedScreenshot> {
-  const { sharp, width, height, maxChannel, yellowMask } = await analyzeImagePixels(bytes);
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const idx = next++;
+      results[idx] = await fn(items[idx], idx);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, Math.max(1, items.length)) }, () => worker()));
+  return results;
+}
 
-  // Pass 1: Discover headers + column bounding boxes on a 2x upscaled high-pass pass
+export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<ExtractedScreenshot> {
+  const { sharp, width, height, maxChannel, warmChannel, yellowMask } = await analyzeImagePixels(bytes);
+
   const pass1Scale = width < 1400 ? 2 : 1.5;
-  const pass1Img = await preprocessCrop(sharp, maxChannel, width, height, { left: 0, top: 0, width, height }, pass1Scale, 'contrast');
+  const pass1Img = await preprocessCrop(sharp, maxChannel, width, height, { left: 0, top: 0, width, height }, pass1Scale, 'gray_sharp');
   const pass1Ocr = await runOcr(pass1Img, {
     tessedit_pageseg_mode: '6',
     preserve_interword_spaces: '1',
@@ -608,7 +769,6 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer, opts?: { debug
     tessedit_char_whitelist: '',
   });
 
-  // Rescale pass 1 line/word coordinates back into original image pixel space
   const unpad = 18;
   const pass1Lines: OcrLine[] = pass1Ocr.lines.map((l) => ({
     text: l.text,
@@ -632,10 +792,6 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer, opts?: { debug
   }));
 
   const geom = discoverColumns(pass1Lines, width, height);
-  if (opts?.debug) {
-    console.log('[ocr-debug] pass1 lines:', pass1Lines.length, 'geom:', Boolean(geom.left), Boolean(geom.right));
-    for (const l of pass1Lines.slice(0, 25)) console.log('  L', Math.round(l.bbox.y0), l.text, 'W:', l.words.map((w) => w.text));
-  }
   if (!geom.left && !geom.right) {
     return {
       isScoreboard: false,
@@ -654,10 +810,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer, opts?: { debug
   const tableTopY = Math.min(geom.left?.yTop ?? height, geom.right?.yTop ?? height);
   const tableBottomY = Math.max(geom.left?.yBottom ?? 0, geom.right?.yBottom ?? 0);
 
-  // Header metadata OCR cleanly on top banner/reporter strip
   const headerCropHeight = Math.max(60, Math.floor(tableTopY - 6));
   const headerScale = 2.5;
-  const headerImg = await preprocessCrop(sharp, maxChannel, width, height, { left: 0, top: 0, width, height: headerCropHeight }, headerScale, 'contrast');
+  const headerImg = await preprocessCrop(sharp, maxChannel, width, height, { left: 0, top: 0, width, height: headerCropHeight }, headerScale, 'gray_sharp');
   const headerOcr = await runOcr(headerImg, {
     tessedit_pageseg_mode: '6',
     preserve_interword_spaces: '1',
@@ -676,168 +831,195 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer, opts?: { debug
   }));
   const meta = parseHeaderMetadata(headerLines.length ? headerLines : pass1Lines, headerCropHeight);
 
-  // Pass 2: per-row strips, read with two preprocessing variants and voted against the full-page read.
+  // Build one unified master Y-grid across both columns so missing Pass-1 anchors on one side are filled by the peer column.
+  const combinedRh = median(
+    [geom.left?.medianRowHeight, geom.right?.medianRowHeight].filter((n): n is number => Number.isFinite(n)),
+    Math.round(height * 0.032),
+  );
+  const rawAnchors = [...(geom.left?.rowYs ?? []), ...(geom.right?.rowYs ?? [])].sort((a, b) => a - b);
+  const dedupAnchors: number[] = [];
+  for (const y of rawAnchors) {
+    if (!dedupAnchors.length || y - dedupAnchors[dedupAnchors.length - 1] >= combinedRh * 0.48) {
+      dedupAnchors.push(y);
+    } else {
+      dedupAnchors[dedupAnchors.length - 1] = (dedupAnchors[dedupAnchors.length - 1] + y) / 2;
+    }
+  }
+  const minAnchorY = dedupAnchors[0];
+  const maxAnchorY = dedupAnchors[dedupAnchors.length - 1];
+  const gridSteps = Math.max(0, Math.round((maxAnchorY - minAnchorY) / combinedRh));
+  const masterGrid: number[] = [];
+  for (let k = -1; k <= gridSteps + 1; k++) {
+    const y = minAnchorY + k * combinedRh;
+    const snap = dedupAnchors.find((a) => Math.abs(a - y) < combinedRh * 0.35);
+    masterGrid.push(snap ?? y);
+  }
+
   const pass1Words = pass1Lines.flatMap((l) => l.words);
+
   const parseSide = async (col: ColumnGeom | null): Promise<ExtractedScoreboardPlayer[]> => {
     if (!col) return [];
-    const rh = col.medianRowHeight;
-    const anchors = [...col.rowYs].sort((a, b) => a - b);
-    const first = anchors[0];
-    const last = anchors[anchors.length - 1];
-    const steps = Math.max(0, Math.round((last - first) / rh));
-    const grid: number[] = [];
-    for (let k = -1; k <= steps + 1; k++) {
-      const y = first + k * rh;
-      const snap = anchors.find((a) => Math.abs(a - y) < rh * 0.35);
-      grid.push(snap ?? y);
-    }
+    const rh = col.medianRowHeight || combinedRh;
     const x0 = col.nameX0;
-    const x1 = Math.min(width, col.kdX1 + 24);
-    const half = width / 2;
+    const x1 = Math.min(width, col.kdX1 + 14);
+    const xpLeft = Math.max(col.nameX0 + 36, col.xpX0);
+    const xpRight = col.xpX1;
+    const dmgLeft = Math.max(xpRight + 2, col.dmgX0);
+    const dmgRight = col.dmgX1;
+    const kdLeft = Math.max(dmgRight + 2, col.kdX0);
+    const kdRight = Math.min(width, col.kdX1 + 4);
 
-    const rows: ExtractedScoreboardPlayer[] = [];
-    for (let gi = 0; gi < grid.length; gi++) {
-      const yc = grid[gi];
-      const extrapolated = gi === 0 || gi === grid.length - 1;
-      if (yc - rh * 0.5 < 0 || yc + rh * 0.5 > height * 0.95) continue;
-      const rect = { left: x0, top: yc - rh * 0.5, width: x1 - x0, height: rh };
-      const candidates: Array<RowParse | null> = [];
-      for (const mode of ['contrast', 'highpass'] as const) {
-        const img = await preprocessCrop(sharp, maxChannel, width, height, rect, 3, mode);
-        const ocr = await runOcr(img, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' });
-        candidates.push(parseOcrRowText(ocr.lines.map((l) => l.text).join(' ') || ocr.text));
-      }
+    const slots = masterGrid.filter((yc) => yc - rh * 0.5 >= 0 && yc + rh * 0.5 <= height * 0.95);
+
+    const parsedSlots = await mapPool<number, ExtractedScoreboardPlayer | null>(slots, POOL_SIZE, async (yc) => {
+      const top = yc - rh * 0.5;
+      const isInterior = yc >= minAnchorY - rh * 0.25 && yc <= maxAnchorY + rh * 0.25;
+      const rowRect = { left: x0, top, width: Math.max(40, x1 - x0), height: rh };
+      const xpRect = { left: xpLeft, top, width: Math.max(14, xpRight - xpLeft), height: rh };
+      const dmgRect = { left: dmgLeft, top, width: Math.max(14, dmgRight - dmgLeft), height: rh };
+      const kdRect = { left: kdLeft, top, width: Math.max(14, kdRight - kdLeft), height: rh };
+
+      const [rowSharpImg, rowHighImg, xpGrayImg, xpOtsuImg, xpWarmImg, dmgGrayImg, dmgOtsuImg, dmgWarmImg, kdGrayImg, kdWarmImg] =
+        await Promise.all([
+          preprocessCrop(sharp, maxChannel, width, height, rowRect, 3, 'gray_sharp'),
+          preprocessCrop(sharp, maxChannel, width, height, rowRect, 3, 'highpass'),
+          preprocessCrop(sharp, maxChannel, width, height, xpRect, 5, 'gray'),
+          preprocessCrop(sharp, warmChannel, width, height, xpRect, 5, 'otsu'),
+          preprocessCrop(sharp, warmChannel, width, height, xpRect, 5, 'warm'),
+          preprocessCrop(sharp, maxChannel, width, height, dmgRect, 5, 'gray'),
+          preprocessCrop(sharp, warmChannel, width, height, dmgRect, 5, 'otsu'),
+          preprocessCrop(sharp, warmChannel, width, height, dmgRect, 5, 'warm'),
+          preprocessCrop(sharp, maxChannel, width, height, kdRect, 4, 'gray'),
+          preprocessCrop(sharp, warmChannel, width, height, kdRect, 4, 'warm'),
+        ]);
+
+      const [rowSharpOcr, rowHighOcr, xpGrayOcr, xpOtsuOcr, xpWarmOcr, dmgGrayOcr, dmgOtsuOcr, dmgWarmOcr, kdGrayOcr, kdWarmOcr] =
+        await Promise.all([
+          runOcr(rowSharpImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
+          runOcr(rowHighImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
+          runOcr(xpGrayImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' }),
+          runOcr(xpOtsuImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' }),
+          runOcr(xpWarmImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' }),
+          runOcr(dmgGrayImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
+          runOcr(dmgOtsuImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
+          runOcr(dmgWarmImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
+          runOcr(kdGrayImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '1', tessedit_char_whitelist: '0123456789/ ' }),
+          runOcr(kdWarmImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '1', tessedit_char_whitelist: '0123456789/ ' }),
+        ]);
+
       const p1Text = pass1Words
         .filter((w) => {
           const cy = (w.bbox.y0 + w.bbox.y1) / 2;
           const cx = (w.bbox.x0 + w.bbox.x1) / 2;
-          return Math.abs(cy - yc) < rh * 0.4 && (col.side === 'left' ? cx < half : cx >= half) && cx >= x0 - 4;
+          return Math.abs(cy - yc) < rh * 0.4 && (col.side === 'left' ? cx < geom.splitX : cx >= geom.splitX) && cx >= x0 - 4;
         })
         .sort((a, b) => a.bbox.x0 - b.bbox.x0)
         .map((w) => w.text)
         .join(' ');
-      candidates.push(parseOcrRowText(p1Text));
 
-      const valid = candidates.filter((c): c is RowParse => Boolean(c));
-      const xp = vote(valid.map((c) => c.xp));
-      const kd = vote(valid.map((c) => c.kd));
-      const exactDmg = vote(valid.filter((c) => c.damageExact).map((c) => c.damage));
-      const damage = exactDmg ?? vote(valid.map((c) => c.damage));
-      const name = vote(valid.map((c) => c.name).filter((n) => n && n.length >= 2), (n) => n.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+      const rowParses = [
+        parseOcrRowText(p1Text),
+        parseOcrRowText(rowSharpOcr.lines.map((l) => l.text).join(' ') || rowSharpOcr.text),
+        parseOcrRowText(rowHighOcr.lines.map((l) => l.text).join(' ') || rowHighOcr.text),
+      ].filter((c): c is RowParse => Boolean(c));
+
+      const confWeight = (c: number) => (c >= 80 ? 1.8 : c >= 60 ? 1.4 : 0.9);
+
+      const xpVotes: Array<WeightedCandidate<number>> = [];
+      for (const r of [xpOtsuOcr, xpGrayOcr, xpWarmOcr]) {
+        const d = r.text.replace(/\D/g, '');
+        if (/^\d{3,6}$/.test(d)) xpVotes.push({ value: Number(d), weight: confWeight(r.confidence) });
+      }
+      for (const rp of rowParses) if (rp.xp != null) xpVotes.push({ value: rp.xp, weight: 0.9 });
+
+      const dmgVotesExact: Array<WeightedCandidate<string>> = [];
+      const dmgVotesAny: Array<WeightedCandidate<string>> = [];
+      for (const r of [dmgOtsuOcr, dmgGrayOcr, dmgWarmOcr]) {
+        const parsed = normalizeOcrDamage(r.text);
+        if (!parsed) continue;
+        const w = confWeight(r.confidence);
+        dmgVotesAny.push({ value: parsed.value, weight: w });
+        if (parsed.exact) dmgVotesExact.push({ value: parsed.value, weight: w });
+      }
+      for (const rp of rowParses) {
+        if (!rp.damage) continue;
+        dmgVotesAny.push({ value: rp.damage, weight: 0.95 });
+        if (rp.damageExact) dmgVotesExact.push({ value: rp.damage, weight: 0.95 });
+      }
+
+      // Boost unclipped 2-digit damage ("11.2k") when another thresholded vote only lost its leading "1" ("1.2k").
+      const boostUnclippedDamage = (list: Array<WeightedCandidate<string>>) => {
+        const vals = list.map((v) => v.value).filter((v): v is string => Boolean(v));
+        for (const v of list) {
+          if (!v.value) continue;
+          const m = v.value.match(/^(\d{2}\.\d)([km])$/);
+          if (m && vals.includes(`${m[1].slice(1)}${m[2]}`)) v.weight = (v.weight ?? 1) + 1.6;
+        }
+      };
+      boostUnclippedDamage(dmgVotesExact);
+      boostUnclippedDamage(dmgVotesAny);
+
+      const kdVotes: Array<WeightedCandidate<string>> = [];
+      for (const r of [kdGrayOcr, kdWarmOcr]) {
+        const parsed = parseKdWords(r.text);
+        if (parsed.valid) kdVotes.push({ value: parsed.kd, weight: confWeight(r.confidence) * 1.2 });
+      }
+      for (const rp of rowParses) if (rp.kd) kdVotes.push({ value: rp.kd, weight: 1.1 });
+
+      const nameVotes: Array<WeightedCandidate<string>> = [];
+      rowParses.forEach((rp, idx) => {
+        if (!rp.name || rp.name.length < 2) return;
+        const cleanShape = rp.xp != null && rp.kd != null;
+        const w = (idx === 0 ? 1.35 : 1.05) + (cleanShape ? 0.5 : -0.35);
+        nameVotes.push({ value: rp.name, weight: w });
+      });
+
+      let name = voteWeighted(nameVotes, (n) => n.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+      const xpRawVotes = xpVotes.map((v) => v.value).filter((v): v is number => v != null);
+      for (const v of xpVotes) {
+        if (v.value == null) continue;
+        const sv = String(v.value);
+        if (sv.length === 5 && xpRawVotes.some((o) => String(o).length === 4 && sv.endsWith(String(o)))) {
+          v.weight = (v.weight ?? 1) + 1.5;
+        }
+      }
+
+      const xp = voteWeighted(xpVotes);
+      const kd = voteWeighted(kdVotes);
+      const damage = voteWeighted(dmgVotesExact) ?? voteWeighted(dmgVotesAny);
+
       const fields = Number(xp != null) + Number(kd != null) + Number(damage != null);
-      if (!name || fields < (extrapolated ? 3 : 2)) continue;
-      if (/^name\b/i.test(name)) continue;
+      if (!name || /^name\b/i.test(name)) return null;
+      if (isInterior ? fields < 2 : fields < 3 || name.replace(/[^\p{L}\p{N}]/gu, '').length < 3 || rowParses.length === 0) {
+        return null;
+      }
 
-      rows.push({
+      const highlighted = isRowHighlighted(yellowMask, width, height, x0, x1, yc, rh);
+      if (highlighted && meta.reporterName && meta.reporterName.length >= 3) {
+        const repKey = meta.reporterName.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        const rowKey = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+        if (repKey && rowKey && (repKey.endsWith(rowKey.slice(1)) || rowKey.endsWith(repKey.slice(1)))) {
+          name = meta.reporterName;
+        }
+      }
+
+      return {
         name,
         xp: xp ?? 0,
         damage: damage ?? '0',
         kd: kd ?? '0 / 0',
-        highlighted: isRowHighlighted(yellowMask, width, height, x0, x1, yc, rh),
-      });
-    }
-    return rows;
-  };
-
-  // Legacy column pass kept for reference-free fallback when row strips fail entirely.
-  const parseSideColumns = async (col: ColumnGeom | null): Promise<ExtractedScoreboardPlayer[]> => {
-    if (!col) return [];
-    const cropTop = Math.max(0, Math.floor(col.yTop));
-    const cropHeight = Math.max(20, Math.ceil(col.yBottom - col.yTop));
-    const colScale = 3;
-
-    // Give generous padding between columns without bleeding into adjacent column
-    const midNameXp = (col.nameX1 + col.xpX0) / 2;
-    const midXpDmg = (col.xpX1 + col.dmgX0) / 2;
-    const midDmgKd = (col.dmgX1 + col.kdX0) / 2;
-
-    const nameRect = { left: Math.max(0, col.nameX0 - 6), top: cropTop, width: Math.max(40, midNameXp - Math.max(0, col.nameX0 - 6)), height: cropHeight };
-    const xpRect = { left: midNameXp - 2, top: cropTop, width: Math.max(24, midXpDmg - midNameXp + 4), height: cropHeight };
-    const dmgRect = { left: midXpDmg - 2, top: cropTop, width: Math.max(24, midDmgKd - midXpDmg + 4), height: cropHeight };
-    const kdRect = { left: midDmgKd - 2, top: cropTop, width: Math.max(24, Math.min(width, col.kdX1 + 22) - (midDmgKd - 2)), height: cropHeight };
-
-    const [nameImg, xpImg, dmgImg, kdImg] = await Promise.all([
-      preprocessCrop(sharp, maxChannel, width, height, nameRect, colScale, 'contrast'),
-      preprocessCrop(sharp, maxChannel, width, height, xpRect, colScale, 'contrast'),
-      preprocessCrop(sharp, maxChannel, width, height, dmgRect, colScale, 'contrast'),
-      preprocessCrop(sharp, maxChannel, width, height, kdRect, colScale, 'contrast'),
-    ]);
-
-    const nameOcr = await runOcr(nameImg, {
-      tessedit_pageseg_mode: '6',
-      preserve_interword_spaces: '1',
-      tessedit_char_whitelist: '',
-    });
-    const xpOcr = await runOcr(xpImg, {
-      tessedit_pageseg_mode: '6',
-      tessedit_char_whitelist: '0123456789',
-    });
-    const dmgOcr = await runOcr(dmgImg, {
-      tessedit_pageseg_mode: '6',
-      tessedit_char_whitelist: '0123456789.,kKmM',
-    });
-    const kdOcr = await runOcr(kdImg, {
-      tessedit_pageseg_mode: '6',
-      preserve_interword_spaces: '1',
-      tessedit_char_whitelist: '0123456789/ ',
-    });
-
-    const names = pairLinesByRow(nameOcr.lines, cropTop, colScale, unpad, col.medianRowHeight);
-    const xps = pairLinesByRow(xpOcr.lines, cropTop, colScale, unpad, col.medianRowHeight);
-    const dmgs = pairLinesByRow(dmgOcr.lines, cropTop, colScale, unpad, col.medianRowHeight);
-    const kds = pairLinesByRow(kdOcr.lines, cropTop, colScale, unpad, col.medianRowHeight);
-
-    // Master row Y centers from union of XP & Damage (most consistent vertical anchors)
-    const anchors = [...xps, ...dmgs, ...names].sort((a, b) => a.yc - b.yc);
-    const rowYcs: number[] = [];
-    for (const a of anchors) {
-      if (!rowYcs.length || Math.abs(a.yc - rowYcs[rowYcs.length - 1]) >= col.medianRowHeight * 0.55) {
-        rowYcs.push(a.yc);
-      }
-    }
-
-    const tol = col.medianRowHeight * 0.48;
-    const rows: ExtractedScoreboardPlayer[] = [];
-    for (const yc of rowYcs) {
-      const rawName = findNearestEntry(names, yc, tol);
-      const rawXp = findNearestEntry(xps, yc, tol);
-      const rawDmg = findNearestEntry(dmgs, yc, tol);
-      const rawKd = findNearestEntry(kds, yc, tol);
-
-      const cleanName = cleanIgnDisplay(rawName);
-      if (!cleanName || /^name$/i.test(cleanName)) continue;
-
-      const xp = cleanXpToken(rawXp);
-      const dmg = normalizeOcrDamage(rawDmg)?.value ?? '0';
-      const kd = parseKdWords(rawKd);
-      if (!xp && dmg === '0' && !kd.valid) continue;
-
-      const highlighted = isRowHighlighted(
-        yellowMask,
-        width,
-        height,
-        col.nameX0,
-        col.kdX1,
-        yc,
-        col.medianRowHeight,
-      );
-
-      rows.push({
-        name: cleanName,
-        xp,
-        damage: dmg,
-        kd: kd.kd,
         highlighted,
-      });
-    }
-    return rows;
+      };
+    });
+
+    return parsedSlots.filter((r): r is ExtractedScoreboardPlayer => r !== null);
   };
 
-  let left = await parseSide(geom.left);
-  let right = await parseSide(geom.right);
-  if (!left.length && geom.left) left = await parseSideColumns(geom.left);
-  if (!right.length && geom.right) right = await parseSideColumns(geom.right);
-  const rewards = await extractRewards(sharp, maxChannel, width, height, tableBottomY, pass1Words);
+  const [left, right, rewards] = await Promise.all([
+    parseSide(geom.left),
+    parseSide(geom.right),
+    extractRewards(sharp, maxChannel, warmChannel, width, height, tableBottomY, pass1Words),
+  ]);
 
   const leftHighlight = left.some((r) => r.highlighted);
   const rightHighlight = right.some((r) => r.highlighted);

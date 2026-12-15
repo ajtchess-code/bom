@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./port-battles/helpers";
 import styles from "./BattleScoreboard.module.css";
 
@@ -44,13 +44,20 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
   const [guestName, setGuestName] = useState("");
   const [linkGuildTag, setLinkGuildTag] = useState("");
 
+  const reqIdRef = useRef(0);
+
   const load = useCallback(() => {
+    const id = ++reqIdRef.current;
     return api(`/port-battles/${battleId}/aar/scoreboard`)
       .then((d) => {
+        if (reqIdRef.current !== id) return;
         setData(d);
         setError("");
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => {
+        if (reqIdRef.current !== id) return;
+        setError(e.message);
+      });
   }, [battleId]);
 
   useEffect(() => {
@@ -59,8 +66,8 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
 
   useEffect(() => {
     if (data?.meta?.status !== "processing") return;
-    const t = setTimeout(() => void load(), 3000);
-    return () => clearTimeout(t);
+    const t = setInterval(() => void load(), 3000);
+    return () => clearInterval(t);
   }, [data?.meta?.status, load]);
 
   async function openLink(row: ScoreboardRow) {
@@ -212,6 +219,9 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
                       onChange={(e) => void updateShip(r.id, e.target.value)}
                     >
                       <option value="">{r.shipRate ? `Rate ${r.shipRate}` : "—"}</option>
+                      {r.shipName && !shipOptions.some((s) => s.name === r.shipName) && (
+                        <option value={r.shipName}>{r.shipName}</option>
+                      )}
                       {shipOptions.map((s) => (
                         <option key={s.name} value={s.name}>
                           {s.name}

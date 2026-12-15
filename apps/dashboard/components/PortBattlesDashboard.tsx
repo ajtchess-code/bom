@@ -9,14 +9,14 @@ import {api,fmt,rateLabel} from './port-battles/helpers';
 import {CreateBattle,ManageBattleModal} from './port-battles/BattleForms';
 import {RoleSignup} from './port-battles/RoleSignup';
 import {EditSignup} from './port-battles/EditSignup';
-import {PB_ROLES,computeAlliedInfluence,pbRoleOrder,portBattleSignupGuildTags,resolveCatalogueGuild} from '@bom/shared';
+import {PB_ROLES,computeAlliedInfluence,normalizeIgn,pbRoleOrder,portBattleSignupGuildTags,resolveCatalogueGuild} from '@bom/shared';
 import CancelPortBattle from './CancelPortBattle';
 import PortBattleInvitations from './PortBattleInvitations';
 import PBReportEditor from './PBReportEditor';
 import AllianceWebhooks from './port-battles/AllianceWebhooks';
 import styles from './PortBattlesModern.module.css';
 
-type Props={mapData?:any;initialBattles:any[];ports:any[];catalogue:any;builds:any[];admin:boolean;admiralty:boolean;signupAllowed:boolean;viewer:{id:string;name:string};initialConfig?:any};
+type Props={mapData?:any;initialBattles:any[];ports:any[];catalogue:any;builds:any[];admin:boolean;admiralty:boolean;signupAllowed:boolean;viewer:{id:string;name:string};initialConfig?:any;initialRatings?:Record<string,string>};
 
 function battleGuildLabel(battle:any,guilds:any[]){
  const allies=new Set(portBattleSignupGuildTags(guilds).map(tagKey));
@@ -44,15 +44,15 @@ const shownName=(s:any)=>{const g=guildOf(s);return g==='GUEST'||g==='ALLY'?bare
 const guildLabel=(tag:string)=>tag==='GUEST'?'Guests':tag==='ALLY'?'Allies':tag;
 const AWAITING='Awaiting role';
 const RATINGS=['S+','S','A','B','C','D','F','F-'];
-/** Ratings are stored per player: Discord members by user ID, name-only guests by name. */
-const playerKey=(s:any)=>s.user_id?String(s.user_id):`guest:${String(s.guest_name??s.display_name).trim().toLowerCase()}`;
+/** Ratings are stored per player: Discord members by user ID, name-only guests by normalized IGN. */
+const playerKey=(s:any)=>{if(s.user_id)return String(s.user_id);const raw=String(s.guest_name??s.display_name??'');return `guest:${normalizeIgn(raw)||raw.trim().toLowerCase()}`;};
 
 export default function PortBattlesDashboard(p:Props){
  const params=useSearchParams();
  const [battles,setBattles]=useState(p.initialBattles),[selected,setSelected]=useState(params.get('battle')??p.initialBattles[0]?.id??''),[detail,setDetail]=useState<any>(null);
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
  const [create,setCreate]=useState(params.get('schedule')==='1'||params.get('new')==='1'),[signup,setSignup]=useState(false),[manage,setManage]=useState(false),[editSchedule,setEditSchedule]=useState(false),[guest,setGuest]=useState(false);
- const [drag,setDrag]=useState<{id:string,from:'list'|'fleet'}|null>(null),[ratings,setRatings]=useState<Record<string,string>>({}),[editing,setEditing]=useState<any>(null);
+ const [drag,setDrag]=useState<{id:string,from:'list'|'fleet'}|null>(null),[ratings,setRatings]=useState<Record<string,string>>(p.initialRatings??{}),[editing,setEditing]=useState<any>(null);
  const selectedRef=useRef(selected),locked=useRef(false);selectedRef.current=selected;
 
  const b=detail?.battle?.id===selected?detail.battle:battles.find(x=>x.id===selected);
@@ -66,16 +66,24 @@ export default function PortBattlesDashboard(p:Props){
  const ships:string[]=[...PB_ROLES];
  const rows:any[]=detail?.battle?.id===selected?detail.signups??[]:[],self=rows.find((s:any)=>s.user_id===p.viewer.id);
 
- async function load(id=selected){const [list,d]=await Promise.all([api('/port-battles'),id?api(`/port-battles/${id}`):Promise.resolve(null)]);setBattles(list);if(selectedRef.current===id)setDetail(d);}
+ const pendingRatings=useRef<Record<string,{value:string,timer:any}>>({});
+ const loadRatings=useCallback(()=>api('/player-ratings').then((server:Record<string,string>)=>{const n={...server};for(const [k,p] of Object.entries(pendingRatings.current)){if(p.value)n[k]=p.value;else delete n[k];}setRatings(n);}).catch(()=>{}),[]);
+ async function load(id=selected){const [list,d]=await Promise.all([api('/port-battles'),id?api(`/port-battles/${id}`):Promise.resolve(null),...(officer?[loadRatings()]:[])]);setBattles(list);if(selectedRef.current===id)setDetail(d);}
  async function perform(fn:()=>Promise<void>){if(locked.current)return;locked.current=true;setBusy(true);setError('');try{await fn();}catch(e:any){setError(e.message);if(e.status===409)await load().catch(()=>{});}finally{locked.current=false;setBusy(false);}}
  useEffect(()=>{setDetail(null);void load(selected).catch(e=>setError(e.message));const timer=setInterval(()=>{if(!locked.current)void load(selected).catch(()=>{});},20000);return()=>clearInterval(timer);},[selected]);
  useEffect(()=>{if(params.get('battle'))setSelected(params.get('battle')!);},[params]);
  // Officers only: their private S+ … F- Rating for each player.
   // Ratings: one click moves a player one step down (S+ → S → … → F-, then back round to S+); right-click clears it.
   // The change shows at once and is saved after a short pause, so clicking through several steps sends one save.
-  const pendingRatings=useRef<Record<string,{value:string,timer:any}>>({});
-  const loadRatings=useCallback(()=>api('/player-ratings').then((server:Record<string,string>)=>{const n={...server};for(const [k,p] of Object.entries(pendingRatings.current)){if(p.value)n[k]=p.value;else delete n[k];}setRatings(n);}).catch(()=>{}),[]);
   useEffect(()=>{if(officer)void loadRatings();},[officer,loadRatings]);
+  function ratingFor(s:any):string|undefined{
+   const k=playerKey(s);if(ratings[k])return ratings[k];
+   const raw=String(s.guest_name??s.display_name??'').trim().toLowerCase();
+   if(!s.user_id&&raw&&ratings[`guest:${raw}`])return ratings[`guest:${raw}`];
+   const ign=normalizeIgn(s.display_name??s.guest_name);
+   if(ign&&ratings[`guest:${ign}`])return ratings[`guest:${ign}`];
+   return undefined;
+  }
   function setRating(s:any,rating:string){const key=playerKey(s);setRatings(g=>{const n={...g};if(rating)n[key]=rating;else delete n[key];return n;});
    const prev=pendingRatings.current[key];if(prev)clearTimeout(prev.timer);
    const timer=setTimeout(async()=>{try{await api('/player-ratings',{method:'PUT',body:JSON.stringify({playerKey:key,rating:rating||null})});}catch(e:any){setError(e.message);}finally{if(pendingRatings.current[key]?.timer===timer)delete pendingRatings.current[key];void loadRatings();}},400);
@@ -85,7 +93,7 @@ export default function PortBattlesDashboard(p:Props){
   useEffect(()=>{let es:EventSource|null=null;try{es=new EventSource('/api/internal/wosb-events');}catch{return;}
    es.onmessage=ev=>{try{const m=JSON.parse(ev.data);if(m.kind==='ratings'){if(officer)void loadRatings();return;}if(!m.battleId||m.battleId===selectedRef.current||!selectedRef.current){if(!locked.current)void load(selectedRef.current).catch(()=>{});}else void api('/port-battles').then(setBattles).catch(()=>{});}catch{}};
    return()=>es?.close();},[officer,loadRatings]);
- const ratingBadge=(s:any)=>{if(!officer)return null;const r=ratings[playerKey(s)];return <button type="button" className={styles.rating} data-rating={r??''} aria-label={`Rating for ${s.display_name}: ${r??'none'}. Click for the next one down; right-click to clear.`} title={r?`Rating ${r} — click for ${nextRating(r)}, right-click to clear (officers only)`:'No Rating — click to rate S+ (officers only)'} onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();e.preventDefault();setRating(s,nextRating(r));}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();if(r)setRating(s,'');}}>{r??'–'}</button>;};
+ const ratingBadge=(s:any)=>{if(!officer)return null;const r=ratingFor(s);return <button type="button" className={styles.rating} data-rating={r??''} aria-label={`Rating for ${s.display_name}: ${r??'none'}. Click for the next one down; right-click to clear.`} title={r?`Rating ${r} — click for ${nextRating(r)}, right-click to clear (officers only)`:'No Rating — click to rate S+ (officers only)'} onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();e.preventDefault();setRating(s,nextRating(r));}} onContextMenu={e=>{e.preventDefault();e.stopPropagation();if(r)setRating(s,'');}}>{r??'–'}</button>;};
 
  async function assign(s:any,body:any){await api(`/port-battles/${b.id}/assignments/${s.id}`,{method:'PUT',body:JSON.stringify({assignmentVersion:s.assignment_version,...body})});await load();}
  /** Into the fleet under the captain's first-choice role; officers can change it after. */
@@ -149,7 +157,7 @@ export default function PortBattlesDashboard(p:Props){
   <nav className={styles.battles} aria-label="Select Port Battle">{battles.map(x=><button key={x.id} aria-pressed={selected===x.id} onClick={()=>setSelected(x.id)}><span className={styles.battleTag}>{battleGuildLabel(x,guilds)}</span><strong>{x.port_name}</strong><small>{rateLabel(x.rate)} · {fmt(x.starts_at)}</small></button>)}</nav>
   {error&&<p className={styles.error} role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
   {!b?<section className={styles.empty}><h2>No active Port Battles</h2><p>Scheduled battles will appear here.</p></section>:<>
-   <section className={styles.summary}><div><h2>{b.port_name}</h2><p>{b.attacker} <span>vs</span> {b.defender} · {rateLabel(b.rate)} · {fmt(b.starts_at)}</p><small>Signups remain available after start time until the battle is closed.</small></div><div className={styles.count}><b>{fleet.length}</b><span>confirmed / {b.team_size}</span></div></section>
+   <section className={styles.summary}><div><h2>{b.port_name}</h2><p>{b.attacker} <span>vs</span> {b.defender} · {rateLabel(b.rate)} · {fmt(b.starts_at)}</p><small>Signups automatically close and clear from this sheet 60 minutes after battle start if no AAR has been submitted.</small></div><div className={styles.count}><b>{fleet.length}</b><span>confirmed / {b.team_size}</span></div></section>
    <div className={styles.toolbar}>
     {p.signupAllowed&&b.status==='OPEN'&&detail?.battle?.id===b.id&&!self&&<button className="goldButton" onClick={()=>setSignup(true)}>Sign up</button>}
     {editable&&<><button className="outlineButton" onClick={()=>setGuest(true)}>Manually Add Guests/Members</button><button className="outlineButton" onClick={()=>setManage(true)}>Manage/Edit Battle</button><CancelPortBattle battle={b} onChanged={()=>{setDetail(null);void load('');setSelected('');}}/></>}

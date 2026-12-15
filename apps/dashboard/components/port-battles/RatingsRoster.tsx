@@ -7,7 +7,7 @@ import { api } from "./helpers";
 import styles from "./RatingsRoster.module.css";
 
 const RATINGS = ["S+", "S", "A", "B", "C", "D", "F", "F-"];
-type Player = { playerKey: string; name: string; username: string | null; guild: string; side: "BOM" | "ALLY" | "GUEST"; rating: string | null; source?: string | null; autoScore?: number | null; autoBattles?: number };
+type Player = { playerKey: string; name: string; username: string | null; guild: string; side: "BOM" | "ALLY" | "GUEST"; rating: string | null; source?: string | null; manualAnchored?: boolean; autoScore?: number | null; autoBattles?: number };
 type Show = "all" | "BOM" | "ALLY" | "unrated";
 
 export default function RatingsRoster() {
@@ -84,7 +84,7 @@ export default function RatingsRoster() {
       <div className={styles.head}>
         <div>
           <h2>Ratings</h2>
-          <p>Every BOM member and ally. Click a rating to move it down a step; right-click to clear. Only Port Battle Officers see Ratings.</p>
+          <p>Every BOM member and ally. Click a rating to adjust it manually (future OCR battle reports can still adjust it); right-click to clear. Only Port Battle Officers see Ratings.</p>
         </div>
         <input type="search" className={styles.search} placeholder="Find a captain or guild" aria-label="Find a captain or guild" value={query} onChange={(e) => setQuery(e.target.value)} />
       </div>
@@ -141,7 +141,7 @@ export default function RatingsRoster() {
                     {p.name}
                     {p.username && p.username !== p.name && <small>@{p.username}</small>}
                     {p.source === "auto" && <small className={styles.badge}>Auto</small>}
-                    {p.source === "manual" && (p.autoBattles ?? 0) > 0 && (
+                    {(p.source === "manual" || p.manualAnchored) && (p.autoBattles ?? 0) > 0 && (
                       <button type="button" className={styles.resetAuto} title="Revert to auto-calculated AAR rating" onClick={() => setRating(p, "", true)}>
                         Reset auto
                       </button>

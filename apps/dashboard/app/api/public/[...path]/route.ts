@@ -10,7 +10,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
     "x-internal-token": process.env.INTERNAL_API_TOKEN ?? "",
     "x-bom-public": "1",
   });
-  const up = await fetch(`${base}/v1/${path.join("/")}${new URL(req.url).search}`, {
+  const up = await fetch(`${base}/v1/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`, {
     headers,
     cache: "no-store",
   });

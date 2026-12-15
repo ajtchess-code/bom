@@ -627,24 +627,25 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
   if (interaction.isButton() && interaction.customId.startsWith("ss:")) {
     const [, action, eventId] = interaction.customId.split(":");
     if (!eventId) return false;
+    const replyFlags = interaction.guildId ? MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 : MessageFlags.IsComponentsV2;
 
     if (action === "join") {
       const event = await activeEvent(eventId);
       if (!event) {
-        await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+        await deferInteractionReply(interaction, { flags: replyFlags });
         await editInteractionReply(interaction, { components: v2Card(0xc82333, ["### Event not found", "That Secret Santa event is no longer active."]) });
         return true;
       }
       const existing = await oneOrNone<any>(`SELECT * FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`, [event.id, interaction.user.id]);
       if (!existing) {
         if (event.status !== "SIGNUPS_OPEN") {
-          await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+          await deferInteractionReply(interaction, { flags: replyFlags });
           await editInteractionReply(interaction, { components: v2Card(0xc82333, ["### Signups Closed", "Signups for this Secret Santa are already closed."]) });
           return true;
         }
         const allowed: string[] = Array.isArray(event.allowed_role_ids) ? event.allowed_role_ids.map(String) : [];
         if (!hasAllowedRole(memberRoleIds(interaction), allowed)) {
-          await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+          await deferInteractionReply(interaction, { flags: replyFlags });
           await editInteractionReply(interaction, {
             components: v2Card(0xc82333, [
               "### Role Required",
@@ -654,7 +655,7 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
           return true;
         }
       } else if (!["SIGNUPS_OPEN", "MATCHED"].includes(event.status)) {
-        await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+        await deferInteractionReply(interaction, { flags: replyFlags });
         await editInteractionReply(interaction, { components: v2Card(0xc82333, ["### Event Locked", "Wishlists can no longer be edited after reveal."]) });
         return true;
       }
@@ -662,7 +663,7 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
       return true;
     }
 
-    await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+    await deferInteractionReply(interaction, { flags: replyFlags });
     const event = await activeEvent(eventId);
     if (!event) {
       await editInteractionReply(interaction, { components: v2Card(0xc82333, ["### Event not found"]) });
@@ -741,7 +742,8 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
   // Modal submit: ss:modal:<eventId>
   if (interaction.isModalSubmit() && interaction.customId.startsWith("ss:modal:")) {
     const eventId = interaction.customId.split(":").at(-1)!;
-    await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
+    const replyFlags = interaction.guildId ? MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 : MessageFlags.IsComponentsV2;
+    await deferInteractionReply(interaction, { flags: replyFlags });
     const ign = interaction.fields.getTextInputValue("ign").trim();
     const wishlist = interaction.fields.getTextInputValue("wishlist").trim();
     const avoidList = interaction.fields.getTextInputValue("avoid").trim();
