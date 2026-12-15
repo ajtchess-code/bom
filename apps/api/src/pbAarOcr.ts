@@ -75,7 +75,7 @@ async function runOcr(
 ): Promise<{ text: string; lines: OcrLine[] }> {
   const job = recognizeQueue.then(async () => {
     const worker = await getWorker();
-    await worker.setParameters(params);
+    await worker.setParameters({ user_defined_dpi: '150', ...params });
     const res = await worker.recognize(image, {}, { blocks: true, text: true });
     scheduleWorkerIdleShutdown();
     const lines: OcrLine[] = [];
@@ -182,6 +182,7 @@ async function preprocessCrop(
     .sharpen({ sigma: 0.9 })
     .negate({ alpha: false })
     .extend({ top: 18, bottom: 18, left: 18, right: 18, background: '#ffffff' })
+    .withMetadata({ density: 150 })
     .png()
     .toBuffer();
 }
