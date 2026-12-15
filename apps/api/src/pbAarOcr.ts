@@ -692,81 +692,17 @@ async function extractRewards(
   const cropTop = Math.max(Math.floor(imgH * 0.78), Math.floor(yStart));
   if (cropTop >= imgH - 15) return { gold: null, xp: null, medals: null, warPoints: null };
 
-  const scale = 2.5;
-  const img = await preprocessCrop(sharp, maxChannel, imgW, imgH, { left: 0, top: cropTop, width: imgW, height: imgH - cropTop }, scale, 'gray');
-  const ocr = await runOcr(img, { tessedit_pageseg_mode: '11', tessedit_char_whitelist: '0123456789' });
-
-  type NumBox = { x: number; val: number; bbox: Bbox };
-  const nums: NumBox[] = [];
-  for (const line of ocr.lines) {
-    for (const w of line.words) {
-      const digits = w.text.replace(/[^0-9]/g, '');
-      if (!digits) continue;
-      const val = Number(digits);
-      if (!Number.isFinite(val) || val <= 0) continue;
-      const bbox: Bbox = {
-        x0: (w.bbox.x0 - 18) / scale,
-        y0: (w.bbox.y0 - 18) / scale + cropTop,
-        x1: (w.bbox.x1 - 18) / scale,
-        y1: (w.bbox.y1 - 18) / scale + cropTop,
-      };
-      nums.push({ x: (bbox.x0 + bbox.x1) / 2, val, bbox });
-    }
-  }
-  nums.sort((a, b) => a.x - b.x);
-
-  const pass1Nums: NumBox[] = [];
-  for (const w of extraWords) {
-    const digits = w.text.replace(/[^0-9]/g, '');
-    if (digits.length < 1 || w.bbox.y0 < cropTop - 4) continue;
-    if (w.text.replace(/[0-9.,]/g, '').length > 1) continue;
-    const val = Number(digits);
-    if (!Number.isFinite(val) || val <= 0) continue;
-    pass1Nums.push({ x: (w.bbox.x0 + w.bbox.x1) / 2, val, bbox: w.bbox });
-  }
-  pass1Nums.sort((a, b) => a.x - b.x);
-
-  const inCenter = (n: { x: number }) => n.x > imgW * 0.3 && n.x < imgW * 0.72;
-  const p1Center = pass1Nums.filter(inCenter);
-  const centerNums = p1Center.length >= 3 ? p1Center : nums.filter(inCenter);
-
-  const refine = async (n: NumBox, exactLenOnly = false) => {
-    const b = n.bbox;
-    const h = Math.max(14, b.y1 - b.y0);
-    const rect = { left: b.x0 - 8, top: b.y0 - h * 0.35, width: Math.max(24, b.x1 - b.x0 + 16), height: h * 1.7 };
-    const origLen = String(n.val).length;
-    const candidates: Array<WeightedCandidate<number>> = [{ value: n.val, weight: exactLenOnly ? 1.5 : 0.65 }];
-    for (const [ch, mode, sc] of [
-      [maxChannel, 'thresh120', 4],
-      [warmChannel, 'thresh120', 4],
-      [maxChannel, 'highpass', 4],
-      [warmChannel, 'gray', 5],
-      [neutralChannel, 'highpass_soft', 4],
-    ] as const) {
-      const cellImg = await preprocessCrop(sharp, ch, imgW, imgH, rect, sc, mode);
-      const r = await runOcr(cellImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' });
-      const d = r.text.replace(/\D/g, '');
-      const valid = exactLenOnly ? d.length === origLen : d.length >= Math.max(1, origLen - 1) && d.length <= 7;
-      if (valid) {
-        candidates.push({ value: Number(d), weight: r.confidence >= 70 ? 1.8 : 1.15 });
-      }
-    }
-    return voteWeighted(candidates) ?? n.val;
-  };
-
-  const [gold, xp, medals] = await Promise.all([
-    centerNums[0] ? refine(centerNums[0]) : Promise.resolve(null),
-    centerNums[1] ? refine(centerNums[1]) : Promise.resolve(null),
-    centerNums[2] ? refine(centerNums[2], String(centerNums[2].val).length <= 2) : Promise.resolve(null),
-  ]);
-
-  let warPoints: number | null = null;
   const wpCandidates: Array<WeightedCandidate<number>> = [];
-  const rightNums = [...nums, ...pass1Nums].filter(
-    (n) => n.x >= imgW * 0.85 && n.x <= imgW * 0.965 && n.val >= 10 && n.val <= 99999,
-  );
-  for (const rn of rightNums) {
-    wpCandidates.push({ value: rn.val, weight: 0.7 });
+  for (const w of extraWords) {
+    if (w.bbox.y0 < cropTop - 4) continue;
+    const digits = w.text.replace(/[^0-9]/g, '');
+    if (digits.length < 2 || digits.length > 5) continue;
+    if (w.text.replace(/[0-9.,]/g, '').length > 1) continue;
+    const xCenter = (w.bbox.x0 + w.bbox.x1) / 2;
+    const val = Number(digits);
+    if (Number.isFinite(val) && xCenter >= imgW * 0.85 && xCenter <= imgW * 0.965 && val >= 10 && val <= 99999) {
+      wpCandidates.push({ value: val, weight: 0.7 });
+    }
   }
   // War points badge sits in the bottom-right corner (`x: ~86.5%-96.3%`, `y: ~93.5%-99%`), avoiding right-edge icon rim.
   const wpRect = { left: imgW * 0.865, top: imgH * 0.935, width: imgW * 0.098, height: imgH * 0.055 };
@@ -794,8 +730,8 @@ async function extractRewards(
       c.weight = (c.weight ?? 1) + 1.5;
     }
   }
-  warPoints = voteWeighted(wpCandidates);
-  return { gold, xp, medals, warPoints };
+  const warPoints = voteWeighted(wpCandidates);
+  return { gold: null, xp: null, medals: null, warPoints };
 }
 
 async function mapPool<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
@@ -916,9 +852,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
     const rh = col.medianRowHeight || combinedRh;
     const x0 = col.nameX0;
     const x1 = Math.min(width, col.kdX1 + 14);
-    const xpLeft = Math.max(col.nameX0 + 34, col.xpX0 - 4);
-    const xpRight = col.xpX1;
-    const dmgLeft = Math.max(xpRight + 2, col.dmgX0);
+    const dmgLeft = Math.max(col.xpX1 + 2, col.dmgX0);
     const dmgRight = col.dmgX1;
     const kdLeft = Math.max(dmgRight + 2, col.kdX0);
     const kdRight = Math.min(width, col.kdX1 + 4);
@@ -932,7 +866,6 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       const isInterior = yc >= minAnchorY - rh * 0.25 && yc <= maxAnchorY + rh * 0.25;
       const rowRect = { left: x0, top, width: Math.max(40, x1 - x0), height: rh };
       const nameRect = { left: x0, top: cellTop, width: Math.max(40, col.nameX1 - x0 + 6), height: cellH };
-      const xpRect = { left: xpLeft, top, width: Math.max(14, xpRight - xpLeft), height: rh };
       const dmgRect = { left: dmgLeft, top, width: Math.max(14, dmgRight - dmgLeft), height: rh };
       const kdRect = { left: kdLeft, top: cellTop, width: Math.max(14, kdRight - kdLeft), height: cellH };
 
@@ -941,11 +874,8 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         rowHighImg,
         nameNeutralImg,
         nameHighImg,
-        xpGrayImg,
-        xpHighImg,
-        xpOtsuImg,
         dmgGrayImg,
-        dmgHighImg,
+        dmgWarmImg,
         dmgOtsuImg,
         kdGrayImg,
         kdHighImg,
@@ -955,9 +885,6 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         preprocessCrop(sharp, maxChannel, width, height, rowRect, 3, 'highpass'),
         preprocessCrop(sharp, neutralChannel, width, height, nameRect, 4, 'highpass_soft'),
         preprocessCrop(sharp, maxChannel, width, height, nameRect, 4, 'highpass'),
-        preprocessCrop(sharp, maxChannel, width, height, xpRect, 5, 'gray'),
-        preprocessCrop(sharp, maxChannel, width, height, xpRect, 5, 'highpass'),
-        preprocessCrop(sharp, warmChannel, width, height, xpRect, 5, 'otsu'),
         preprocessCrop(sharp, maxChannel, width, height, dmgRect, 5, 'gray'),
         preprocessCrop(sharp, warmChannel, width, height, dmgRect, 5, 'warm'),
         preprocessCrop(sharp, warmChannel, width, height, dmgRect, 5, 'otsu'),
@@ -971,9 +898,6 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         rowHighOcr,
         nameNeutralOcr,
         nameHighOcr,
-        xpGrayOcr,
-        xpHighOcr,
-        xpOtsuOcr,
         dmgGrayOcr,
         dmgHighOcr,
         dmgOtsuOcr,
@@ -985,11 +909,8 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         runOcr(rowHighImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
         runOcr(nameNeutralImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
         runOcr(nameHighImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
-        runOcr(xpGrayImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' }),
-        runOcr(xpHighImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' }),
-        runOcr(xpOtsuImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' }),
         runOcr(dmgGrayImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
-        runOcr(dmgHighImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
+        runOcr(dmgWarmImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
         runOcr(dmgOtsuImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
         runOcr(kdGrayImg, { tessedit_pageseg_mode: '13', preserve_interword_spaces: '0', tessedit_char_whitelist: '0123456789/' }),
         runOcr(kdHighImg, { tessedit_pageseg_mode: '13', preserve_interword_spaces: '0', tessedit_char_whitelist: '0123456789/' }),
@@ -1013,17 +934,6 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       ].filter((c): c is RowParse => Boolean(c));
 
       const confWeight = (c: number) => (c >= 80 ? 1.8 : c >= 60 ? 1.4 : 0.9);
-
-      const xpVotes: Array<WeightedCandidate<number>> = [];
-      for (const [r, bonus] of [
-        [xpHighOcr, 0.25],
-        [xpOtsuOcr, 0.1],
-        [xpGrayOcr, 0],
-      ] as const) {
-        const d = r.text.replace(/\D/g, '');
-        if (/^[1-9]\d{2,5}$/.test(d)) xpVotes.push({ value: Number(d), weight: confWeight(r.confidence) + bonus });
-      }
-      for (const rp of rowParses) if (rp.xp != null && rp.xp >= 100) xpVotes.push({ value: rp.xp, weight: 0.9 });
 
       const dmgVotesExact: Array<WeightedCandidate<string>> = [];
       const dmgVotesAny: Array<WeightedCandidate<string>> = [];
@@ -1138,22 +1048,12 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         if (bestForm) name = bestForm.val;
       }
 
-      const xpRawVotes = xpVotes.map((v) => v.value).filter((v): v is number => v != null);
-      for (const v of xpVotes) {
-        if (v.value == null) continue;
-        const sv = String(v.value);
-        if (sv.length >= 4 && xpRawVotes.some((o) => String(o).length === sv.length - 1 && sv.endsWith(String(o)))) {
-          v.weight = (v.weight ?? 1) + 1.5;
-        }
-      }
-
-      const xp = voteWeighted(xpVotes);
       const kd = voteWeighted(kdVotes);
       const damage = voteWeighted(dmgVotesExact) ?? voteWeighted(dmgVotesAny);
 
-      const fields = Number(xp != null) + Number(kd != null) + Number(damage != null);
+      const fields = Number(kd != null) + Number(damage != null);
       if (!name || /^name\b/i.test(name)) return null;
-      if (isInterior ? fields < 2 : fields < 3 || name.replace(/[^\p{L}\p{N}]/gu, '').length < 3 || (rowParses.length === 0 && !nameVotes.length)) {
+      if (isInterior ? fields < 1 : fields < 2 || name.replace(/[^\p{L}\p{N}]/gu, '').length < 3 || (rowParses.length === 0 && !nameVotes.length)) {
         return null;
       }
 
@@ -1168,7 +1068,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
 
       return {
         name,
-        xp: xp ?? 0,
+        xp: 0,
         damage: damage ?? '0',
         kd: kd ?? '0 / 0',
         highlighted,

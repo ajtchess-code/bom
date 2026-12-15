@@ -15,6 +15,7 @@ import {
   computeSPlusCalibrationScale,
   determineFriendlySide,
   extractIgnGuildTag,
+  groupExtractedScreenshots,
   matchIgnToCandidates,
   mergeScoreboardParts,
   normalizeGuildTag,
@@ -28,6 +29,7 @@ import {
   type IgnCandidate,
   type SideStatsSummary,
 } from '@bom/shared';
+import { AAR_MAX_IMAGES, decodeImage } from './pbAar.js';
 import { extractAarScreenshot } from './pbAarVision.js';
 import { LOCAL_OCR_MODEL_VERSION } from './pbAarOcr.js';
 
@@ -565,7 +567,10 @@ async function parseBattleAarScreenshotsInner(
     const linkByKey = new Map(links.map((l) => [String(l.ign_key), l]));
     const guildOverrideByPlayer = new Map(guildOverrides.map((o) => [String(o.player_key), String(o.guild_tag)]));
 
-    const timerHour = gameHourFromStartsAt(battle.starts_at, Number(cfg?.game_time_offset_minutes ?? 60)) ?? (timerRow?.window_hour ?? null);
+    const timerHour =
+      gameHourFromStartsAt(battle.starts_at, Number(cfg?.game_time_offset_minutes ?? 60)) ??
+      (existingMeta?.timer_hour != null ? Number(existingMeta.timer_hour) : null) ??
+      (timerRow?.window_hour ?? null);
     const battleSizeLabel = battle.team_size ? `${battle.team_size}v${battle.team_size}` : `${Math.max(allyList.length, enemyList.length)}v${Math.max(allyList.length, enemyList.length)}`;
     const reporterKey = merged.reporterName ? normalizeIgn(merged.reporterName) : null;
     const reporterShipInfo = resolveShipInfo(merged.reporterShip, shipsByKey);
@@ -647,7 +652,7 @@ async function parseBattleAarScreenshotsInner(
           playerKey,
           guildTag,
           rankInSide: r.rankInSide,
-          xp: r.xp,
+          xp: 0,
           damage: r.damage,
           kills: r.kills,
           deaths: r.deaths,
@@ -692,8 +697,8 @@ async function parseBattleAarScreenshotsInner(
           merged.reporterName,
           reporterShipInfo.name ?? merged.reporterShip,
           merged.topMedal,
-          merged.rewards.gold,
-          merged.rewards.xp,
+          null,
+          null,
           merged.rewards.medals,
           merged.rewards.warPoints,
           allyList.length,
@@ -2181,6 +2186,344 @@ export function registerRankings(app: any, deps: RankingsDeps) {
 
     void redis.publish('pb:live', JSON.stringify({ battleId: null, kind: 'ratings', at: Date.now() })).catch(() => {});
     return { ok: true, playerKey, guildTag: cleaned };
+  });
+
+  type StagedBatchUpload = {
+    id: string;
+    guildId: string;
+    userId: string;
+    bytes: Buffer;
+    mime: string;
+    hash: string;
+    extracted: ExtractedScreenshot;
+    provider: string;
+    model: string;
+    createdAt: number;
+  };
+  const stagedUploads = new Map<string, StagedBatchUpload>();
+
+  function pruneStagedUploads() {
+    const cutoff = Date.now() - 30 * 60_000;
+    for (const [k, v] of stagedUploads) {
+      if (v.createdAt < cutoff) stagedUploads.delete(k);
+    }
+    const forGuild = [...stagedUploads.values()].filter((v) => v.guildId === guildId);
+    if (forGuild.length > 60) {
+      forGuild.sort((a, b) => a.createdAt - b.createdAt);
+      for (const old of forGuild.slice(0, forGuild.length - 60)) {
+        stagedUploads.delete(old.id);
+      }
+    }
+  }
+
+  function slugPortKey(name: string): string {
+    const slug = String(name ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+    return slug || 'imported-battle';
+  }
+
+  function resolvePortEntry(rawName: string | null | undefined, catPorts: any[]): { portKey: string; portName: string } {
+    const cleaned = cleanIgnDisplay(rawName ?? '') || 'Imported Battle';
+    const norm = normalizeIgn(cleaned);
+    if (norm && Array.isArray(catPorts)) {
+      const exact = catPorts.find((p) => normalizeIgn(p?.name) === norm || normalizeIgn(p?.key) === norm);
+      if (exact) {
+        return {
+          portKey: String(exact.key ?? slugPortKey(exact.name ?? cleaned)),
+          portName: String(exact.name ?? cleaned),
+        };
+      }
+    }
+    return { portKey: slugPortKey(cleaned), portName: cleaned };
+  }
+
+  function gameSelectionToIso(date: string, hour: number, offsetMinutes: number, timeZone = 'America/Chicago'): string | null {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? '').trim());
+    if (!m) return null;
+    const year = Number(m[1]), month = Number(m[2]), day = Number(m[3]);
+    const target = Date.UTC(year, month - 1, day, Number(hour) || 0, Number(offsetMinutes) || 0);
+    let value = target;
+    for (let i = 0; i < 3; i++) {
+      const p = Object.fromEntries(
+        new Intl.DateTimeFormat('en-US', {
+          timeZone,
+          year: 'numeric',
+          month: 'numeric',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: 'numeric',
+          second: 'numeric',
+          hourCycle: 'h23',
+        })
+          .formatToParts(new Date(value))
+          .map((x) => [x.type, x.value]),
+      );
+      value += target - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
+    }
+    const d = new Date(value);
+    return Number.isFinite(d.getTime()) ? d.toISOString() : null;
+  }
+
+  app.post('/v1/wosb/rankings/admin/import-batch/extract', { bodyLimit: 12 * 1024 * 1024 }, async (req: any, reply: any) => {
+    if (!await requireAdminOfficer(req, reply)) return;
+    await ensureRankingsSchema();
+    pruneStagedUploads();
+
+    const img = decodeImage(req.body?.data);
+    if ('error' in img) return reply.code(400).send({ error: 'invalid_image', message: img.error });
+
+    const hash = sha256(img.bytes);
+    const dup = await oneOrNone<any>(
+      `SELECT e.battle_id, b.port_name
+       FROM pb_aar_image_extractions e
+       JOIN pb_battles b ON b.id = e.battle_id
+       WHERE e.guild_id=$1 AND e.image_hash=$2 AND b.status NOT IN ('DELETED','CANCELLED')
+       LIMIT 1`,
+      [guildId, hash],
+    );
+
+    const { extracted, provider, model } = await extractAarScreenshot(img.mime, img.bytes);
+    const uploadId = randomUUID();
+    stagedUploads.set(uploadId, {
+      id: uploadId,
+      guildId,
+      userId: userId(req),
+      bytes: img.bytes,
+      mime: img.mime,
+      hash,
+      extracted,
+      provider,
+      model,
+      createdAt: Date.now(),
+    });
+
+    return {
+      uploadId,
+      imageHash: hash,
+      isScoreboard: Boolean(extracted.isScoreboard),
+      extracted,
+      duplicateBattle: dup ? { id: String(dup.battle_id), portName: String(dup.port_name ?? 'Battle') } : null,
+    };
+  });
+
+  app.post('/v1/wosb/rankings/admin/import-batch/commit', async (req: any, reply: any) => {
+    if (!await requireAdminOfficer(req, reply)) return;
+    await ensureRankingsSchema();
+    pruneStagedUploads();
+
+    const rawBattles: any[] = Array.isArray(req.body?.battles) ? req.body.battles : [];
+    if (!rawBattles.length) {
+      return reply.code(400).send({ error: 'no_battles', message: 'Add at least one battle group to import.' });
+    }
+    if (rawBattles.length > 20) {
+      return reply.code(400).send({ error: 'too_many_battles', message: 'Import at most 20 battles per batch.' });
+    }
+
+    const [cfg, cat] = await Promise.all([
+      oneOrNone<any>('SELECT guild_catalog, game_time_offset_minutes FROM pb_discord_settings WHERE guild_id=$1', [guildId]),
+      catalogue(),
+    ]);
+    const guilds = pbGuildCatalogue(cfg?.guild_catalog);
+    const offsetMinutes = Number(cfg?.game_time_offset_minutes ?? 60);
+    const defaultOwner = normalizePlayerGuildTag(guilds.find((g: any) => !g?.allied)?.tag ?? 'BOM') ?? 'BOM';
+    const catPorts = Array.isArray(cat?.ports) ? cat.ports : [];
+
+    const imported: Array<{ battleId: string; portName: string; outcome: string; allyCount: number; enemyCount: number; unmatchedAllyCount: number }> = [];
+    const failed: Array<{ index: number; error: string }> = [];
+    const actor = userId(req);
+
+    for (let idx = 0; idx < rawBattles.length; idx++) {
+      const item = rawBattles[idx] ?? {};
+      const uploadIds: string[] = Array.isArray(item.uploadIds) ? item.uploadIds.map(String).filter(okId) : [];
+      if (!uploadIds.length) {
+        failed.push({ index: idx, error: 'No screenshots selected for this battle.' });
+        continue;
+      }
+      if (uploadIds.length > AAR_MAX_IMAGES) {
+        failed.push({ index: idx, error: `A battle can have at most ${AAR_MAX_IMAGES} screenshots.` });
+        continue;
+      }
+
+      const uploads = uploadIds
+        .map((id) => stagedUploads.get(id))
+        .filter((u): u is StagedBatchUpload => Boolean(u && u.guildId === guildId));
+      if (uploads.length !== uploadIds.length) {
+        failed.push({ index: idx, error: 'One or more uploaded screenshots expired. Please re-scan the batch.' });
+        continue;
+      }
+
+      if (!item.allowDuplicate) {
+        const dup = await oneOrNone<any>(
+          `SELECT e.battle_id, b.port_name
+           FROM pb_aar_image_extractions e
+           JOIN pb_battles b ON b.id = e.battle_id
+           WHERE e.guild_id=$1 AND e.image_hash = ANY($2::text[]) AND b.status NOT IN ('DELETED','CANCELLED')
+           LIMIT 1`,
+          [guildId, uploads.map((u) => u.hash)],
+        );
+        if (dup) {
+          failed.push({ index: idx, error: `Already imported in ${dup.port_name ?? 'an existing battle'}.` });
+          continue;
+        }
+      }
+
+      const mergedPreview = mergeScoreboardParts(uploads.map((u) => u.extracted));
+      if (!mergedPreview || (!mergedPreview.left.length && !mergedPreview.right.length)) {
+        failed.push({ index: idx, error: 'No readable scoreboard rows found in these screenshots.' });
+        continue;
+      }
+
+      const { portKey, portName } = resolvePortEntry(item.portName || mergedPreview.portName, catPorts);
+      const rawOutcome = String(item.outcome ?? mergedPreview.outcome ?? 'UNKNOWN').trim().toUpperCase();
+      const outcome = ['WIN', 'LOSS', 'DRAW', 'UNKNOWN'].includes(rawOutcome) ? rawOutcome : 'UNKNOWN';
+      const friendlyGuild = normalizePlayerGuildTag(item.friendlyGuild) ?? defaultOwner;
+      const enemyGuild = normalizePlayerGuildTag(item.enemyGuild) ?? null;
+      const rawRate = item.rate !== null && item.rate !== undefined && item.rate !== '' ? Number(item.rate) : null;
+      const rate = rawRate && Number.isInteger(rawRate) && rawRate >= 1 && rawRate <= 7 ? rawRate : null;
+      const detectedSize = Math.max(mergedPreview.left.length, mergedPreview.right.length, 1);
+      const rawTeamSize = item.teamSize !== null && item.teamSize !== undefined && item.teamSize !== '' ? Number(item.teamSize) : detectedSize;
+      const teamSize = Math.max(1, Math.min(60, Number.isFinite(rawTeamSize) ? Math.round(rawTeamSize) : detectedSize));
+      const rawTimer = item.timerHour !== null && item.timerHour !== undefined && item.timerHour !== '' ? Number(item.timerHour) : null;
+      const timerHour = rawTimer !== null && Number.isInteger(rawTimer) && rawTimer >= 0 && rawTimer <= 23 ? rawTimer : null;
+      const startsAt = item.battleDate ? gameSelectionToIso(String(item.battleDate), timerHour ?? 20, offsetMinutes) : null;
+      const notes = String(item.notes ?? 'Imported from historical scoreboard screenshots.').trim().slice(0, 4000);
+
+      const battleId = randomUUID();
+      const tx = await pool.connect();
+      let committed = false;
+      try {
+        await tx.query('BEGIN');
+        await tx.query(
+          `INSERT INTO pb_battles(
+             id, guild_id, port_key, port_name, rate, team_size, attacker, defender,
+             starts_at, status, signup_guild, created_by
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'FINISHED',$10,$11)`,
+          [battleId, guildId, portKey, portName, rate, teamSize, friendlyGuild, enemyGuild, startsAt, friendlyGuild, actor],
+        );
+        await tx.query(
+          `INSERT INTO pb_battle_reviews(
+             battle_id, guild_id, result, notes, recorded_by, report_submitted_at, aar_revision, aar_posted_revision
+           ) VALUES($1,$2,$3,$4,$5,now(),0,0)`,
+          [battleId, guildId, outcome, notes, actor],
+        );
+        if (timerHour !== null && !startsAt) {
+          await tx.query(
+            `INSERT INTO pb_aar_scoreboard_meta(battle_id, guild_id, status, timer_hour, updated_at)
+             VALUES($1,$2,'pending',$3,now())`,
+            [battleId, guildId, timerHour],
+          );
+        }
+        for (let pos = 0; pos < uploads.length; pos++) {
+          const u = uploads[pos];
+          const imageId = randomUUID();
+          await tx.query(
+            `INSERT INTO pb_aar_images(id, guild_id, battle_id, position, mime, bytes, created_by)
+             VALUES($1,$2,$3,$4,$5,$6,$7)`,
+            [imageId, guildId, battleId, pos, u.mime, u.bytes, actor],
+          );
+          await tx.query(
+            `INSERT INTO pb_aar_image_extractions(
+               image_id, guild_id, battle_id, image_hash, status, is_scoreboard, provider, model, raw_json, error, extracted_at
+             ) VALUES($1,$2,$3,$4,'ok',$5,$6,$7,$8::jsonb,NULL,now())`,
+            [imageId, guildId, battleId, u.hash, Boolean(u.extracted.isScoreboard), u.provider, u.model, JSON.stringify(u.extracted)],
+          );
+        }
+        await tx.query('COMMIT');
+        committed = true;
+      } catch (err: any) {
+        if (!committed) await tx.query('ROLLBACK').catch(() => {});
+        failed.push({ index: idx, error: String(err?.message ?? err).slice(0, 200) });
+        continue;
+      } finally {
+        tx.release();
+      }
+
+      for (const id of uploadIds) stagedUploads.delete(id);
+
+      const parsed = await parseBattleAarScreenshots(guildId, battleId, {
+        force: false,
+        catalogue,
+        pbGuildCatalogue,
+        guildMembersFn: guildMembersForRatings,
+      });
+      imported.push({
+        battleId,
+        portName,
+        outcome,
+        allyCount: Number(parsed?.allyCount ?? mergedPreview.right.length),
+        enemyCount: Number(parsed?.enemyCount ?? mergedPreview.left.length),
+        unmatchedAllyCount: Number(parsed?.unmatchedAllyCount ?? 0),
+      });
+    }
+
+    if (imported.length > 0) {
+      await recomputeAutoRatings(guildId);
+    }
+    return { ok: true, imported, failed };
+  });
+
+  app.get('/v1/wosb/rankings/admin/imported-battles', async (req: any, reply: any) => {
+    if (!await requireAdminOfficer(req, reply)) return;
+    await ensureRankingsSchema();
+    const rows = await many<any>(
+      `SELECT b.id, b.port_name, b.attacker, b.defender, b.rate, b.team_size, b.starts_at, b.created_at,
+              r.result,
+              m.ally_count, m.enemy_count, m.unmatched_ally_count, m.battle_size_label, m.timer_hour,
+              (SELECT COUNT(*)::int FROM pb_aar_images i WHERE i.battle_id = b.id) AS image_count
+       FROM pb_battles b
+       LEFT JOIN pb_battle_reviews r ON r.battle_id = b.id
+       LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id = b.id
+       WHERE b.guild_id=$1
+         AND b.status='FINISHED'
+         AND NOT EXISTS (SELECT 1 FROM pb_signups s WHERE s.battle_id = b.id)
+         AND EXISTS (SELECT 1 FROM pb_aar_images i WHERE i.battle_id = b.id)
+       ORDER BY b.created_at DESC
+       LIMIT 50`,
+      [guildId],
+    );
+    return {
+      battles: rows.map((row) => ({
+        id: String(row.id),
+        portName: String(row.port_name),
+        friendlyGuild: row.attacker ?? null,
+        enemyGuild: row.defender ?? null,
+        rate: row.rate != null ? Number(row.rate) : null,
+        teamSize: Number(row.team_size ?? 0),
+        battleSize: row.battle_size_label ?? (row.team_size ? `${row.team_size}v${row.team_size}` : null),
+        timerHour: row.timer_hour != null ? Number(row.timer_hour) : null,
+        result: row.result ?? 'UNKNOWN',
+        allyCount: Number(row.ally_count ?? 0),
+        enemyCount: Number(row.enemy_count ?? 0),
+        unmatchedAllyCount: Number(row.unmatched_ally_count ?? 0),
+        imageCount: Number(row.image_count ?? 0),
+        startsAt: row.starts_at,
+        createdAt: row.created_at,
+      })),
+    };
+  });
+
+  app.delete('/v1/wosb/rankings/admin/imported-battles/:id', async (req: any, reply: any) => {
+    if (!await requireAdminOfficer(req, reply)) return;
+    await ensureRankingsSchema();
+    const battleId = String(req.params.id ?? '');
+    if (!okId(battleId)) return reply.code(400).send({ error: 'invalid_battle' });
+
+    const [battle, signupCount] = await Promise.all([
+      oneOrNone<any>('SELECT id, status FROM pb_battles WHERE guild_id=$1 AND id=$2', [guildId, battleId]),
+      oneOrNone<any>('SELECT COUNT(*)::int AS n FROM pb_signups WHERE battle_id=$1', [battleId]),
+    ]);
+    if (!battle) return reply.code(404).send({ error: 'battle_not_found' });
+    if (Number(signupCount?.n ?? 0) > 0) {
+      return reply.code(409).send({ error: 'has_signups', message: 'Cannot delete a battle that has Discord signups from here.' });
+    }
+
+    await db.query('DELETE FROM pb_battles WHERE guild_id=$1 AND id=$2', [guildId, battleId]);
+    await recomputeAutoRatings(guildId);
+    void redis.publish('pb:live', JSON.stringify({ battleId: null, kind: 'ratings', at: Date.now() })).catch(() => {});
+    return { ok: true };
   });
 
   setTimeout(() => {

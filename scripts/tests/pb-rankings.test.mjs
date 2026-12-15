@@ -10,6 +10,7 @@ import {
   computeOverallRating,
   computeSPlusCalibrationScale,
   determineFriendlySide,
+  groupExtractedScreenshots,
   matchIgnToCandidates,
   mergeScoreboardParts,
   normalizeIgn,
@@ -472,4 +473,87 @@ test('matchIgnToCandidates handles OCR-confusable glyphs and sword wrappers with
 
   // Ambiguous confusable targets must stay unmatched
   assert.equal(matchIgnToCandidates('AmbiguousI', candidates).method, 'unmatched');
+});
+
+test('groupExtractedScreenshots auto-groups scrolled screenshots, separates same-port battles with different stats, and skips non-scoreboards', () => {
+  const nevis1 = {
+    id: 'n1',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Nevis',
+      outcome: 'WIN',
+      reporterName: 'Handsaw',
+      left: [
+        { name: '⚔Slice⚔', damage: '31.3k', kd: '5 / 8' },
+        { name: 'Intruder63', damage: '30.2k', kd: '0 / 0' },
+        { name: 'Sylvie Abyss', damage: '19.1k', kd: '2 / 6' },
+      ],
+      right: [
+        { name: 'Handsaw', damage: '27.8k', kd: '5 / 2', highlighted: true },
+        { name: 'Masca', damage: '32.2k', kd: '3 / 0' },
+      ],
+    },
+  };
+  const nevis2 = {
+    id: 'n2',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Nevis',
+      outcome: 'WIN',
+      reporterName: 'Handsaw',
+      left: [
+        { name: 'xSlicex', damage: '31.3k', kd: '5 / 8' },
+        { name: 'Intruder63', damage: '30.2k', kd: '0 / 0' },
+        { name: 'Sylvie Abyss', damage: '19.1k', kd: '2 / 6' },
+        { name: 'Fulgrim', damage: '32.4k', kd: '2 / 6' },
+      ],
+      right: [
+        { name: 'Masca', damage: '32.2k', kd: '3 / 0' },
+        { name: 'Cyborg Sallie', damage: '15.8k', kd: '2 / 3' },
+      ],
+    },
+  };
+  const nevisDifferentBattle = {
+    id: 'n3',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Nevis',
+      outcome: 'WIN',
+      reporterName: 'Handsaw',
+      left: [
+        { name: 'Intruder63', damage: '14.2k', kd: '2 / 4' },
+        { name: 'Sylvie Abyss', damage: '45.0k', kd: '6 / 1' },
+      ],
+      right: [{ name: 'Masca', damage: '11.1k', kd: '0 / 5' }],
+    },
+  };
+  const aruba1 = {
+    id: 'a1',
+    extracted: {
+      isScoreboard: true,
+      portName: 'Aruba',
+      outcome: 'LOSS',
+      left: [{ name: 'Boats', damage: '48.2k', kd: '7 / 2' }],
+      right: [{ name: 'PirateA', damage: '22.0k', kd: '2 / 1' }],
+    },
+  };
+  const junk = { id: 'j1', extracted: { isScoreboard: false, left: [], right: [] } };
+
+  const res = groupExtractedScreenshots([nevis1, aruba1, nevis2, junk, nevisDifferentBattle]);
+  assert.equal(res.skipped.length, 1);
+  assert.equal(res.skipped[0].id, 'j1');
+  assert.equal(res.groups.length, 3);
+  assert.deepEqual(res.groups[0].items.map((x) => x.id), ['n1', 'n2']);
+  assert.equal(res.groups[0].portName, 'Nevis');
+  assert.equal(res.groups[0].leftCount, 4);
+  assert.equal(res.groups[0].rightCount, 3);
+  assert.deepEqual(res.groups[1].items.map((x) => x.id), ['a1']);
+  assert.deepEqual(res.groups[2].items.map((x) => x.id), ['n3']);
+
+  // Also verify xp: 0 overlap deduplicates ⚔Slice⚔ + xSlicex cleanly
+  const merged = mergeScoreboardParts([nevis1.extracted, nevis2.extracted]);
+  assert.ok(merged);
+  assert.equal(merged.left.length, 4);
+  assert.equal(merged.left[0].ign, '⚔Slice⚔');
+  assert.equal(merged.left[0].xp, 0);
 });

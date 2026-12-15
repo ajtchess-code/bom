@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { normalizePlayerGuildTag, stripDuplicateGuildPrefix } from "@bom/shared";
 import { api } from "./helpers";
+import RankingsBatchImport from "./RankingsBatchImport";
 import styles from "./RankingsAdmin.module.css";
 
 type AdminPlayer = {
@@ -29,7 +30,14 @@ type FilterTab = "all" | "battles" | "allies" | "bom" | "missing" | "manual" | "
 const CUSTOM_VALUE = "__CUSTOM__";
 
 export default function RankingsAdmin() {
+  const [section, setSection] = useState<"guilds" | "import">("guilds");
   const [players, setPlayers] = useState<AdminPlayer[] | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "import") setSection("import");
+  }, []);
   const [allianceGuilds, setAllianceGuilds] = useState<string[]>([]);
   const [catalogueGuilds, setCatalogueGuilds] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -158,7 +166,36 @@ export default function RankingsAdmin() {
         </div>
       </header>
 
-      <div className={styles.toolbar}>
+      <div className={styles.modeTabs} role="tablist" aria-label="Rankings Admin Sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "guilds"}
+          className={section === "guilds" ? "goldButton" : "outlineButton"}
+          onClick={() => setSection("guilds")}
+        >
+          Player Guild Assignments
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={section === "import"}
+          className={section === "import" ? "goldButton" : "outlineButton"}
+          onClick={() => setSection("import")}
+        >
+          Import Battle Screenshots (Batch)
+        </button>
+      </div>
+
+      {section === "import" ? (
+        <RankingsBatchImport
+          allianceGuilds={allianceGuilds}
+          catalogueGuilds={catalogueGuilds}
+          onImported={load}
+        />
+      ) : (
+        <>
+          <div className={styles.toolbar}>
         <input
           type="search"
           className={styles.search}
@@ -406,6 +443,8 @@ export default function RankingsAdmin() {
             </tbody>
           </table>
         </div>
+      )}
+        </>
       )}
     </section>
   );

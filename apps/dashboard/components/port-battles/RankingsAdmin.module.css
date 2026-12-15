@@ -222,3 +222,254 @@
 .rating[data-rating="D"] { background: #c98a4a; color: #241303; }
 .rating[data-rating="F"] { background: #d9534f; color: #fff; }
 .rating[data-rating="F-"] { background: #8b1e1e; color: #fff; }
+
+.modeTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.importWrap {
+  display: grid;
+  gap: 16px;
+}
+
+.dropZone {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 18px;
+  padding: 18px;
+  border: 2px dashed var(--cc-border);
+  border-radius: 14px;
+  background: var(--cc-surface-2);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.dropZone strong,
+.dropZone small {
+  display: block;
+}
+
+.dropZoneActive {
+  border-color: var(--cc-accent);
+  background: rgb(216 173 68 / 0.08);
+}
+
+.groupModeRow {
+  display: grid;
+  gap: 12px;
+}
+
+.groupModeRow > label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--cc-muted);
+}
+
+.thumbGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.thumbCard {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  background: var(--cc-surface-2);
+}
+
+.thumbCard img {
+  width: 64px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.thumbMeta {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.thumbMeta strong {
+  font-size: 0.78rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thumbMeta small {
+  font-size: 0.72rem;
+  color: var(--cc-muted);
+}
+
+.dupWarn {
+  color: #f0a83a !important;
+}
+
+.includeCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.75rem;
+  color: var(--cc-text);
+}
+
+.resultsBox {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid #3c7651;
+  border-radius: 12px;
+  background: rgb(92 196 122 / 0.08);
+}
+
+.resultsBox ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.resultsBox li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.reviewSection {
+  display: grid;
+  gap: 14px;
+}
+
+.defaultsBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--cc-border);
+  border-radius: 12px;
+  background: var(--cc-surface-2);
+}
+
+.defaultsBar label,
+.draftFields label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--cc-muted);
+}
+
+.draftGrid {
+  display: grid;
+  gap: 12px;
+}
+
+.draftCard {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+  background: var(--cc-surface-2);
+}
+
+.draftHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.draftFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+.draftFields input,
+.draftFields select,
+.defaultsBar input,
+.defaultsBar select {
+  width: 100%;
+  font-size: 0.82rem;
+  padding: 6px 8px;
+}
+
+.draftThumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 8px;
+}
+
+.draftThumbItem {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  background: var(--cc-surface);
+  align-items: center;
+}
+
+.draftThumbItem img {
+  width: 72px;
+  height: 54px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.draftThumbActions {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.draftThumbActions > span {
+  font-size: 0.75rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.draftThumbActions select {
+  width: 100%;
+  font-size: 0.74rem;
+  padding: 3px 6px;
+}
+
+.thumbBtnRow {
+  display: flex;
+  gap: 6px;
+}
+
+.commitBar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.historyBlock {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.historyBlock h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}

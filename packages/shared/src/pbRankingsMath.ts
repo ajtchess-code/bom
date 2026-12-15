@@ -3,7 +3,7 @@ export type LetterRating = (typeof LETTER_RATINGS)[number];
 
 export type ExtractedScoreboardPlayer = {
   name: string;
-  xp: number | string;
+  xp?: number | string;
   damage: number | string;
   kills?: number | string;
   deaths?: number | string;
@@ -297,7 +297,7 @@ function mergeColumn(
       const ignKey = normalizeIgn(ign);
       if (!ign || !ignKey) continue;
 
-      const xp = parseScoreboardNumber(raw.xp);
+      const xp = parseScoreboardNumber(raw.xp ?? 0);
       const damage = parseScoreboardNumber(raw.damage);
       const { kills, deaths } = parseKd(raw.kd, raw.kills, raw.deaths);
       const highlighted = Boolean(raw.highlighted) || (reporterNameKey !== null && ignKey === reporterNameKey);
@@ -313,7 +313,7 @@ function mergeColumn(
           const dmgMatch = prev.damage > 0 && prev.damage === damage;
           const kdMatch = prev.kills === kills && prev.deaths === deaths && (kills > 0 || deaths > 0 || dmgMatch);
           const statHits = Number(xpMatch) + Number(dmgMatch) + Number(kdMatch);
-          const allExact = xp > 0 && prev.xp === xp && dmgMatch && prev.kills === kills && prev.deaths === deaths;
+          const allExact = damage > 0 && dmgMatch && prev.kills === kills && prev.deaths === deaths && (prev.xp === 0 || xp === 0 || prev.xp === xp);
           const minLen = Math.min(ignKey.length, prev.ignKey.length);
           if (
             (statHits >= 2 && (levenshtein(ignKey, prev.ignKey) <= maxDist || ocrConfusableKey(prev.ignKey) === confusable)) ||
@@ -1027,4 +1027,163 @@ export function stripDuplicateGuildPrefix(name: string, guildTag: string | null 
     .replace(new RegExp(`^(?:[\\[(【]\\s*${escaped}\\s*[\\])】]\\s*)+`, 'i'), '')
     .trim();
   return stripped || rawName;
+}
+
+export type ExtractedBatchItem = {
+  id: string;
+  extracted: ExtractedScreenshot;
+};
+
+export type GroupedBattleBatch<T extends ExtractedBatchItem = ExtractedBatchItem> = {
+  groupIndex: number;
+  portName: string | null;
+  outcome: 'WIN' | 'LOSS' | 'DRAW' | null;
+  reporterName: string | null;
+  reporterShip: string | null;
+  battleSize: string;
+  leftCount: number;
+  rightCount: number;
+  items: T[];
+};
+
+type BatchRowDigest = { key: string; confKey: string; side: 'L' | 'R'; damage: number; kills: number; deaths: number };
+
+function digestScreenshot(ex: ExtractedScreenshot) {
+  const portKey = normalizeIgn(ex.portName ?? '');
+  const outcome = normalizeOutcome(ex.outcome);
+  const reporterKey = normalizeIgn(ex.reporterName ?? '');
+  const wp = ex.rewards?.warPoints != null ? coerceOptionalInt(ex.rewards.warPoints) : null;
+  const rows: BatchRowDigest[] = [];
+  const pushSide = (side: 'L' | 'R', list?: ExtractedScoreboardPlayer[]) => {
+    for (const r of list ?? []) {
+      const k = normalizeIgn(r?.name);
+      if (!k) continue;
+      const { kills, deaths } = parseKd(r.kd, r.kills, r.deaths);
+      rows.push({
+        key: k,
+        confKey: ocrConfusableKey(k),
+        side,
+        damage: parseScoreboardNumber(r.damage),
+        kills,
+        deaths,
+      });
+    }
+  };
+  pushSide('L', ex.left);
+  pushSide('R', ex.right);
+  return { portKey, outcome, reporterKey, wp, rows };
+}
+
+function shotsMatchSameBattle(a: ReturnType<typeof digestScreenshot>, b: ReturnType<typeof digestScreenshot>): boolean {
+  if (a.portKey && b.portKey && a.portKey !== b.portKey) {
+    if (!a.portKey.includes(b.portKey) && !b.portKey.includes(a.portKey) && levenshtein(a.portKey, b.portKey) > 1) {
+      return false;
+    }
+  }
+  if (a.outcome && b.outcome && a.outcome !== b.outcome) return false;
+
+  const bBySideKey = new Map<string, BatchRowDigest>();
+  const bBySideConf = new Map<string, BatchRowDigest>();
+  for (const r of b.rows) {
+    bBySideKey.set(`${r.side}:${r.key}`, r);
+    if (r.confKey.length >= 4) bBySideConf.set(`${r.side}:${r.confKey}`, r);
+  }
+
+  let matchedStats = 0;
+  let sameNameAnySide = 0;
+  let conflicts = 0;
+  const bAll = new Map(b.rows.map((r) => [r.key, r]));
+
+  for (const ra of a.rows) {
+    const rbSame = bBySideKey.get(`${ra.side}:${ra.key}`) ?? (ra.confKey.length >= 4 ? bBySideConf.get(`${ra.side}:${ra.confKey}`) : undefined);
+    if (rbSame) {
+      const dmgClose = ra.damage > 0 && rbSame.damage > 0 && Math.abs(ra.damage - rbSame.damage) <= 1000;
+      const kdSame = ra.kills === rbSame.kills && ra.deaths === rbSame.deaths;
+      if (dmgClose || (kdSame && ra.damage > 0 && rbSame.damage > 0)) {
+        matchedStats++;
+      } else if (ra.damage > 0 && rbSame.damage > 0 && Math.abs(ra.damage - rbSame.damage) > 1000 && !kdSame) {
+        conflicts++;
+      }
+      continue;
+    }
+    const rbAny = bAll.get(ra.key);
+    if (rbAny && ra.damage > 0 && rbAny.damage > 0) {
+      const dmgClose = Math.abs(ra.damage - rbAny.damage) <= 1000;
+      const kdSame = ra.kills === rbAny.kills && ra.deaths === rbAny.deaths;
+      if (dmgClose || kdSame) sameNameAnySide++;
+    }
+  }
+
+  if (conflicts >= 2) return false;
+  if (matchedStats >= 2) return true;
+  if (matchedStats + sameNameAnySide >= 3 && conflicts === 0) return true;
+
+  if (
+    a.portKey &&
+    b.portKey &&
+    (a.portKey === b.portKey || levenshtein(a.portKey, b.portKey) <= 1) &&
+    a.reporterKey &&
+    b.reporterKey &&
+    a.reporterKey === b.reporterKey &&
+    ((a.wp && b.wp && a.wp === b.wp) || matchedStats >= 1 || sameNameAnySide >= 1)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Group an uploaded batch of extracted scoreboard screenshots into logical battles.
+ * Overlapping scrolled parts from the same battle are merged into one group; non-scoreboards go to `skipped`.
+ */
+export function groupExtractedScreenshots<T extends ExtractedBatchItem>(
+  items: T[],
+  maxPerBattle = 10,
+): { groups: GroupedBattleBatch<T>[]; skipped: T[] } {
+  const skipped: T[] = [];
+  const buckets: Array<{ items: T[]; digests: Array<ReturnType<typeof digestScreenshot>> }> = [];
+
+  for (const item of items) {
+    const ex = item?.extracted;
+    if (!ex?.isScoreboard || (!ex.left?.length && !ex.right?.length)) {
+      skipped.push(item);
+      continue;
+    }
+    const digest = digestScreenshot(ex);
+    let targetBucket: (typeof buckets)[number] | null = null;
+    for (const b of buckets) {
+      if (b.items.length >= maxPerBattle) continue;
+      if (b.digests.some((d) => shotsMatchSameBattle(d, digest))) {
+        targetBucket = b;
+        break;
+      }
+    }
+    if (targetBucket) {
+      targetBucket.items.push(item);
+      targetBucket.digests.push(digest);
+    } else {
+      buckets.push({ items: [item], digests: [digest] });
+    }
+  }
+
+  const groups: GroupedBattleBatch<T>[] = buckets.map((b, groupIndex) => {
+    const merged = mergeScoreboardParts(b.items.map((x) => x.extracted));
+    const leftCount = merged?.left.length ?? 0;
+    const rightCount = merged?.right.length ?? 0;
+    const n = Math.max(leftCount, rightCount);
+    return {
+      groupIndex,
+      portName: merged?.portName ?? null,
+      outcome: merged?.outcome ?? null,
+      reporterName: merged?.reporterName ?? null,
+      reporterShip: merged?.reporterShip ?? null,
+      battleSize: `${n}v${n}`,
+      leftCount,
+      rightCount,
+      items: b.items,
+    };
+  });
+
+  return { groups, skipped };
 }

@@ -10,12 +10,11 @@ How to read a WoSB Port Battle scoreboard screenshot:
 3. Below the banner: "<CaptainName> (<ShipName>)" e.g. "Handsaw (12 Apostolov)". Put these in reporterName and reporterShip.
 4. Two side-by-side scoreboard tables: left column and right column. Each row has:
    - Name (player in-game name; preserve exact spelling including symbols like ⚔ or [TAG])
-   - XP (integer, e.g. 18554)
-   - Damage (often abbreviated like "41.7k", "41,0k", "18,0k", or full integer; copy the exact value or integer)
+   - Damage (ignore the submitter-only XP column; Damage is abbreviated like "41.7k", "41,0k", "18,0k", or full integer; copy the exact value or integer)
    - K / D (kills / deaths, e.g. "12 / 2", "0 / 0")
    - highlighted: true if that player's row is highlighted in gold/yellow (usually the reporter's row).
 5. reporterSide: "left" or "right" depending on which column contains the highlighted row / reporterName.
-6. Bottom bar rewards (if visible): gold coin amount, XP amount, medals/swords count, war points (bottom right number).
+6. Bottom-right war points number (if visible): warPoints integer. Ignore bottom gold/XP reward icons.
 
 Important:
 - Read EVERY visible row in both left and right columns from top to bottom.
@@ -31,13 +30,10 @@ const VISION_PROMPT = `Extract the Port Battle scoreboard from this screenshot i
   "reporterShip": string | null,
   "reporterSide": "left" | "right" | null,
   "rewards": {
-    "gold": number | null,
-    "xp": number | null,
-    "medals": number | null,
     "warPoints": number | null
   },
-  "left": [{ "name": string, "xp": string | number, "damage": string | number, "kd": string, "highlighted": boolean }],
-  "right": [{ "name": string, "xp": string | number, "damage": string | number, "kd": string, "highlighted": boolean }]
+  "left": [{ "name": string, "damage": string | number, "kd": string, "highlighted": boolean }],
+  "right": [{ "name": string, "damage": string | number, "kd": string, "highlighted": boolean }]
 }`;
 
 function parseVisionJson(rawText: string): ExtractedScreenshot {
@@ -47,6 +43,17 @@ function parseVisionJson(rawText: string): ExtractedScreenshot {
     .replace(/\s*```$/i, '')
     .trim();
   const parsed = JSON.parse(cleaned);
+  const normList = (arr: any) =>
+    Array.isArray(arr)
+      ? arr.map((r: any) => ({
+          name: r?.name ?? '',
+          xp: 0,
+          damage: r?.damage ?? 0,
+          kd: r?.kd ?? '0 / 0',
+          highlighted: Boolean(r?.highlighted),
+        }))
+      : [];
+  const wp = parsed?.rewards?.warPoints ?? null;
   return {
     isScoreboard: Boolean(parsed?.isScoreboard),
     portName: parsed?.portName ?? null,
@@ -55,9 +62,9 @@ function parseVisionJson(rawText: string): ExtractedScreenshot {
     reporterName: parsed?.reporterName ?? null,
     reporterShip: parsed?.reporterShip ?? null,
     reporterSide: parsed?.reporterSide === 'left' || parsed?.reporterSide === 'right' ? parsed.reporterSide : null,
-    rewards: parsed?.rewards ?? null,
-    left: Array.isArray(parsed?.left) ? parsed.left : [],
-    right: Array.isArray(parsed?.right) ? parsed.right : [],
+    rewards: wp != null ? { gold: null, xp: null, medals: null, warPoints: wp } : null,
+    left: normList(parsed?.left),
+    right: normList(parsed?.right),
   };
 }
 

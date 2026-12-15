@@ -73,7 +73,10 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
     const rows=await many<any>(`SELECT b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.status,r.result,r.notes,r.report_submitted_at,r.aar_channel_id,r.aar_message_id,r.aar_posted_at,r.aar_post_error,r.aar_revision,r.aar_posted_revision,
         (SELECT COUNT(*)::int FROM pb_aar_images i WHERE i.battle_id=b.id) AS image_count,
         (SELECT i.id FROM pb_aar_images i WHERE i.battle_id=b.id ORDER BY i.position,i.created_at LIMIT 1) AS cover_id,
-        (SELECT COUNT(*)::int FROM pb_signups s WHERE s.battle_id=b.id AND (s.confirmed_ship IS NOT NULL OR s.fleet_pending)) AS fleet_count
+        GREATEST(
+          (SELECT COUNT(*)::int FROM pb_signups s WHERE s.battle_id=b.id AND (s.confirmed_ship IS NOT NULL OR s.fleet_pending)),
+          COALESCE((SELECT m.ally_count FROM pb_aar_scoreboard_meta m WHERE m.battle_id=b.id),0)
+        ) AS fleet_count
       FROM pb_battles b JOIN pb_battle_reviews r ON r.battle_id=b.id
       WHERE b.guild_id=$1 AND (r.report_submitted_at IS NOT NULL OR ($2 AND b.status='FINISHED'))
       ORDER BY b.starts_at DESC NULLS LAST LIMIT 300`,[guildId,officer]);
