@@ -96,3 +96,43 @@ test('a clipped initial loses a tie but stronger evidence still wins', async () 
   assert.equal(chooseOcrName([{ value: 'ragule' }, { value: 'Dragule' }]), 'Dragule');
   assert.equal(chooseOcrName([{ value: 'ragule', weight: 2 }, { value: 'Dragule' }]), 'ragule');
 });
+
+test('two wider crops can restore a missing letter or break a close vote', async () => {
+  const { reconcileNameReads } = await import('../../apps/api/src/pbAarOcr.ts');
+  const retry = (base, other, confidence = 88) => reconcileNameReads(base,
+    [{value: base}, {value: base}, {value: other}], {text:other,confidence}, {text:other,confidence});
+  assert.equal(retry('shickers4783','snickers4783'), 'snickers4783');
+  assert.equal(retry('Zikori','Zilkori'), 'Zilkori');
+  assert.equal(retry('NFLD_KIiNgZ','NFLD_KiNgZ'), 'NFLD_KiNgZ');
+  assert.equal(retry('Guiliman','Guilliman'), 'Guilliman');
+  assert.equal(retry('0.G. Kush','O.G. Kush'), 'O.G. Kush');
+  assert.equal(retry('Guilliman','Guiliman'), 'Guilliman');
+  assert.equal(retry('john0117','johnO117'), 'john0117');
+  assert.equal(retry('QuackMyster','ZQuackMyster'), 'QuackMyster');
+  assert.equal(retry('Notorious NedLow','Notorious NedlLow'), 'Notorious NedLow');
+  assert.equal(retry('Boats','Coats', 30), 'Boats');
+  assert.equal(retry('[BOM] Boats','[DED] Coats'), '[BOM] Boats');
+});
+
+test('conflicting wider reads do not force a spelling', async () => {
+  const { reconcileNameReads } = await import('../../apps/api/src/pbAarOcr.ts');
+  assert.equal(reconcileNameReads('Storm', [{value:'Storrn'}],
+    {text:'Storrn',confidence:98}, {text:'Storn',confidence:92}), 'Storm');
+});
+
+test('mixed Cyrillic and Latin glyphs preserve exact identities and ambiguity', () => {
+  assert.equal(match('Саptain',player('Captain','1')), '1');
+  assert.equal(match('Саptain',player('Captain','1'),player('Саptain','2')), '2');
+  assert.equal(match('Саptain',player('Captain','1'),player('Capтаin','2'),player('Сaptain','3')), null);
+  assert.equal(match('сосос',player('cococ','1')), null);
+  assert.equal(match('Дип Дарк Фэнтези',player('Дип Дарк Фэнтези','1')), '1');
+  assert.equal(match('og×шдя',player('og×шдя','1')), '1');
+});
+
+test('vertical strokes use roster evidence and never resolve a tie arbitrarily', () => {
+  assert.equal(match('IyvhanMushi',player('lyvhanMushi','1')), '1');
+  assert.equal(match('Zikori',player('Zilkori','1'),player('Zikore','2')), '1');
+  assert.equal(match('Zikori',player('Zilkori','1'),player('Ziikori','2')), null);
+  assert.equal(match('⚔Slice⚔',player('Slice','1')), '1');
+  assert.equal(match('XSlicex',player('XSlicex','2'),player('Slice','1')), '2');
+});
