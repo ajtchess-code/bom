@@ -11,7 +11,7 @@ type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
 const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
-export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v5';
+export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v6';
 
 type PoolEntry = { worker: any; busy: boolean };
 let poolPromise: Promise<PoolEntry[]> | null = null;
@@ -90,6 +90,8 @@ function releaseWorker(entry: PoolEntry) {
 }
 
 export async function terminateLocalOcrWorker() {
+  await nameQueue;
+  await closeCyrillic();
   if (idleTimer) {
     clearTimeout(idleTimer);
     idleTimer = null;
@@ -329,7 +331,7 @@ export function cleanOcrName(raw: string): string {
   let name = tokens.join(' ');
   name = name.replace(/^[^\p{L}\p{N}\[(【]+/u, '').replace(/[^\p{L}\p{N})\]】]+$/u, '');
   if (!extractIgnGuildTag(name)) name = name.replace(/^[^\p{L}\p{N}]+/u, '');
-  return cleanIgnDisplay(name);
+  return cleanIgnDisplay(name.replace(/™\s*[=~_]+.*$/u, ''));
 }
 
 type RowParse = { name: string; xp: number | null; damage: string | null; damageExact: boolean; kd: string | null };
@@ -417,6 +419,260 @@ export function chooseOcrName(votes: Array<WeightedCandidate<string>>): string |
     }
     return v;
   }), normalizeIgn);
+}
+
+type NameRect = { left: number; top: number; width: number; height: number };
+
+// The game uses a consistent UI font. Compare only isolated marks, never
+// whole names. Each row is a 12-bit foreground mask at normalized scale.
+const SWORDS = [0x606, 0x30c, 0x198, 0x198, 0xf0, 0x60, 0xf0, 0xd99, 0xf0f, 0x79e, 0xf9f, 0xc03];
+const KATAKANA_TSU = [0xc1, 0xc61, 0xc63, 0x663, 0x607, 0x206, 0xe, 0x1c, 0x38, 0x70, 0x1e0, 0x180];
+const TIMES = [0xe07, 0xf0f, 0x79f, 0x3fe, 0x3fc, 0x1f8, 0xf0, 0x1fc, 0x3fc, 0x79e, 0xf0f, 0xe07];
+
+function findMarks(ink: Buffer, w: number, h: number) {
+  const runs: { start: number; end: number; top: number; bottom: number }[] = [];
+  for (let x = 0; x < w; x++) {
+    let top = h,
+      bottom = -1;
+    for (let y = 0; y < h; y++) {
+      if (ink[y * w + x] < 160) {
+        top = Math.min(y, top);
+        bottom = y;
+      }
+    }
+    if (bottom < 0) continue;
+    const prev = runs[runs.length - 1];
+    if (prev && prev.end === x) {
+      prev.end++;
+      prev.top = Math.min(prev.top, top);
+      prev.bottom = Math.max(prev.bottom, bottom);
+    } else runs.push({ start: x, end: x + 1, top, bottom });
+  }
+  const glyphs = runs.filter((r) => r.bottom - r.top >= h * 0.12 && r.start > 0);
+  const score = (r: (typeof runs)[number], mask: number[]) => {
+    if (!r) return 0;
+    const width = r.end - r.start,
+      height = r.bottom - r.top + 1;
+    if (width < h * 0.23 || width > h * 0.63 || height < h * 0.19 || height > h * 0.68) return 0;
+    let hit = 0,
+      total = 0;
+    for (let y = 0; y < 12; y++) {
+      for (let x = 0; x < 12; x++) {
+        const on =
+          ink[(r.top + Math.floor(((y + 0.5) * height) / 12)) * w + r.start + Math.floor(((x + 0.5) * width) / 12)] <
+          160;
+        const expected = (mask[y] & (1 << (11 - x))) !== 0;
+        total += Number(on) + Number(expected);
+        if (on && expected) hit++;
+      }
+    }
+    return (2 * hit) / total;
+  };
+
+  // Small marks can span several disjoint ink runs at screenshot resolution.
+  function edgeScore(template: number[], start: boolean) {
+    let best = 0;
+    const edge = start ? glyphs.slice(0, 4) : glyphs.slice(-4).reverse();
+    if (!edge.length) return best;
+    const box = { ...edge[0] };
+    for (const part of edge) {
+      box.start = Math.min(part.start, box.start);
+      box.end = Math.max(part.end, box.end);
+      box.top = Math.min(part.top, box.top);
+      box.bottom = Math.max(part.bottom, box.bottom);
+      best = Math.max(best, score(box, template));
+    }
+    return best;
+  }
+  const separator = glyphs.find(
+    (r, i) => i > 0 && i < glyphs.length - 1 && r.bottom - r.top + 1 < h * 0.33 && score(r, TIMES) >= 0.75,
+  );
+  return {
+    swords: Math.min(edgeScore(SWORDS, true), edgeScore(SWORDS, false)),
+    tsu: edgeScore(KATAKANA_TSU, false),
+    split: separator?.end,
+  };
+}
+
+async function prepareNameRetry(sharp: any, pixels: Buffer, width: number, height: number, rect: NameRect) {
+  const left = Math.max(0, Math.floor(rect.left)),
+    top = Math.max(0, Math.floor(rect.top));
+  const w = Math.min(width - left, Math.ceil(rect.width)),
+    h = Math.min(height - top, Math.ceil(rect.height));
+  const crop = Buffer.alloc(w * h);
+  for (let y = 0; y < h; y++) pixels.copy(crop, y * w, (top + y) * width + left, (top + y) * width + left + w);
+  const raw = { width: w, height: h, channels: 1 as const };
+  const bg = await sharp(crop, { raw }).blur(5).extractChannel(0).raw().toBuffer();
+  for (let i = 0; i < crop.length; i++)
+    crop[i] = 255 - Math.min(255, Math.max(0, Math.round((crop[i] - bg[i] - 6) * 3)));
+  const marks = findMarks(crop, w, h);
+  const render = (stretch: number, x = 0) =>
+    sharp(crop, { raw })
+      .extract({ left: x, top: 0, width: w - x, height: h })
+      .resize({ width: Math.round((((w - x) * 48) / h) * stretch), height: 48, fit: 'fill' })
+      .extend({ top: 14, bottom: 14, left: 14, right: 14, background: '#fff' })
+      .png()
+      .toBuffer();
+  return { marks, render };
+}
+type NameRead = { text: string; confidence: number };
+type NameWorker = import('tesseract.js').Worker;
+let cyrillic: Promise<NameWorker> | undefined;
+let nameQueue = Promise.resolve();
+let cyrillicIdle: ReturnType<typeof setTimeout> | undefined;
+
+async function closeCyrillic() {
+  clearTimeout(cyrillicIdle);
+  const worker = cyrillic;
+  cyrillic = undefined;
+  if (worker) await worker.then((w) => w.terminate()).catch(() => {});
+}
+
+// Keep language state isolated from the English and numeric workers.
+function readCyrillic(image: Buffer): Promise<NameRead | null> {
+  const job = nameQueue.then(async () => {
+    clearTimeout(cyrillicIdle);
+    try {
+      cyrillic ??= (async () => {
+        const { createWorker, OEM } = await import('tesseract.js');
+        const langPath = join(dirname(require.resolve('@tesseract.js-data/rus')), '4.0.0_best_int');
+        return createWorker('rus', OEM.LSTM_ONLY, {
+          langPath,
+          gzip: true,
+          cacheMethod: 'none',
+          errorHandler: () => {},
+        });
+      })();
+      const worker = await cyrillic;
+      await worker.setParameters({ tessedit_pageseg_mode: '7' as import('tesseract.js').PSM, user_defined_dpi: '150' });
+      const { data } = await worker.recognize(image);
+      return { text: data.text.trim(), confidence: data.confidence };
+    } catch {
+      await closeCyrillic();
+      return null;
+    } finally {
+      cyrillicIdle = setTimeout(() => void closeCyrillic(), 120_000);
+      cyrillicIdle.unref?.();
+    }
+  });
+  nameQueue = job.then(
+    () => {},
+    () => {},
+  );
+  return job;
+}
+
+export function reconcileNameReads(
+  name: string,
+  votes: Array<WeightedCandidate<string>>,
+  first: NameRead,
+  second: NameRead,
+) {
+  const a = cleanOcrName(first.text),
+    b = cleanOcrName(second.text);
+  const key = normalizeIgn(name),
+    next = normalizeIgn(a);
+  const support = votes.filter((v) => normalizeIgn(v.value) === key).length;
+  // Recover a severely clipped crop only with a full earlier read and a
+  // second near-identical retry. Keep long and short genuine names distinct.
+  const other = normalizeIgn(b);
+  if (
+    support === 1 &&
+    key.length >= 3 &&
+    next.length >= key.length + 3 &&
+    next.length === other.length &&
+    next[0] === key[0] &&
+    [...next].filter((ch, i) => ch !== other[i]).length <= 1 &&
+    votes.some((v) => normalizeIgn(v.value) === next) &&
+    Math.min(first.confidence, second.confidence) >= 50 &&
+    !extractIgnGuildTag(name) &&
+    !extractIgnGuildTag(a)
+  )
+    return a;
+  if (next.length < 3 || next !== normalizeIgn(b) || !key || extractIgnGuildTag(name) !== extractIgnGuildTag(a))
+    return name;
+  if (key === next || (/[a-z]\d{2,}$/i.test(name) && name.match(/\d+$/)?.[0] !== a.match(/\d+$/)?.[0])) return name;
+  // Preserve true doubled letters. A mixed-case Ii can also be a single
+  // dotted i split into two glyphs, so let corroborating votes decide.
+  if (/([il])\1/.test(key) && !name.includes('Ii') && next.length < key.length &&
+      key.replace(/([il])\1/g, '$1') === next) return name;
+  if (/[a-z][lI][LI]/.test(a) && next.length > key.length) return name;
+  if (next.endsWith(key) && next.length > key.length && support >= 2) return name;
+  const supported = votes.some((v) => normalizeIgn(v.value) === next);
+  const conf = Math.max(first.confidence, second.confidence);
+  // Thin vertical strokes often vanish between two letters. Only restore
+  // an interior stroke when the wider reads independently agree.
+  const missingStroke =
+    next.length === key.length + 1 &&
+    [...next].some(
+      (ch, i) => i > 0 && i < next.length - 1 && /[il]/.test(ch) && next.slice(0, i) + next.slice(i + 1) === key,
+    );
+  const repeatedEnd = next === key + key.slice(-1) && votes.some((v) => normalizeIgn(v.value).startsWith(next));
+  const initial = /^0\.[a-z]\./i.test(name) && next === 'o' + key.slice(1);
+  if ((missingStroke && conf >= 45) || (repeatedEnd && conf >= 75) || (initial && conf >= 78)) return a;
+  if (
+    !supported ||
+    (support >= 3 && votes.filter((v) => normalizeIgn(v.value) === next).length < 2) ||
+    conf < 65 ||
+    Math.min(first.confidence, second.confidence) < 35
+  )
+    return name;
+  return a;
+}
+
+async function refineName(
+  name: string,
+  votes: Array<WeightedCandidate<string>>,
+  sharp: any,
+  pixels: Buffer,
+  width: number,
+  height: number,
+  rect: NameRect,
+) {
+  const { marks, render } = await prepareNameRetry(sharp, pixels, width, height, rect);
+  if (marks.swords >= 0.65 && /^x|x$/i.test(name) && name.length >= 5) {
+    return '⚔' + name.replace(/^x\s*|\s*x$/gi, '') + '⚔';
+  }
+  if (marks.tsu >= 0.65 && !name.endsWith('ツ')) {
+    return name.replace(/(?<=[A-Z])Y$/u, '') + 'ツ';
+  }
+  const split = marks.split;
+  const prefix = split && name.match(/^([a-z0-9_.-]{1,16}?)[x×]/i)?.[1];
+  const support = votes.filter((v) => normalizeIgn(v.value) === normalizeIgn(name)).length;
+  if (prefix && split && split < rect.width - 3) {
+    const left = await readCyrillic(await render(1.25, split));
+    if (left && /^[а-яё]{3,}$/iu.test(left.text)) {
+      const right = await readCyrillic(await render(1, split));
+      if (right && left.text === right.text && Math.max(left.confidence, right.confidence) >= 55)
+        return prefix + '×' + left.text;
+      if (left.confidence >= 75 && right && right.text !== left.text) {
+        const third = await readCyrillic(await render(1.45, split));
+        if (third && third.text === left.text && third.confidence >= 40) return prefix + '×' + left.text;
+      }
+    }
+  }
+  if (support === votes.length && support >= 4 && !/^0\.[a-z]\./i.test(name)) return name;
+  const read = async (stretch: number) =>
+    runOcr(await render(stretch), {
+      tessedit_pageseg_mode: '7',
+      preserve_interword_spaces: '0',
+      tessedit_char_whitelist: '',
+    });
+  const first = await read(1.25);
+  if (normalizeIgn(first.text) === normalizeIgn(name) && (support > 1 || first.confidence >= 60)) return name;
+  const second = await read(1.6);
+  const resolved = reconcileNameReads(name, votes, first, second);
+  if (resolved !== name) return resolved;
+  // Only accept an all-Cyrillic alternative with independent confirmation
+  // and no reliable Latin majority. A language model can transliterate names.
+  if (support <= 1 && first.confidence < 60 && second.confidence < 60 && !extractIgnGuildTag(name)) {
+    const a = await readCyrillic(await render(1.25));
+    if (a && a.confidence >= 80 && /^(?=.{4,}$)[а-яё]+(?: [а-яё]+)*$/iu.test(a.text)) {
+      const b = await readCyrillic(await render(1));
+      if (b && b.confidence >= 65 && a.text === b.text) return a.text;
+    }
+  }
+  return name;
 }
 
 function parseKdWords(text: string): { kd: string; valid: boolean } {
@@ -872,9 +1128,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       const rc = g.right?.rowYs.length ?? 0;
       return lc + rc - Math.abs(lc - rc) * 0.5;
     };
-    const bestAlt = scoreGeom(altGeom2) >= scoreGeom(altGeom1)
-      ? { g: altGeom2, l: scoreGeom(altGeom1) > scoreGeom(geom) ? pass1bLines : pass1Lines }
-      : { g: altGeom1, l: pass1bLines };
+    const bestAlt = scoreGeom(altGeom2) >= scoreGeom(altGeom1) ? { g: altGeom2, l: scoreGeom(altGeom1) > scoreGeom(geom) ? pass1bLines : pass1Lines } : { g: altGeom1, l: pass1bLines };
     if (scoreGeom(bestAlt.g) > scoreGeom(geom)) {
       geom = bestAlt.g;
       pass1Lines = bestAlt.l;
@@ -1189,6 +1443,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         }
       }
 
+      name = await refineName(name, nameVotes, sharp, highlighted ? maxChannel : neutralChannel, width, height, nameRect);
       return {
         name,
         xp: 0,
