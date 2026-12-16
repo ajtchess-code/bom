@@ -1,3 +1,4 @@
+import { buildDictionary, dictionaryVersion, digest, evidence, journal, protectRows, readState, registerOcrReview, reviewSchema, summarize } from './pbOcrReview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -41,6 +42,7 @@ export async function ensureRankingsSchema() {
   if (!schemaReady) {
     schemaReady = (async () => {
       await db.query(await readFile(migrationPath, 'utf8'));
+      await db.query(reviewSchema);
       await db.query(`
         ALTER TABLE pb_player_ratings ADD COLUMN IF NOT EXISTS manual_anchor_score numeric(6,2);
         ALTER TABLE pb_player_ratings ADD COLUMN IF NOT EXISTS manual_battles_at_set integer;
@@ -198,7 +200,7 @@ function buildCandidates(args: {
     const tag = extractIgnGuildTag(s.display_name) ?? (s.guild_tag && s.guild_tag !== 'ALLY' ? String(s.guild_tag).toUpperCase() : null);
     for (const raw of [s.display_name, s.guest_name]) {
       const k = normalizeIgn(raw);
-      if (k) out.push({ discordUserId: uid, playerKey: pKey, key: k, source: 'signup', guildTag: tag });
+      if (k) out.push({ discordUserId: uid, playerKey: pKey, key: k, source: 'signup', guildTag: tag, confirmed: Boolean(s.confirmed_ship && !s.fleet_pending) });
     }
   }
   for (const m of args.members) {
@@ -411,6 +413,8 @@ export async function parseBattleAarScreenshots(
     pbGuildCatalogue: (raw: any) => any[];
     guildMembersFn?: () => Promise<any[]>;
     flipSides?: boolean;
+    preview?: boolean;
+    actor?: string;
   },
 ) {
   const lockKey = `${guildId}:${battleId}`;
@@ -422,7 +426,7 @@ export async function parseBattleAarScreenshots(
     if (inFlightBattleParses.get(lockKey) === tracked) inFlightBattleParses.delete(lockKey);
   });
   inFlightBattleParses.set(lockKey, tracked);
-  return run;
+  return tracked;
 }
 
 async function parseBattleAarScreenshotsInner(
@@ -434,28 +438,20 @@ async function parseBattleAarScreenshotsInner(
     pbGuildCatalogue: (raw: any) => any[];
     guildMembersFn?: () => Promise<any[]>;
     flipSides?: boolean;
+    preview?: boolean;
+    actor?: string;
   },
 ) {
   await ensureRankingsSchema();
   const [battle, review, images] = await Promise.all([
     oneOrNone<any>('SELECT * FROM pb_battles WHERE guild_id=$1 AND id=$2', [guildId, battleId]),
     oneOrNone<any>('SELECT * FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2', [guildId, battleId]),
-    many<any>('SELECT id, position, mime, bytes FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 ORDER BY position, created_at', [guildId, battleId]),
+    many<any>('SELECT id, position, mime, bytes FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 ORDER BY position, created_at, id', [guildId, battleId]),
   ]);
   if (!battle) return { status: 'missing_battle' };
 
-  if (!images.length) {
-    await db.query(
-      `INSERT INTO pb_aar_scoreboard_meta(battle_id, guild_id, status, ally_count, enemy_count, unmatched_ally_count, images_fingerprint, error, updated_at)
-       VALUES($1, $2, 'no_scoreboard', 0, 0, 0, NULL, NULL, now())
-       ON CONFLICT(battle_id) DO UPDATE SET status='no_scoreboard', ally_count=0, enemy_count=0, unmatched_ally_count=0, images_fingerprint=NULL, error=NULL, updated_at=now()`,
-      [battleId, guildId],
-    );
-    await db.query('DELETE FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2', [guildId, battleId]);
-    await recomputeAutoRatings(guildId);
-    return { status: 'no_scoreboard' };
-  }
-
+  // A missing upload or failed detector must never clear a published scoreboard.
+  if (!images.length) return {status:'no_images'};
   const hashes = images.map((img) => ({ img, hash: sha256(Buffer.from(img.bytes)) }));
   const fingerprint = sha256(hashes.map((x) => `${x.img.id}:${x.hash}`).join('|'));
   const [existingMeta, existingExtractions] = await Promise.all([
@@ -476,16 +472,18 @@ async function parseBattleAarScreenshotsInner(
     return { status: 'cached' };
   }
 
-  await db.query(
-    `INSERT INTO pb_aar_scoreboard_meta(battle_id, guild_id, status, updated_at) VALUES($1,$2,'processing',now())
-     ON CONFLICT(battle_id) DO UPDATE SET status='processing', error=NULL, updated_at=now()`,
-    [battleId, guildId],
-  );
-
+  const baseline=await readState(pool,guildId,battleId);
+  if (images.length !== baseline.images.length || images.some((img,i) =>
+    baseline.images[i] !== img.id + ':' + createHash('md5').update(img.bytes).digest('hex')
+  )) throw new Error('Battle images changed. Retry the scan.');
+  const dictionary=await dictionaryVersion(pool,guildId);
+  const writes:{sql:string;args:any[]}[]=[];
+  const stage=(sql:string,args:any[])=>writes.push({sql,args});
   try {
     const extMap = new Map(existingExtractions.map((e) => [String(e.image_id), e]));
     const parts: ExtractedScreenshot[] = [];
 
+    const identical=new Map<string,Awaited<ReturnType<typeof extractAarScreenshot>>>();
     for (const { img, hash } of hashes) {
       const cached = extMap.get(String(img.id));
       const cachedStaleLocal = cached?.provider === 'local-ocr' && cached?.model !== LOCAL_OCR_MODEL_VERSION;
@@ -493,8 +491,10 @@ async function parseBattleAarScreenshotsInner(
         parts.push(jsonVal<ExtractedScreenshot>(cached.raw_json, { isScoreboard: false }));
         continue;
       }
-      const { extracted, provider, model } = await extractAarScreenshot(img.mime, Buffer.from(img.bytes));
-      await db.query(
+      const result=identical.get(hash)??await extractAarScreenshot(img.mime, Buffer.from(img.bytes));
+      identical.set(hash,result);
+      const { extracted, provider, model } = result;
+      stage(
         `INSERT INTO pb_aar_image_extractions(image_id, guild_id, battle_id, image_hash, status, is_scoreboard, provider, model, raw_json, error, extracted_at)
          VALUES($1,$2,$3,$4,'ok',$5,$6,$7,$8::jsonb,NULL,now())
          ON CONFLICT(image_id) DO UPDATE SET image_hash=EXCLUDED.image_hash, status='ok', is_scoreboard=EXCLUDED.is_scoreboard, provider=EXCLUDED.provider, model=EXCLUDED.model, raw_json=EXCLUDED.raw_json, error=NULL, extracted_at=now()`,
@@ -503,18 +503,25 @@ async function parseBattleAarScreenshotsInner(
       parts.push(extracted);
     }
 
-    const merged = mergeScoreboardParts(parts);
+    // Re-uploading a screenshot must not give it a second vote.
+    const seenHashes = new Set<string>();
+    const sources = hashes.filter(({hash},i) => {
+      if (!parts[i]?.isScoreboard || seenHashes.has(hash)) return false;
+      seenHashes.add(hash);
+      return true;
+    });
+    const merged = mergeScoreboardParts(sources.map(source => parts[hashes.indexOf(source)]));
     if (!merged || (!merged.left.length && !merged.right.length)) {
-      await db.query(
-        `UPDATE pb_aar_scoreboard_meta SET status='no_scoreboard', ally_count=0, enemy_count=0, unmatched_ally_count=0, images_fingerprint=$2, parsed_at=now(), updated_at=now() WHERE battle_id=$1`,
-        [battleId, fingerprint],
-      );
-      await db.query('DELETE FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2', [guildId, battleId]);
-      await recomputeAutoRatings(guildId);
-      return { status: 'no_scoreboard' };
+      if (baseline.stats.length || opts.preview) throw new Error('No scoreboard detected. Previous stats retained.');
+      await db.query(`INSERT INTO pb_aar_scoreboard_meta(battle_id,guild_id,status) VALUES($1,$2,'no_scoreboard') ON CONFLICT DO NOTHING`,[battleId,guildId]);
+      return {status:'no_scoreboard'};
     }
 
-    const [cfg, diplomacyRow, timerRow, cat, links, guildOverrides, profiles, signups, oldStats, members] = await Promise.all([
+    const aliases=buildDictionary(await many<any>('SELECT * FROM pb_ocr_aliases WHERE guild_id=$1 ORDER BY created_at DESC',[guildId]));
+    const history=await many<any>(`SELECT ign_key,player_key,discord_user_id,max(guild_tag) guild_tag FROM pb_aar_player_stats
+      WHERE guild_id=$1 AND battle_id<>$2 AND side='ALLY' AND discord_user_id IS NOT NULL AND match_method IN ('profile_ign','manual_link','signup')
+      GROUP BY ign_key,player_key,discord_user_id HAVING count(distinct battle_id)>=2`,[guildId,battleId]);
+    const [cfg, diplomacyRow, timerRow, cat, links, guildOverrides, profiles, signups, members] = await Promise.all([
       oneOrNone<any>('SELECT guild_catalog, game_time_offset_minutes FROM pb_discord_settings WHERE guild_id=$1', [guildId]),
       oneOrNone<any>('SELECT data FROM wosb_diplomacy WHERE guild_id=$1', [guildId]),
       oneOrNone<any>('SELECT window_hour FROM pb_port_timers WHERE guild_id=$1 AND port_key=$2', [guildId, battle.port_key]),
@@ -528,7 +535,6 @@ async function parseBattleAarScreenshotsInner(
          WHERE s.guild_id=$1 AND s.battle_id=$2`,
         [guildId, battleId],
       ),
-      many<any>('SELECT side, ign_key, ship_name, ship_rate, guild_tag FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2', [guildId, battleId]),
       opts.guildMembersFn ? opts.guildMembersFn().catch(() => []) : Promise.resolve([]),
     ]);
 
@@ -536,7 +542,9 @@ async function parseBattleAarScreenshotsInner(
     const diplomacyData = jsonVal<any>(diplomacyRow?.data, {});
     const { enemyGuildTag, enemyFaction } = resolveEnemyInfo(battle, guilds, diplomacyData);
     const shipsByKey = shipLookupMap(cat?.ships ?? []);
-    const candidates = buildCandidates({ links, profiles, signups, members });
+    const candidates = buildCandidates({ links:links.filter(l=>l.side==='ALLY'), profiles, signups, members });
+    const liveKeys=new Set(candidates.map(c=>c.key));
+    for(const h of history)if(!liveKeys.has(h.ign_key))candidates.push({key:h.ign_key,playerKey:h.player_key,discordUserId:h.discord_user_id,guildTag:h.guild_tag,source:'discord_nick'});
 
     const leftMatches = matchScoreboardSide(merged.left, candidates);
     const rightMatches = matchScoreboardSide(merged.right, candidates);
@@ -547,7 +555,7 @@ async function parseBattleAarScreenshotsInner(
     let friendlySide: 'left' | 'right';
     if (opts.flipSides && (existingMeta?.friendly_side === 'left' || existingMeta?.friendly_side === 'right')) {
       friendlySide = existingMeta.friendly_side === 'left' ? 'right' : 'left';
-    } else if (!opts.force && (existingMeta?.friendly_side === 'left' || existingMeta?.friendly_side === 'right')) {
+    } else if ((existingMeta?.friendly_side === 'left' || existingMeta?.friendly_side === 'right')) {
       friendlySide = existingMeta.friendly_side;
     } else {
       friendlySide = determineFriendlySide(merged, { left: leftMatchCount, right: rightMatchCount }, effectiveReviewResult);
@@ -566,7 +574,7 @@ async function parseBattleAarScreenshotsInner(
       const k2 = normalizeIgn(s.guest_name);
       if (k2) signupByKey.set(k2, s);
     }
-    const oldOverrideByKey = new Map(oldStats.map((o) => [`${o.side}:${o.ign_key}`, o]));
+    const oldOverrideByKey = new Map(baseline.stats.map((o) => [`${o.side}:${o.ign_key}`, o]));
     const linkByKey = new Map(links.map((l) => [String(l.ign_key), l]));
     const guildOverrideByPlayer = new Map(guildOverrides.map((o) => [String(o.player_key), String(o.guild_tag)]));
 
@@ -593,8 +601,11 @@ async function parseBattleAarScreenshotsInner(
     const prepareRows = (list: typeof allyList, side: 'ALLY' | 'ENEMY') =>
       list.map((r, index) => {
         const isReporter = Boolean((reporterKey && r.ignKey === reporterKey) || (r.highlighted && side === 'ALLY'));
-        const manualLink = linkByKey.get(r.ignKey);
-        const match =
+        const saved = linkByKey.get(r.ignKey);
+        const manualLink = saved?.side===side?saved:null;
+        const aliasKey=side+':'+r.ignKey;
+        const alias=aliases.get(aliasKey);
+        const rawMatch =
           side === 'ALLY'
             ? allyMatches[index]
             : manualLink
@@ -607,10 +618,30 @@ async function parseBattleAarScreenshotsInner(
                 }
               : { discordUserId: null, playerKey: null, method: 'unmatched' as const, confidence: 0, guildTag: null };
 
-        if (side === 'ALLY' && match.method === 'unmatched') unmatchedAllyCount++;
-
-        const playerKey =
-          match.playerKey ?? (side === 'ALLY' ? `unlinked:${r.ignKey}` : `enemy:${r.ignKey}`);
+        const proof=evidence(r.reads??[],sources,r,list.length);
+        // A spelling correction alone cannot establish Discord ownership.
+        const spellingOnly = alias?.player_key?.startsWith('unlinked:');
+        const canonicalMatch = spellingOnly && side === 'ALLY'
+          ? matchScoreboardSide([{ign:alias.canonical}],candidates)[0] : null;
+        const resolved = canonicalMatch ?? (alias ? {
+          discordUserId:alias.discord_user_id, playerKey:alias.player_key, method:'manual_link' as const,
+          confidence:1, guildTag:alias.guild_tag,
+        } : null);
+        const tag = extractIgnGuildTag(r.ign);
+        const aliasConflict = aliases.has(aliasKey) && (!alias ||
+          (rawMatch.playerKey && rawMatch.method !== 'fuzzy' && rawMatch.playerKey !== resolved?.playerKey) ||
+          (alias.guild_tag && tag && alias.guild_tag !== tag) ||
+          list.some((other,j) => j !== index && (
+            aliases.get(side+':'+other.ignKey)?.player_key === alias.player_key ||
+            (resolved?.playerKey && (side === 'ALLY' ? allyMatches[j].playerKey : linkByKey.get(other.ignKey)?.player_key) === resolved.playerKey)
+          )));
+        if (aliasConflict) proof.flags.push('Conflicting aliases');
+        const learned = !manualLink && !aliasConflict && alias;
+        const match = manualLink ? rawMatch : aliasConflict ?
+          {discordUserId:null,playerKey:null,method:'unmatched',confidence:0,guildTag:null} :
+          learned && resolved ? resolved : rawMatch;
+        const playerKey = match.playerKey ?? (learned ? learned.player_key :
+          side === 'ALLY' ? `unlinked:${r.ignKey}` : `enemy:${r.ignKey}`);
 
         const signup = (match.discordUserId ? signupByUser.get(match.discordUserId) : null) ?? signupByKey.get(r.ignKey) ?? null;
         const old = oldOverrideByKey.get(`${side}:${r.ignKey}`);
@@ -659,7 +690,9 @@ async function parseBattleAarScreenshotsInner(
           battleId,
           guildId,
           side,
-          ign: r.ign,
+          ign: learned?learned.canonical:r.ign,
+          proof,
+          verified:{},
           ignKey: r.ignKey,
           discordUserId: match.discordUserId,
           playerKey,
@@ -681,10 +714,16 @@ async function parseBattleAarScreenshotsInner(
 
     const prepared = [...prepareRows(allyList, 'ALLY'), ...prepareRows(enemyList, 'ENEMY')];
 
+    const missing=protectRows(prepared,baseline.stats,!!opts.flipSides);
+    unmatchedAllyCount=prepared.filter(r=>r.side==='ALLY'&&r.matchMethod==='unmatched').length;
     const tx = await pool.connect();
     let committed = false;
     try {
       await tx.query('BEGIN');
+      const current=await readState(tx,guildId,battleId,true);
+      if(digest(current)!==digest(baseline)||dictionary!==await dictionaryVersion(tx,guildId))throw new Error('Battle or aliases changed during OCR. Retry the scan.');
+      await tx.query('SAVEPOINT proposed');
+      for(const w of writes)await tx.query(w.sql,w.args);
       await tx.query(
         `INSERT INTO pb_aar_scoreboard_meta(
            battle_id, guild_id, status, friendly_side, extracted_port_name, extracted_outcome,
@@ -731,8 +770,8 @@ async function parseBattleAarScreenshotsInner(
           `INSERT INTO pb_aar_player_stats(
              id, battle_id, guild_id, side, ign, ign_key, discord_user_id, player_key, guild_tag,
              rank_in_side, xp, damage, kills, deaths, ship_name, ship_rate, fleet_role,
-             is_reporter, is_fleet_admiral, match_method, match_confidence
-           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+             is_reporter, is_fleet_admiral, match_method, match_confidence,ocr_evidence,ocr_verified
+           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)`,
           [
             row.id,
             row.battleId,
@@ -754,9 +793,21 @@ async function parseBattleAarScreenshotsInner(
             row.isReporter,
             row.isFleetAdmiral,
             row.matchMethod,
-            row.matchConfidence,
+            row.matchConfidence, JSON.stringify(row.proof), JSON.stringify(row.verified),
           ],
         );
+      }
+      const proposed=await readState(tx,guildId,battleId);
+      const changes=summarize(current,proposed);
+      const preview=Boolean(opts.preview||missing.length||(!opts.flipSides&&changes.warnings.length));
+      if(preview)await tx.query('ROLLBACK TO SAVEPOINT proposed');
+      if(preview||current.stats.length){
+        const id=await journal(tx,guildId,battleId,opts.actor??'system','scan',current,proposed,preview,undefined,
+          {dictionary,blocked:missing.length>0,protectedNames:missing});
+        if(preview){
+          await tx.query('COMMIT'); committed=true;
+          return {status:'preview',id,warnings:changes.warnings,protectedNames:missing};
+        }
       }
       await tx.query('COMMIT');
       committed = true;
@@ -769,6 +820,7 @@ async function parseBattleAarScreenshotsInner(
     return { status: 'parsed', allyCount: allyList.length, enemyCount: enemyList.length, unmatchedAllyCount };
   } catch (err: any) {
     const message = String(err?.message ?? err).slice(0, 500);
+    if (baseline.stats.length||opts.preview) return {status:'error',error:message};
     await db.query(
       `INSERT INTO pb_aar_scoreboard_meta(battle_id, guild_id, status, error, updated_at) VALUES($1,$2,'error',$3,now())
        ON CONFLICT(battle_id) DO UPDATE SET status='error', error=EXCLUDED.error, updated_at=now()`,
@@ -821,9 +873,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     debounceTimers.set(battleId, t);
   }
 
-  async function runBackfill(force = false) {
+  async function runBackfill(force = false,actor='system') {
     if (backfillState.running) return backfillState;
-    await ensureRankingsSchema();
     backfillState.running = true;
     backfillState.processedBattles = 0;
     backfillState.failedBattles = 0;
@@ -831,6 +882,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     backfillState.lastFinishedAt = null;
     backfillState.lastError = null;
     try {
+      await ensureRankingsSchema();
       const battles = await many<any>(
         force
           ? `SELECT DISTINCT i.battle_id, b.starts_at
@@ -843,10 +895,10 @@ export function registerRankings(app: any, deps: RankingsDeps) {
              WHERE i.guild_id=$1 AND (
                m.battle_id IS NULL
                OR m.status IN ('pending','error')
-               OR EXISTS (
+               OR (NOT EXISTS (SELECT 1 FROM pb_ocr_history h WHERE h.guild_id=i.guild_id AND h.battle_id=i.battle_id AND h.kind='scan' AND h.status IN ('preview','discarded','undone') AND h.after_state->'cache' @> jsonb_build_array(jsonb_build_object('model',$2::text))) AND EXISTS (
                  SELECT 1 FROM pb_aar_image_extractions e
                  WHERE e.battle_id=i.battle_id AND e.provider='local-ocr' AND (e.model IS NULL OR e.model <> $2)
-               )
+               ))
              )
              ORDER BY b.starts_at DESC NULLS LAST`,
         force ? [guildId] : [guildId, LOCAL_OCR_MODEL_VERSION],
@@ -855,7 +907,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       for (const row of battles) {
         backfillState.currentBattleId = String(row.battle_id);
         const res = await parseBattleAarScreenshots(guildId, String(row.battle_id), {
-          force,
+          force, actor, preview:force||Boolean(await oneOrNone('SELECT 1 FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2 LIMIT 1',[guildId,row.battle_id])),
           catalogue,
           pbGuildCatalogue,
           guildMembersFn: guildMembersForRatings,
@@ -880,8 +932,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     return backfillState;
   }
 
-  function startRankingsBackfill(force = false) {
-    if (!backfillState.running) void runBackfill(force);
+  function startRankingsBackfill(force = false,actor='system') {
+    if (!backfillState.running) void runBackfill(force,actor);
     return backfillState;
   }
 
@@ -1779,7 +1831,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     if (!access?.member) return;
     if (!await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
     const force = Boolean(req.body?.force);
-    return { ok: true, backfill: startRankingsBackfill(force) };
+    return { ok: true, backfill: startRankingsBackfill(force,userId(req)) };
   });
 
   app.post('/v1/wosb/rankings/recalculate-ratings', async (req: any, reply: any) => {
@@ -1892,7 +1944,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     const battleId = String(req.params.id);
     if (!okId(battleId)) return reply.code(400).send({ error: 'invalid_battle' });
     const res = await parseBattleAarScreenshots(guildId, battleId, {
-      force: true,
+      force: true,actor:userId(req),
       catalogue,
       pbGuildCatalogue,
       guildMembersFn: guildMembersForRatings,
@@ -1906,7 +1958,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     if (!okId(battleId)) return reply.code(400).send({ error: 'invalid_battle' });
     const res = await parseBattleAarScreenshots(guildId, battleId, {
       force: false,
-      flipSides: true,
+      flipSides: true,actor:userId(req),
       catalogue,
       pbGuildCatalogue,
       guildMembersFn: guildMembersForRatings,
@@ -1963,6 +2015,10 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       }
     }
     if (!updates.length) return reply.code(400).send({ error: 'nothing_to_update' });
+    const protectedFields:Record<string,boolean>={};
+    for(const assignment of updates)protectedFields[assignment.split('=')[0]]=true;
+    vals.push(JSON.stringify(protectedFields));
+    updates.push(`ocr_verified=ocr_verified || $${vals.length}::jsonb`);
     updates.push('updated_at=now()');
     await db.query(`UPDATE pb_aar_player_stats SET ${updates.join(',')} WHERE guild_id=$1 AND battle_id=$2 AND id=$3`, vals);
     await recomputeAutoRatings(guildId);
@@ -1977,6 +2033,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     return false;
   };
 
+  registerOcrReview(app,{pool,guild:guildId,actor:userId,refresh:()=>recomputeAutoRatings(guildId),
+    access:async(req,reply)=>{if(!await requireAdminOfficer(req,reply))return false;await ensureRankingsSchema();return true;}});
   app.get('/v1/wosb/rankings/admin-players', async (req: any, reply: any) => {
     if (!await requireAdminOfficer(req, reply)) return;
     await ensureRankingsSchema();
