@@ -16,7 +16,7 @@ import {
   determineFriendlySide,
   extractIgnGuildTag,
   groupExtractedScreenshots,
-  matchIgnToCandidates,
+  matchScoreboardSide,
   mergeScoreboardParts,
   normalizeGuildTag,
   normalizeIgn,
@@ -538,8 +538,10 @@ async function parseBattleAarScreenshotsInner(
     const shipsByKey = shipLookupMap(cat?.ships ?? []);
     const candidates = buildCandidates({ links, profiles, signups, members });
 
-    const leftMatchCount = merged.left.filter((r) => matchIgnToCandidates(r.ign, candidates).method !== 'unmatched').length;
-    const rightMatchCount = merged.right.filter((r) => matchIgnToCandidates(r.ign, candidates).method !== 'unmatched').length;
+    const leftMatches = matchScoreboardSide(merged.left, candidates);
+    const rightMatches = matchScoreboardSide(merged.right, candidates);
+    const leftMatchCount = leftMatches.filter(m => m.method !== 'unmatched').length;
+    const rightMatchCount = rightMatches.filter(m => m.method !== 'unmatched').length;
 
     const effectiveReviewResult = review?.result && review.result !== 'UNKNOWN' ? review.result : null;
     let friendlySide: 'left' | 'right';
@@ -552,6 +554,7 @@ async function parseBattleAarScreenshotsInner(
     }
 
     const allyList = friendlySide === 'left' ? merged.left : merged.right;
+    const allyMatches = friendlySide === 'left' ? leftMatches : rightMatches;
     const enemyList = friendlySide === 'left' ? merged.right : merged.left;
 
     const signupByUser = new Map<string, any>();
@@ -588,12 +591,12 @@ async function parseBattleAarScreenshotsInner(
     let unmatchedAllyCount = 0;
 
     const prepareRows = (list: typeof allyList, side: 'ALLY' | 'ENEMY') =>
-      list.map((r) => {
+      list.map((r, index) => {
         const isReporter = Boolean((reporterKey && r.ignKey === reporterKey) || (r.highlighted && side === 'ALLY'));
         const manualLink = linkByKey.get(r.ignKey);
         const match =
           side === 'ALLY'
-            ? matchIgnToCandidates(r.ign, candidates)
+            ? allyMatches[index]
             : manualLink
               ? {
                   discordUserId: manualLink.discord_user_id ? String(manualLink.discord_user_id) : null,
