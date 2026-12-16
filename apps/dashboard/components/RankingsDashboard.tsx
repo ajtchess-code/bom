@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import OcrReviewCenter from "./OcrReviewCenter";
 import Link from "next/link";
 import { stripDuplicateGuildPrefix } from "@bom/shared";
 import { api, fmt, rateLabel } from "./port-battles/helpers";
@@ -45,6 +46,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const [reviewOpen,setReviewOpen]=useState(false);
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [selectedPlayerKey, setSelectedPlayerKey] = useState<string | null>(null);
 
@@ -114,7 +116,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
     setError("");
     try {
       await api("/rankings/backfill", { method: "POST", body: JSON.stringify({ force }) });
-      setNotice(force ? "Re-scanning all AAR screenshots in the background…" : "Scanning unparsed AAR screenshots in the background…");
+      setNotice(force ? "Preparing OCR previews in the background…" : "Scanning unparsed AAR screenshots in the background…");
       await load();
     } catch (e: any) {
       setError(e.message);
@@ -185,11 +187,12 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
               >
                 {backfill?.running
                   ? `Scanning ${backfill.processedBattles}/${backfill.totalBattles}…`
-                  : "Scan all AARs"}
+                  : "Scan pending AARs"}
               </button>
               <button type="button" className="outlineButton" disabled={busy} onClick={() => void recalculateRatings()}>
                 Recalculate Ratings
               </button>
+              <button className="outlineButton" aria-expanded={reviewOpen} onClick={()=>setReviewOpen(!reviewOpen)}>OCR Review Center</button>
               <Link href="/dashboard/admin/rankings" className="outlineButton">
                 Manage Guilds
               </Link>
@@ -201,6 +204,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
         </div>
       </header>
 
+      {isOfficer && reviewOpen && <OcrReviewCenter reload={load} running={Boolean(backfill?.running || busy)} scan={()=>void startBackfill(true)}/>}
       {isOfficer && unmatchedCount > 0 && (
         <div className={styles.banner} role="status">
           <div>
