@@ -11,7 +11,7 @@ type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
 const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
-export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v4';
+export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v5';
 
 type PoolEntry = { worker: any; busy: boolean };
 let poolPromise: Promise<PoolEntry[]> | null = null;
@@ -407,6 +407,18 @@ function voteWeighted<T>(
   return best?.v ?? null;
 }
 
+export function chooseOcrName(votes: Array<WeightedCandidate<string>>): string | null {
+  // Break ties when the left edge of a read lost a single capital.
+  const forms = new Set(votes.map(v => v.value));
+  return voteWeighted<string>(votes.map(v => {
+    const name = v.value;
+    if (name && /^[A-Z][a-z][a-zA-Z0-9]{4,}$/.test(name) && forms.has(name.slice(1))) {
+      return { value: name, weight: (v.weight ?? 1) + 0.05 };
+    }
+    return v;
+  }), normalizeIgn);
+}
+
 function parseKdWords(text: string): { kd: string; valid: boolean } {
   const s = text.trim();
   const slash = s.match(/(\d{1,2})\s*[/|\\]\s*(\d{1,2})/);
@@ -683,6 +695,33 @@ function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
   };
 }
 
+// On the WoSB results panel the distance between XP columns spans
+// about 16.6 row heights. Require agreement with the observed row grid
+// before using that scale to correct scenery reads and vertical drift.
+export function alignScoreboardColumns(
+  left: Pick<ColumnGeom, 'xpX0' | 'rowYs' | 'medianRowHeight' | 'nameX0'>,
+  right: typeof left,
+) {
+  const pitch = right.xpX0 - left.xpX0;
+  const step = pitch * 0.0601;
+  if (step < 12 || ![left, right].some(c => Math.abs(c.medianRowHeight - step) < step * 0.10)) return;
+  const anchors = [...left.rowYs, ...right.rowYs];
+  const origin = median(anchors, 0);
+  const offset = (y: number) => y - Math.round((y - origin) / step) * step;
+  const center = median(anchors.map(offset), origin);
+  const index = (y: number) => Math.round((y - center) / step);
+  const snap = (y: number) => center + index(y) * step;
+  const aligned = anchors.filter(y => Math.abs(y - snap(y)) <= step * 0.18);
+  if (new Set(aligned.map(index)).size < 6 || aligned.length < anchors.length * 0.75) return;
+  for (const col of [left, right]) {
+    // Allow a small margin before the first glyph, excluding the panel edge.
+    const estimate = Math.round(col.xpX0 - pitch * 0.466);
+    if (Math.abs(col.nameX0 - estimate) > step * 0.45) col.nameX0 = Math.max(0, estimate);
+    col.medianRowHeight = step;
+    col.rowYs = col.rowYs.map(snap);
+  }
+}
+
 function isRowHighlighted(
   yellowMask: Uint8Array,
   imgW: number,
@@ -823,6 +862,8 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       tessedit_char_whitelist: '',
     });
     const pass1bLines = decodeLines(pass1bOcr.lines ? pass1bOcr : { lines: [] }, pass1Scale);
+    // Keep both detections for geometry only. Combining words from both
+    // reads creates spurious names such as "Budsmoker Budsmoker".
     const combinedLines = [...pass1Lines, ...pass1bLines];
     const altGeom1 = discoverColumns(pass1bLines, width, height);
     const altGeom2 = discoverColumns(combinedLines, width, height);
@@ -831,7 +872,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       const rc = g.right?.rowYs.length ?? 0;
       return lc + rc - Math.abs(lc - rc) * 0.5;
     };
-    const bestAlt = scoreGeom(altGeom2) >= scoreGeom(altGeom1) ? { g: altGeom2, l: combinedLines } : { g: altGeom1, l: pass1bLines };
+    const bestAlt = scoreGeom(altGeom2) >= scoreGeom(altGeom1)
+      ? { g: altGeom2, l: scoreGeom(altGeom1) > scoreGeom(geom) ? pass1bLines : pass1Lines }
+      : { g: altGeom1, l: pass1bLines };
     if (scoreGeom(bestAlt.g) > scoreGeom(geom)) {
       geom = bestAlt.g;
       pass1Lines = bestAlt.l;
@@ -852,6 +895,8 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       right: [],
     };
   }
+
+  if (geom.left && geom.right) alignScoreboardColumns(geom.left, geom.right);
 
   const tableTopY = Math.min(geom.left?.yTop ?? height, geom.right?.yTop ?? height);
   const tableBottomY = Math.max(geom.left?.yBottom ?? 0, geom.right?.yBottom ?? 0);
@@ -982,18 +1027,24 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         runOcr(kdOtsuImg, { tessedit_pageseg_mode: '13', preserve_interword_spaces: '0', tessedit_char_whitelist: '0123456789/' }),
       ]);
 
-      const p1Text = pass1Words
+      const rowWords = pass1Words
         .filter((w) => {
           const cy = (w.bbox.y0 + w.bbox.y1) / 2;
           const cx = (w.bbox.x0 + w.bbox.x1) / 2;
           return Math.abs(cy - yc) < rh * 0.4 && (col.side === 'left' ? cx < geom.splitX : cx >= geom.splitX) && cx >= x0 - 4;
         })
-        .sort((a, b) => a.bbox.x0 - b.bbox.x0)
-        .map((w) => w.text)
-        .join(' ');
+        .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+      const firstRead = parseOcrRowText(rowWords.map(w => w.text).join(' '));
+      // A misread XP value can look like a surname. Use the same crop
+      // boundary as the name-only passes, without adding another vote.
+      if (firstRead) {
+        const nameWords = rowWords.filter(w => w.bbox.x1 <= col.xpX0);
+        const bounded = cleanOcrName(nameWords.map(w => w.text).join(' '));
+        if (bounded.length >= 3 && firstRead.name.startsWith(bounded + ' ')) firstRead.name = bounded;
+      }
 
       const rowReads = [
-        parseOcrRowText(p1Text),
+        firstRead,
         parseOcrRowText(rowSharpOcr.lines.map((l) => l.text).join(' ') || rowSharpOcr.text),
         parseOcrRowText(rowHighOcr.lines.map((l) => l.text).join(' ') || rowHighOcr.text),
       ];
@@ -1086,7 +1137,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       });
 
       const normNameKey = (n: string) => normalizeIgn(n);
-      const winningKeyVote = voteWeighted(nameVotes, normNameKey);
+      const winningKeyVote = chooseOcrName(nameVotes);
       let name: string | null = winningKeyVote;
       if (winningKeyVote) {
         const winKey = normNameKey(winningKeyVote);
