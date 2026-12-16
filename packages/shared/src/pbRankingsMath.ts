@@ -922,6 +922,23 @@ function levenshtein(a: string, b: string): number {
   return dp[b.length];
 }
 
+// Restrict visual folding to candidate comparison. In particular, do not
+// change persisted keys, merge distinct rows, or rewrite numeric suffixes.
+const LOOKALIKES: Record<string, string> = {
+  а: 'a', е: 'e', о: 'o', р: 'p', с: 'c', х: 'x', у: 'y', і: 'i',
+};
+
+function visualIgnKey(key: string): string {
+  const latin = key.replace(/[аеорсхуі]/g, ch => LOOKALIKES[ch]);
+  return ocrConfusableKey(latin).replace(/rn/g, 'm').replace(/vv/g, 'w');
+}
+
+function compatibleScripts(a: string, b: string) {
+  // Pure Cyrillic and pure Latin names can be different players.
+  return !(/^[а-яёі]+$/i.test(a) && /^[a-z]+$/i.test(b)) &&
+    !(/^[а-яёі]+$/i.test(b) && /^[a-z]+$/i.test(a));
+}
+
 export function matchIgnToCandidates(
   ign: string,
   candidates: IgnCandidate[],
@@ -961,17 +978,21 @@ export function matchIgnToCandidates(
   // Prefer known visual substitutions to generic edits. Keep these folds
   // out of persisted keys so distinct exact names remain distinct.
   if (ignKey.length >= 5) {
-    const visual = (key: string) => ocrConfusableKey(key).replace(/rn/g, 'm').replace(/vv/g, 'w');
-    const observed = visual(ignKey);
+    const observed = visualIgnKey(ignKey);
     const inner = ignKey.length >= 6 && /^x.*x$/.test(ignKey) ? ignKey.slice(1, -1) : null;
     const tag = extractIgnGuildTag(ign);
     const tiers: IgnCandidate[][] = [[], [], []];
     for (const c of candidates) {
       if (!c.key || Math.abs(c.key.length - ignKey.length) > 2) continue;
+      if (!compatibleScripts(ignKey, c.key)) continue;
       if (inner === c.key) tiers[1].push(c);
       if (c.key.length < 5) continue;
       const distance = levenshtein(ignKey, c.key);
-      if (distance <= 2 && visual(c.key) === observed) tiers[0].push(c);
+      // A thin stem may have disappeared next to another vertical stroke.
+      // Require a unique target even if a second spelling looks equally plausible.
+      const target = visualIgnKey(c.key);
+      const collapsed = distance === 1 && observed.replace(/i{2,}/g, 'i') === target.replace(/i{2,}/g, 'i');
+      if (distance <= 2 && (target === observed || collapsed)) tiers[0].push(c);
       else if (ignKey.length >= 6 && distance === 1) tiers[2].push(c);
     }
     for (const [index, tier] of tiers.entries()) {
