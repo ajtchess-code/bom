@@ -58,7 +58,7 @@ export type MergedScoreboard = {
   right: MergedScoreboardPlayer[];
 };
 
-const TAG_PREFIX = /^\s*[\[(【]\s*([A-Za-z0-9_-]{2,8})\s*[\])】]\s*/;
+const TAG_PREFIX = /^\s*[\[(【]\s*([A-Za-z0-9_.+-]{2,8})\s*[\])】]\s*/;
 
 export function cleanIgnDisplay(name: unknown): string {
   return String(name ?? '')
@@ -293,6 +293,10 @@ function mergeColumn(
   const byKey = new Map<string, number>();
 
   for (const list of lists) {
+    // A fuzzy overlap must come from another screenshot. Reserve exact
+    // rows up front so an earlier near-match cannot steal a later one.
+    const priorCount = merged.length;
+    const reserved = new Set(list.map(row => byKey.get(normalizeIgn(row?.name))));
     for (const raw of list) {
       const ign = cleanIgnDisplay(raw?.name);
       const ignKey = normalizeIgn(ign);
@@ -307,7 +311,8 @@ function mergeColumn(
       if (existingIdx === undefined && ignKey.length >= 4) {
         // Near-match overlap reconciliation across screenshots when stats strongly agree.
         const confusable = ocrConfusableKey(ignKey);
-        for (let i = 0; i < merged.length; i++) {
+        for (let i = 0; i < priorCount; i++) {
+          if (reserved.has(i)) continue;
           const prev = merged[i];
           const maxDist = Math.max(ignKey.length, prev.ignKey.length) >= 5 ? 2 : 1;
           const xpMatch = prev.xp > 0 && xp > 0 && (prev.xp === xp || String(prev.xp).endsWith(String(xp)) || String(xp).endsWith(String(prev.xp)));
@@ -320,12 +325,16 @@ function mergeColumn(
             (statHits >= 2 && (levenshtein(ignKey, prev.ignKey) <= maxDist || ocrConfusableKey(prev.ignKey) === confusable)) ||
             (allExact && minLen >= 4 && (ignKey.includes(prev.ignKey) || prev.ignKey.includes(ignKey)))
           ) {
+            if (existingIdx !== undefined) {
+              existingIdx = undefined;
+              break;
+            }
             existingIdx = i;
-            break;
           }
         }
       }
       if (existingIdx !== undefined) {
+        reserved.add(existingIdx);
         const prev = merged[existingIdx];
         const nextXp = reconcileXp(prev.xp, xp);
         const keepNewName = pickBetterDisplayName(prev.ign, ign, prev.xp, xp, nextXp);
@@ -949,64 +958,52 @@ export function matchIgnToCandidates(
     return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
   }
 
-  // Tier 2: safe 1-character typo tolerance for longer IGNs only when there is a single unambiguous target.
-  if (ignKey.length >= 6) {
-    const near: IgnCandidate[] = [];
-    for (const c of candidates) {
-      if (!c.key || c.key.length < 5) continue;
-      if (levenshtein(ignKey, c.key) === 1) near.push(c);
-    }
-    const uniquePlayers = new Set(near.map((c) => c.playerKey));
-    if (uniquePlayers.size === 1 && near.length > 0) {
-      const best = near.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
-      return {
-        discordUserId: best.discordUserId,
-        playerKey: best.playerKey,
-        method: 'fuzzy',
-        confidence: 0.72,
-        guildTag: best.guildTag ?? null,
-      };
-    }
-  }
-
-  // Tier 2.5: OCR-confusable glyphs (0/O, 1/l/I/J) or ornamental `x<name>x` sword wrappers (`xSlicex` -> `⚔Slice⚔`).
+  // Prefer known visual substitutions to generic edits. Keep these folds
+  // out of persisted keys so distinct exact names remain distinct.
   if (ignKey.length >= 5) {
-    const conf = ocrConfusableKey(ignKey);
-    const confNear = candidates.filter(
-      (c) => c.key && c.key.length >= 5 && ocrConfusableKey(c.key) === conf && levenshtein(ignKey, c.key) <= 2,
-    );
-    const uniqueConf = new Set(confNear.map((c) => c.playerKey));
-    if (uniqueConf.size === 1 && confNear.length > 0) {
-      const best = confNear.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
+    const visual = (key: string) => ocrConfusableKey(key).replace(/rn/g, 'm').replace(/vv/g, 'w');
+    const observed = visual(ignKey);
+    const inner = ignKey.length >= 6 && /^x.*x$/.test(ignKey) ? ignKey.slice(1, -1) : null;
+    const tag = extractIgnGuildTag(ign);
+    const tiers: IgnCandidate[][] = [[], [], []];
+    for (const c of candidates) {
+      if (!c.key || Math.abs(c.key.length - ignKey.length) > 2) continue;
+      if (inner === c.key) tiers[1].push(c);
+      if (c.key.length < 5) continue;
+      const distance = levenshtein(ignKey, c.key);
+      if (distance <= 2 && visual(c.key) === observed) tiers[0].push(c);
+      else if (ignKey.length >= 6 && distance === 1) tiers[2].push(c);
+    }
+    for (const [index, tier] of tiers.entries()) {
+      if (!tier.length) continue;
+      const eligible = tier.filter(c => !tag || !c.guildTag || normalizePlayerGuildTag(c.guildTag) === tag);
+      if (new Set(eligible.map(c => c.playerKey)).size !== 1) break;
+      const best = eligible.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
       return {
         discordUserId: best.discordUserId,
         playerKey: best.playerKey,
         method: 'fuzzy',
-        confidence: 0.78,
+        confidence: [0.78, 0.74, 0.72][index],
         guildTag: best.guildTag ?? null,
       };
-    }
-  }
-
-  if (ignKey.length >= 6 && ignKey.startsWith('x') && ignKey.endsWith('x')) {
-    const inner = ignKey.slice(1, -1);
-    if (inner.length >= 4) {
-      const wrapped = candidates.filter((c) => c.key === inner);
-      const uniqueWrapped = new Set(wrapped.map((c) => c.playerKey));
-      if (uniqueWrapped.size === 1 && wrapped.length > 0) {
-        const best = wrapped.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
-        return {
-          discordUserId: best.discordUserId,
-          playerKey: best.playerKey,
-          method: 'fuzzy',
-          confidence: 0.74,
-          guildTag: best.guildTag ?? null,
-        };
-      }
     }
   }
 
   return { discordUserId: null, playerKey: null, method: 'unmatched', confidence: 0, guildTag: null };
+}
+
+/** A fuzzy read cannot claim a player already seen elsewhere on this side. */
+export function matchScoreboardSide(rows: { ign: string }[], candidates: IgnCandidate[]) {
+  const matches = rows.map(row => matchIgnToCandidates(row.ign, candidates));
+  const counts = new Map<string, number>();
+  for (const { playerKey } of matches) {
+    if (playerKey) counts.set(playerKey, (counts.get(playerKey) ?? 0) + 1);
+  }
+  return matches.map(match =>
+    match.method === 'fuzzy' && match.playerKey && (counts.get(match.playerKey) ?? 0) > 1
+      ? { discordUserId: null, playerKey: null, method: 'unmatched' as const, confidence: 0, guildTag: null }
+      : match,
+  );
 }
 
 /**
