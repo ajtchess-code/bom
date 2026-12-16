@@ -67,3 +67,32 @@ test('a fuzzy name cannot take credit alongside an exact match', async () => {
   assert.deepEqual(resolve('H0unnd','Hounmd'), [null,null]);
   assert.deepEqual(resolve('H0unnd'), ['1']);
 });
+
+test('scenery and duplicate pass anchors do not widen the name crop or skew the grid', async () => {
+  const { alignScoreboardColumns } = await import('../../apps/api/src/pbAarOcr.ts');
+  const left = { xpX0: 270, nameX0: 0, medianRowHeight: 29.5, rowYs: [282.75,286,338.5,359,361.5,391,439.25] };
+  const right = { xpX0: 691, nameX0: 496, medianRowHeight: 25.25, rowYs: [286,309,338,360,389,413,440,464,490,516,541,567] };
+  alignScoreboardColumns(left, right);
+  assert.ok(left.nameX0 > 68 && left.nameX0 < 80);
+  assert.equal(right.nameX0, 496);
+  assert.equal(left.rowYs[0], right.rowYs[0]);
+  assert.equal(left.rowYs[1], right.rowYs[0]);
+  assert.ok(Math.abs(left.medianRowHeight - 25.25) < 0.2);
+});
+
+test('short results and unrelated layouts retain their detected positions', async () => {
+  const { alignScoreboardColumns } = await import('../../apps/api/src/pbAarOcr.ts');
+  for (const xp of [691, 990]) {
+    const left = { xpX0: 270, nameX0: 0, medianRowHeight: 25, rowYs: [282,307,332] };
+    const right = { ...left, xpX0: xp };
+    const original = structuredClone([left,right]);
+    alignScoreboardColumns(left,right);
+    assert.deepEqual([left,right], original);
+  }
+});
+
+test('a clipped initial loses a tie but stronger evidence still wins', async () => {
+  const { chooseOcrName } = await import('../../apps/api/src/pbAarOcr.ts');
+  assert.equal(chooseOcrName([{ value: 'ragule' }, { value: 'Dragule' }]), 'Dragule');
+  assert.equal(chooseOcrName([{ value: 'ragule', weight: 2 }, { value: 'Dragule' }]), 'ragule');
+});
