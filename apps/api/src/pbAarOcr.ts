@@ -11,7 +11,7 @@ type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
 const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
-export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v6';
+export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v7';
 
 type PoolEntry = { worker: any; busy: boolean };
 let poolPromise: Promise<PoolEntry[]> | null = null;
@@ -503,8 +503,15 @@ async function prepareNameRetry(sharp: any, pixels: Buffer, width: number, heigh
   for (let y = 0; y < h; y++) pixels.copy(crop, y * w, (top + y) * width + left, (top + y) * width + left + w);
   const raw = { width: w, height: h, channels: 1 as const };
   const bg = await sharp(crop, { raw }).blur(5).extractChannel(0).raw().toBuffer();
+  // Estimate foreground contrast from the bright tail, ignoring isolated glare.
+  const histogram = new Uint32Array(256);
+  for (let i = 0; i < crop.length; i++) histogram[Math.max(0, crop[i] - bg[i])]++;
+  let peak = 255, above = 0;
+  while (peak > 0 && (above += histogram[peak]) < crop.length * 0.015) peak--;
+  const gain = peak < 60 ? Math.min(5, 180 / Math.max(1, peak)) : 3;
+  const floor = peak < 60 ? Math.max(2, Math.round(peak / 10)) : 6;
   for (let i = 0; i < crop.length; i++)
-    crop[i] = 255 - Math.min(255, Math.max(0, Math.round((crop[i] - bg[i] - 6) * 3)));
+    crop[i] = 255 - Math.min(255, Math.max(0, Math.round((crop[i] - bg[i] - floor) * gain)));
   const marks = findMarks(crop, w, h);
   const render = (stretch: number, x = 0) =>
     sharp(crop, { raw })
@@ -629,6 +636,11 @@ async function refineName(
   height: number,
   rect: NameRect,
 ) {
+  const originalKey = normalizeIgn(name);
+  const agreement = votes.filter(v => normalizeIgn(v.value) === originalKey).length;
+  // Leave potential outer symbols and dotted initials on the mark-detection path.
+  if (agreement >= 4 && agreement === votes.length && !/^0\.|^x|[xy]$/i.test(name) &&
+      !/^[A-Z]/.test(name)) return name;
   const { marks, render } = await prepareNameRetry(sharp, pixels, width, height, rect);
   if (marks.swords >= 0.65 && /^x|x$/i.test(name) && name.length >= 5) {
     return '⚔' + name.replace(/^x\s*|\s*x$/gi, '') + '⚔';
@@ -638,7 +650,7 @@ async function refineName(
   }
   const split = marks.split;
   const prefix = split && name.match(/^([a-z0-9_.-]{1,16}?)[x×]/i)?.[1];
-  const support = votes.filter((v) => normalizeIgn(v.value) === normalizeIgn(name)).length;
+  const support = agreement;
   if (prefix && split && split < rect.width - 3) {
     const left = await readCyrillic(await render(1.25, split));
     if (left && /^[а-яё]{3,}$/iu.test(left.text)) {
@@ -1446,6 +1458,13 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       name = await refineName(name, nameVotes, sharp, highlighted ? maxChannel : neutralChannel, width, height, nameRect);
       return {
         name,
+        evidence: {
+          rect: nameRect,
+          agreement: nameVotes.filter(v => normalizeIgn(v.value) === normalizeIgn(name)).length / Math.max(nameVotes.length, 1),
+          alternatives: [...new Set(nameVotes.map(v => v.value).filter((v): v is string => Boolean(v)))],
+          uncertainDamage: !damage || dmgVotesAny.filter(v => v.value === damage).length < 2,
+          uncertainKd: kdVotes.filter(v => v.value === kd).length < 2,
+        },
         xp: 0,
         damage: damage ?? '0',
         kd: kd ?? '0 / 0',
