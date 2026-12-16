@@ -526,6 +526,11 @@
   resolved "https://registry.yarnpkg.com/@tesseract.js-data/eng/-/eng-1.0.0.tgz#285a3f1fb419e8e67bdee93ce288b02bb9097f0a"
   integrity sha512-mbTumm6KQPUHyzTPQaF3ObXYnx0SqqfV2nabqFVQBwD6Kl7PhGSLSzOlfFTWy0P3BjghaSKA2W9GB19Jk+ZcTg==
 
+"@tesseract.js-data/rus@^1.0.0":
+  version "1.0.0"
+  resolved "https://registry.yarnpkg.com/@tesseract.js-data/rus/-/rus-1.0.0.tgz#80f9f16b3ebbabeabfde00b4969784436eea3c67"
+  integrity sha512-GVOaLultru90gsuVGjXyPCKsg4SMeExnqSnzb8Gb+9zZ0F4wbA6bgWu/metQlcmU7OwTnYVd4UdSH9D4yBMZEA==
+
 "@types/node@*":
   version "26.6.5"
   resolved "https://registry.yarnpkg.com/@types/node/-/node-26.6.5.tgz#cb35209e7767c503551b5fa42a48231c7441d979"
