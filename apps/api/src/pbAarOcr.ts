@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { cpus } from 'node:os';
-import { cleanIgnDisplay, type ExtractedScoreboardPlayer, type ExtractedScreenshot } from '@bom/shared';
+import { cleanIgnDisplay, normalizeIgn, extractIgnGuildTag, type ExtractedScoreboardPlayer, type ExtractedScreenshot } from '@bom/shared';
 
 const require = createRequire(import.meta.url);
 
@@ -11,7 +11,7 @@ type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
 const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
-export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v3';
+export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v4';
 
 type PoolEntry = { worker: any; busy: boolean };
 let poolPromise: Promise<PoolEntry[]> | null = null;
@@ -327,7 +327,8 @@ export function cleanOcrName(raw: string): string {
   while (tokens.length > 1 && (NAME_NOISE_TOKEN.test(tokens[0]) || /^[a-z|]$/.test(tokens[0]))) tokens.shift();
   while (tokens.length > 1 && NAME_NOISE_TOKEN.test(tokens[tokens.length - 1])) tokens.pop();
   let name = tokens.join(' ');
-  name = name.replace(/^[^\p{L}\p{N}]+/u, '').replace(/[^\p{L}\p{N})\]]+$/u, '');
+  name = name.replace(/^[^\p{L}\p{N}\[(【]+/u, '').replace(/[^\p{L}\p{N})\]】]+$/u, '');
+  if (!extractIgnGuildTag(name)) name = name.replace(/^[^\p{L}\p{N}]+/u, '');
   return cleanIgnDisplay(name);
 }
 
@@ -354,7 +355,9 @@ export function parseOcrRowText(raw: string): RowParse | null {
       kd: `${Number(m[4])} / ${Number(m[5])}`,
     };
   }
-  const xpM = text.match(/^(.*?)\s*(\d{3,6})\b/);
+  // In partial rows prefer a separate XP column over digits in the IGN.
+  const xpM = text.match(/^(.*?)\s+(\d{3,6})(?=\s|$)/) ??
+    text.match(/^(.*?)\s*(\d{3,6})(?=\s|$)/);
   const kdM = text.match(/(\d{1,2})\s*[/\\|]+\s*(\d{1,2})\W*$/);
   const dmgM = text.match(/\s(\d{1,4}(?:[.,]\d)?[kKmM])\b/);
   if (!xpM && !kdM && !dmgM) return null;
@@ -989,11 +992,12 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         .map((w) => w.text)
         .join(' ');
 
-      const rowParses = [
+      const rowReads = [
         parseOcrRowText(p1Text),
         parseOcrRowText(rowSharpOcr.lines.map((l) => l.text).join(' ') || rowSharpOcr.text),
         parseOcrRowText(rowHighOcr.lines.map((l) => l.text).join(' ') || rowHighOcr.text),
-      ].filter((c): c is RowParse => Boolean(c));
+      ];
+      const rowParses = rowReads.filter((c): c is RowParse => Boolean(c));
 
       const confWeight = (c: number) => (c >= 80 ? 1.8 : c >= 60 ? 1.4 : 0.9);
 
@@ -1074,14 +1078,14 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
           nameVotes.push({ value: cleaned, weight: w });
         }
       }
-      rowParses.forEach((rp, idx) => {
-        if (!rp.name || rp.name.length < 2) return;
+      rowReads.forEach((rp, idx) => {
+        if (!rp?.name || rp.name.length < 2) return;
         const cleanShape = rp.kd != null && (rp.xp != null || rp.damage != null);
         const w = (idx === 0 ? 1.35 : 1.05) + (cleanShape ? 0.45 : -0.25);
         nameVotes.push({ value: rp.name, weight: w });
       });
 
-      const normNameKey = (n: string) => n.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+      const normNameKey = (n: string) => normalizeIgn(n);
       const winningKeyVote = voteWeighted(nameVotes, normNameKey);
       let name: string | null = winningKeyVote;
       if (winningKeyVote) {
@@ -1108,6 +1112,11 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
           if (!bestForm || total > bestTotal) bestForm = fs;
         }
         if (bestForm) name = bestForm.val;
+        // Retain a corroborated tag even when untagged reads won the spelling vote.
+        const tags = matchingForms.map(v => extractIgnGuildTag(v.value)).filter(Boolean);
+        if (name && !extractIgnGuildTag(name) && tags.length >= 2 && new Set(tags).size === 1) {
+          name = '[' + tags[0] + '] ' + name;
+        }
       }
 
       const kd = voteWeighted(kdVotes);
@@ -1122,9 +1131,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
 
       const highlighted = isRowHighlighted(yellowMask, width, height, x0, x1, yc, rh);
       if (highlighted && meta.reporterName && meta.reporterName.length >= 3) {
-        const repKey = meta.reporterName.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-        const rowKey = name.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-        if (repKey && rowKey && (repKey.endsWith(rowKey.slice(1)) || rowKey.endsWith(repKey.slice(1)))) {
+        const repKey = normalizeIgn(meta.reporterName);
+        const rowKey = normalizeIgn(name);
+        if (!extractIgnGuildTag(name) && rowKey.length >= 4 && repKey.length === rowKey.length + 1 && repKey.endsWith(rowKey)) {
           name = meta.reporterName;
         }
       }
