@@ -1,7 +1,18 @@
 export const LETTER_RATINGS = ['S+', 'S', 'A', 'B', 'C', 'D', 'F', 'F-'] as const;
 export type LetterRating = (typeof LETTER_RATINGS)[number];
 
+export type ScoreboardEvidence = {
+  rect?: {left:number;top:number;width:number;height:number};
+  agreement?: number;
+  alternatives?: string[];
+  uncertainDamage?: boolean;
+  uncertainKd?: boolean;
+};
+export type ScoreboardRead = ScoreboardEvidence & {
+  imageIndex: number; name: string; damage: number; kills: number; deaths: number;
+};
 export type ExtractedScoreboardPlayer = {
+  evidence?: ScoreboardEvidence;
   name: string;
   xp?: number | string;
   damage: number | string;
@@ -30,6 +41,7 @@ export type ExtractedScreenshot = {
 };
 
 export type MergedScoreboardPlayer = {
+  reads?: ScoreboardRead[];
   ign: string;
   ignKey: string;
   rankInSide: number;
@@ -292,7 +304,7 @@ function mergeColumn(
   > = [];
   const byKey = new Map<string, number>();
 
-  for (const list of lists) {
+  for (const [imageIndex,list] of lists.entries()) {
     // A fuzzy overlap must come from another screenshot. Reserve exact
     // rows up front so an earlier near-match cannot steal a later one.
     const priorCount = merged.length;
@@ -307,6 +319,7 @@ function mergeColumn(
       const { kills, deaths } = parseKd(raw.kd, raw.kills, raw.deaths);
       const highlighted = Boolean(raw.highlighted) || (reporterNameKey !== null && ignKey === reporterNameKey);
 
+      const read = { ...raw.evidence, imageIndex, name: ign, damage, kills, deaths };
       let existingIdx = byKey.get(ignKey);
       if (existingIdx === undefined && ignKey.length >= 4) {
         // Near-match overlap reconciliation across screenshots when stats strongly agree.
@@ -346,6 +359,7 @@ function mergeColumn(
         prev.kdSightings.push({ kills, deaths });
         const bestKd = reconcileKdList(prev.kdSightings);
         merged[existingIdx] = {
+          reads: [...(prev.reads ?? []), read],
           ign: chosenIgn,
           ignKey: chosenKey,
           rankInSide: prev.rankInSide,
@@ -360,6 +374,7 @@ function mergeColumn(
       } else {
         byKey.set(ignKey, merged.length);
         merged.push({
+          reads: [read],
           ign,
           ignKey,
           rankInSide: merged.length + 1,
@@ -374,7 +389,24 @@ function mergeColumn(
       }
     }
   }
-  return merged.map(({ dmgSightings: _d, kdSightings: _k, ...row }) => row);
+  return merged.map(({ dmgSightings: _d, kdSightings: _k, ...row }) => {
+    // One vote per screenshot. Never let a doubled row create its own majority.
+    const seen = new Set<number>();
+    const names = new Map<string, ScoreboardRead[]>();
+    for (const r of row.reads ?? []) {
+      if (seen.has(r.imageIndex)) continue;
+      seen.add(r.imageIndex);
+      const key = normalizeIgn(r.name);
+      names.set(key, [...(names.get(key) ?? []), r]);
+    }
+    for (const [key, votes] of names) {
+      if (votes.length >= 2 && votes.length * 2 > seen.size && key !== row.ignKey) {
+        row.ign = votes.sort((a,b) => (b.agreement ?? 0) - (a.agreement ?? 0))[0].name;
+        row.ignKey = key;
+      }
+    }
+    return row;
+  });
 }
 
 function reconcileRewardNumbers(
@@ -892,6 +924,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
 export type MatchMethod = 'manual_link' | 'profile_ign' | 'signup' | 'discord_nick' | 'fuzzy' | 'unmatched';
 
 export type IgnCandidate = {
+  confirmed?: boolean;
   discordUserId: string | null;
   playerKey: string;
   key: string;
@@ -958,7 +991,15 @@ export function matchIgnToCandidates(
 
   if (exact.length > 0) {
     const topPriority = SOURCE_PRIORITY[exact[0].source];
-    const topTier = exact.filter((c) => SOURCE_PRIORITY[c.source] === topPriority);
+    let topTier = exact.filter((c) => SOURCE_PRIORITY[c.source] === topPriority);
+    if (exact[0].source !== 'manual_link') {
+      const tag = extractIgnGuildTag(ign);
+      const confirmed = new Set(candidates.filter(c => c.confirmed).map(c => c.playerKey));
+      const tagged = tag ? topTier.filter(c => normalizePlayerGuildTag(c.guildTag) === tag) : [];
+      if (tagged.length) topTier = tagged;
+      const roster = topTier.filter(c => confirmed.has(c.playerKey));
+      if (roster.length) topTier = roster;
+    }
     const distinctTargets = new Set(topTier.map((c) => c.playerKey));
     if (distinctTargets.size === 1) {
       const best = topTier[0];
@@ -997,7 +1038,12 @@ export function matchIgnToCandidates(
     }
     for (const [index, tier] of tiers.entries()) {
       if (!tier.length) continue;
-      const eligible = tier.filter(c => !tag || !c.guildTag || normalizePlayerGuildTag(c.guildTag) === tag);
+      let eligible = tier.filter(c => !tag || !c.guildTag || normalizePlayerGuildTag(c.guildTag) === tag);
+      if (new Set(eligible.map(c => c.playerKey)).size > 1) {
+        const confirmed = new Set(candidates.filter(c => c.confirmed).map(c => c.playerKey));
+        const roster = eligible.filter(c => confirmed.has(c.playerKey));
+        if (roster.length) eligible = roster;
+      }
       if (new Set(eligible.map(c => c.playerKey)).size !== 1) break;
       const best = eligible.sort((a, b) => SOURCE_PRIORITY[a.source] - SOURCE_PRIORITY[b.source])[0];
       return {
