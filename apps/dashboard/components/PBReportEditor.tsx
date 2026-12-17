@@ -123,6 +123,26 @@ export default function PBReportEditor({ battleId, onChanged }: { battleId: stri
       take(d, true);
       return d;
     }, undefined, true);
+  const closeWithoutScreenshots = () => {
+    if (
+      !window.confirm(
+        "Close this AAR without screenshots? It will be removed from the Discord pending list without posting an empty AAR to alliance chat. You can still add screenshots later.",
+      )
+    )
+      return;
+    void act(
+      async () => {
+        const d = await api(`/port-battles/${battleId}/aar/close-without-screenshots`, {
+          method: "POST",
+          body: JSON.stringify({ ...(result ? { result } : {}), ...(notes.trim() ? { notes } : {}) }),
+        });
+        take(d, true);
+        return d;
+      },
+      "Battle closed out without screenshots and removed from the Discord pending AAR list.",
+      true,
+    );
+  };
   function reorder(targetId: string) {
     if (!dragImage || dragImage === targetId) return;
     const ids = data.images.map((i: any) => i.id).filter((id: string) => id !== dragImage);
@@ -306,7 +326,12 @@ export default function PBReportEditor({ battleId, onChanged }: { battleId: stri
           {busy ? "Saving…" : submitted ? (dirty ? "Update AAR post" : "Up to date") : "Save & post AAR"}
         </button>
         {!submitted && (
-          <small className={styles.muted}>Saving also closes the battle. Screenshots and swaps update the post on their own once it's up.</small>
+          <>
+            <button type="button" className="outlineButton" disabled={busy} onClick={closeWithoutScreenshots}>
+              Close without screenshots
+            </button>
+            <small className={styles.muted}>Saving also closes the battle. If screenshots are lost, close it without screenshots to clear the Discord pending list.</small>
+          </>
         )}
       </div>
       <BattleScoreboard battleId={battleId} refreshKey={(data?.images?.length ?? 0) * 100 + (review?.revision ?? 0)} />

@@ -77,7 +77,7 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
           (SELECT COUNT(*)::int FROM pb_signups s WHERE s.battle_id=b.id AND (s.confirmed_ship IS NOT NULL OR s.fleet_pending)),
           COALESCE((SELECT m.ally_count FROM pb_aar_scoreboard_meta m WHERE m.battle_id=b.id),0)
         ) AS fleet_count
-      FROM pb_battles b JOIN pb_battle_reviews r ON r.battle_id=b.id
+      FROM pb_battles b LEFT JOIN pb_battle_reviews r ON r.battle_id=b.id
       WHERE b.guild_id=$1 AND (r.report_submitted_at IS NOT NULL OR ($2 AND b.status='FINISHED'))
       ORDER BY b.starts_at DESC NULLS LAST LIMIT 300`,[guildId,officer]);
     return {officer,guildId,reports:rows.map(r=>({id:r.id,port:r.port_name,attacker:r.attacker,defender:r.defender,startsAt:r.starts_at,rate:r.rate,teamSize:r.team_size,result:r.result,
@@ -120,6 +120,53 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
     await db.query(`UPDATE pb_battle_reviews SET notes=$3,aar_revision=aar_revision+1,aar_post_error=NULL,updated_at=now() WHERE guild_id=$1 AND battle_id=$2`,[guildId,battleId,notes]);
     await syncAttendanceFromFleet(db as any,guildId,battleId,userId(req));
     onImagesChanged?.(battleId);
+    return payload(battleId);
+  });
+
+  // Close out a battle's AAR when screenshots are unavailable so it clears Discord pending prompts.
+  app.post('/v1/wosb/port-battles/:id/aar/close-without-screenshots',async(req:any,reply:any)=>{
+    if(!await pbManager(req,reply))return;const battleId=String(req.params.id);if(!okId(battleId))return reply.code(400).send({error:'invalid_battle'});
+    const b=req.body??{};
+    const rawResult=b.result!==undefined&&b.result!==null&&String(b.result).trim()!==''?String(b.result).trim().toUpperCase():null;
+    if(rawResult!==null&&!['WIN','DRAW','LOSS','UNKNOWN'].includes(rawResult))return reply.code(400).send({error:'invalid_result',message:'Choose Win, Draw, Loss, or Unknown.'});
+    const rawNotes=typeof b.notes==='string'?b.notes.trim().slice(0,4000):'';
+    const postToAlliance=Boolean(b.postToAlliance);
+    const actor=userId(req);
+    const tx=await pool.connect();let committed=false;
+    try{
+      await tx.query('BEGIN');
+      const battle=(await tx.query('SELECT status FROM pb_battles WHERE guild_id=$1 AND id=$2 FOR UPDATE',[guildId,battleId])).rows[0];
+      if(!battle){await tx.query('ROLLBACK');return reply.code(404).send({error:'battle_not_found'});}
+      if(!['OPEN','CLOSED','FINISHED'].includes(String(battle.status))){await tx.query('ROLLBACK');return reply.code(409).send({error:'battle_unavailable',message:'Battle unavailable.'});}
+      const existing=(await tx.query('SELECT result,notes,aar_revision,aar_posted_revision FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2 FOR UPDATE',[guildId,battleId])).rows[0];
+      const finalResult=rawResult??(existing?.result&&['WIN','DRAW','LOSS','UNKNOWN'].includes(String(existing.result))?String(existing.result):'UNKNOWN');
+      const finalNotes=rawNotes||(String(existing?.notes??'').trim()?String(existing.notes).slice(0,4000):'Closed out without screenshots.');
+      await tx.query(`UPDATE pb_battles SET status='FINISHED',finished_at=COALESCE(finished_at,now()),revision=revision+1,updated_at=now() WHERE guild_id=$1 AND id=$2`,[guildId,battleId]);
+      if(postToAlliance){
+        await tx.query(
+          `INSERT INTO pb_battle_reviews(battle_id,guild_id,result,notes,recorded_by,report_submitted_at,aar_revision,aar_posted_revision,aar_post_error)
+           VALUES($1,$2,$3,$4,$5,now(),1,0,NULL)
+           ON CONFLICT(battle_id) DO UPDATE SET
+             result=EXCLUDED.result,notes=EXCLUDED.notes,recorded_by=EXCLUDED.recorded_by,
+             report_submitted_at=COALESCE(pb_battle_reviews.report_submitted_at,now()),
+             aar_revision=pb_battle_reviews.aar_revision+1,aar_post_error=NULL,updated_at=now()`,
+          [battleId,guildId,finalResult,finalNotes,actor],
+        );
+      }else{
+        await tx.query(
+          `INSERT INTO pb_battle_reviews(battle_id,guild_id,result,notes,recorded_by,report_submitted_at,aar_revision,aar_posted_revision,aar_post_error)
+           VALUES($1,$2,$3,$4,$5,now(),0,0,NULL)
+           ON CONFLICT(battle_id) DO UPDATE SET
+             result=EXCLUDED.result,notes=EXCLUDED.notes,recorded_by=EXCLUDED.recorded_by,
+             report_submitted_at=COALESCE(pb_battle_reviews.report_submitted_at,now()),
+             aar_posted_revision=GREATEST(pb_battle_reviews.aar_posted_revision,pb_battle_reviews.aar_revision),
+             aar_post_error=NULL,updated_at=now()`,
+          [battleId,guildId,finalResult,finalNotes,actor],
+        );
+      }
+      await syncAttendanceFromFleet(tx,guildId,battleId,actor);
+      await tx.query('COMMIT');committed=true;
+    }finally{if(!committed)await tx.query('ROLLBACK').catch(()=>{});tx.release();}
     return payload(battleId);
   });
 

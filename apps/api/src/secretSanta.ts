@@ -102,19 +102,20 @@ export function registerSecretSantaRoutes(
     const eligible = hasAllowedSecretSantaRole(access.roles, allowedRoleIds);
     const requiredRoles = allowedRoleIds.map((id) => ({ id, name: roleMap.get(id) ?? id }));
 
-    const [me, participants, myOutgoing, myIncoming] = await Promise.all([
+    const [me, participants, myOutgoingRows, myIncoming] = await Promise.all([
       oneOrNone<any>(`SELECT * FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`, [event.id, uid]),
       many<any>(
         `SELECT user_id, display_name, backup_elf, joined_at, (LENGTH(TRIM(wishlist)) > 0) AS has_wishlist
          FROM secret_santa_participants WHERE event_id=$1 ORDER BY LOWER(display_name), joined_at`,
         [event.id],
       ),
-      oneOrNone<any>(
+      many<any>(
         `SELECT a.recipient_id, a.gift_sent, a.gift_sent_at, a.gift_sent_note, a.gift_received, a.gift_received_at,
                 p.display_name, p.ign, p.wishlist, p.avoid_list, p.notes, p.updated_at AS wishlist_updated_at
          FROM secret_santa_assignments a
          JOIN secret_santa_participants p ON p.event_id = a.event_id AND p.user_id = a.recipient_id
-         WHERE a.event_id=$1 AND a.giver_id=$2`,
+         WHERE a.event_id=$1 AND a.giver_id=$2
+         ORDER BY a.gift_sent ASC, LOWER(p.display_name)`,
         [event.id, uid],
       ),
       oneOrNone<any>(
@@ -139,6 +140,21 @@ export function registerSecretSantaRoutes(
         [event.id],
       );
     }
+
+    const mappedMatches = myOutgoingRows.map((row: any) => ({
+      recipientId: row.recipient_id,
+      displayName: row.display_name,
+      ign: row.ign,
+      wishlist: row.wishlist,
+      avoidList: row.avoid_list,
+      notes: row.notes,
+      wishlistUpdatedAt: row.wishlist_updated_at,
+      giftSent: Boolean(row.gift_sent),
+      giftSentAt: row.gift_sent_at,
+      giftSentNote: row.gift_sent_note ?? "",
+      giftReceived: Boolean(row.gift_received),
+      giftReceivedAt: row.gift_received_at,
+    }));
 
     return {
       event: {
@@ -170,22 +186,8 @@ export function registerSecretSantaRoutes(
             updatedAt: me.updated_at,
           }
         : null,
-      match: myOutgoing
-        ? {
-            recipientId: myOutgoing.recipient_id,
-            displayName: myOutgoing.display_name,
-            ign: myOutgoing.ign,
-            wishlist: myOutgoing.wishlist,
-            avoidList: myOutgoing.avoid_list,
-            notes: myOutgoing.notes,
-            wishlistUpdatedAt: myOutgoing.wishlist_updated_at,
-            giftSent: Boolean(myOutgoing.gift_sent),
-            giftSentAt: myOutgoing.gift_sent_at,
-            giftSentNote: myOutgoing.gift_sent_note ?? "",
-            giftReceived: Boolean(myOutgoing.gift_received),
-            giftReceivedAt: myOutgoing.gift_received_at,
-          }
-        : null,
+      match: mappedMatches[0] ?? null,
+      matches: mappedMatches,
       incoming: myIncoming
         ? {
             giftSent: Boolean(myIncoming.gift_sent),
@@ -328,24 +330,38 @@ export function registerSecretSantaRoutes(
     return { ok: true };
   });
 
-  // Santa marks gift as sent
+  // Santa marks gift as sent (preserves an existing note if none is sent from Discord buttons)
   app.post("/v1/secret-santa/:eventId/gift-sent", async (req: any, reply: any) => {
     const ctx = await requireGuildUser(req, reply);
     if (!ctx) return;
-    const note = z.object({ note: z.string().trim().max(300).default("") }).parse(req.body ?? {}).note;
+    const parsed = z.object({
+      note: z.string().trim().max(300).optional(),
+      recipientId: z.string().regex(/^\d{5,25}$/).optional(),
+    }).parse(req.body ?? {});
     const event = await activeEventForMember(String(req.params.eventId));
     if (!event || !["MATCHED", "REVEALED"].includes(event.status)) {
       return reply.code(409).send({ error: "not_matched", message: "Secret Santa matches have not been drawn yet." });
     }
-    const res = await db.query(
-      `UPDATE secret_santa_assignments
-       SET gift_sent=TRUE, gift_sent_at=COALESCE(gift_sent_at,NOW()), gift_sent_note=$3
-       WHERE event_id=$1 AND giver_id=$2 RETURNING recipient_id`,
-      [event.id, ctx.uid, note],
-    );
+    const args: any[] = [event.id, ctx.uid, parsed.note ?? null];
+    let sql = `UPDATE secret_santa_assignments
+       SET gift_sent=TRUE,
+           gift_sent_at=COALESCE(gift_sent_at,NOW()),
+           gift_sent_note=COALESCE($3, gift_sent_note)
+       WHERE event_id=$1 AND giver_id=$2`;
+    if (parsed.recipientId) {
+      args.push(parsed.recipientId);
+      sql += ` AND recipient_id=$4`;
+    }
+    sql += ` RETURNING recipient_id, gift_sent_note`;
+    const res = await db.query(sql, args);
     if (!res.rowCount) return reply.code(404).send({ error: "no_assignment", message: "You are not matched in this Secret Santa." });
     await notifyController(guildId, "panel", event.id);
-    await redis.publish("secret-santa:notify", JSON.stringify({ guildId, eventId: event.id, kind: "gift_sent", recipientId: res.rows[0].recipient_id, note })).catch(() => {});
+    for (const row of res.rows) {
+      await redis.publish(
+        "secret-santa:notify",
+        JSON.stringify({ guildId, eventId: event.id, kind: "gift_sent", recipientId: row.recipient_id, note: row.gift_sent_note ?? "" }),
+      ).catch(() => {});
+    }
     return { ok: true };
   });
 
@@ -386,6 +402,7 @@ export function registerSecretSantaRoutes(
         many<any>(
           `SELECT p.user_id, p.display_name, p.ign, p.backup_elf, p.joined_at, p.updated_at,
                   (LENGTH(TRIM(p.wishlist)) > 0) AS has_wishlist,
+                  COALESCE(g.assigned_count, 0)::int AS assigned_count,
                   COALESCE(g.gift_sent, FALSE) AS gift_sent,
                   g.gift_sent_at,
                   COALESCE(r.gift_received, FALSE) AS gift_received,
@@ -393,7 +410,16 @@ export function registerSecretSantaRoutes(
                   g.dm_delivered_at,
                   g.dm_last_error
            FROM secret_santa_participants p
-           LEFT JOIN secret_santa_assignments g ON g.event_id=p.event_id AND g.giver_id=p.user_id
+           LEFT JOIN (
+             SELECT event_id, giver_id,
+                    COUNT(*)::int AS assigned_count,
+                    BOOL_AND(gift_sent) AS gift_sent,
+                    MAX(gift_sent_at) AS gift_sent_at,
+                    CASE WHEN BOOL_AND(dm_delivered_at IS NOT NULL) THEN MAX(dm_delivered_at) ELSE NULL END AS dm_delivered_at,
+                    MAX(dm_last_error) FILTER (WHERE dm_delivered_at IS NULL) AS dm_last_error
+             FROM secret_santa_assignments
+             GROUP BY event_id, giver_id
+           ) g ON g.event_id=p.event_id AND g.giver_id=p.user_id
            LEFT JOIN secret_santa_assignments r ON r.event_id=p.event_id AND r.recipient_id=p.user_id
            WHERE p.event_id=$1
            ORDER BY LOWER(p.display_name), p.joined_at`,
@@ -447,9 +473,9 @@ export function registerSecretSantaRoutes(
     await db.query(
       `INSERT INTO secret_santa_events(id,guild_id,title,description,budget_note,status,allowed_role_ids,signup_closes_at,gift_deadline_at,channel_id,created_by)
        VALUES($1,$2,$3,$4,$5,$6,ARRAY(SELECT jsonb_array_elements_text($7::jsonb)),$8,$9,$10,$11)`,
-      [id, guildId, b.title, b.description, b.budgetNote, b.status, b.allowedRoleIds, b.signupClosesAt ?? null, b.giftDeadlineAt ?? null, b.channelId ?? null, uid],
+      [id, guildId, b.title, b.description, b.budgetNote, b.status, JSON.stringify(b.allowedRoleIds), b.signupClosesAt ?? null, b.giftDeadlineAt ?? null, b.channelId ?? null, uid],
     );
-    if (b.channelId) await notifyController(guildId, "panel", id);
+    if (b.channelId && b.status !== "DRAFT") await notifyController(guildId, "panel", id);
     return { ok: true, id };
   });
 
@@ -463,6 +489,7 @@ export function registerSecretSantaRoutes(
     const nextStatus = b.status && ["MATCHED", "REVEALED"].includes(existing.status) && b.status !== "ARCHIVED"
       ? existing.status
       : (b.status ?? existing.status);
+    const nextRoles = b.allowedRoleIds ?? (Array.isArray(existing.allowed_role_ids) ? existing.allowed_role_ids.map(String) : []);
 
     await db.query(
       `UPDATE secret_santa_events
@@ -474,15 +501,44 @@ export function registerSecretSantaRoutes(
         b.title ?? existing.title,
         b.description ?? existing.description,
         b.budgetNote ?? existing.budget_note,
-        b.allowedRoleIds ?? (Array.isArray(existing.allowed_role_ids) ? existing.allowed_role_ids.map(String) : []),
+        JSON.stringify(nextRoles),
         "signupClosesAt" in b ? (b.signupClosesAt ?? null) : existing.signup_closes_at,
         "giftDeadlineAt" in b ? (b.giftDeadlineAt ?? null) : existing.gift_deadline_at,
         "channelId" in b ? (b.channelId ?? null) : existing.channel_id,
         nextStatus,
       ],
     );
-    await notifyController(guildId, "panel", id);
+    if (nextStatus !== "DRAFT" || Boolean(existing.message_id)) await notifyController(guildId, "panel", id);
     return { ok: true };
+  });
+
+  app.delete("/v1/secret-santa/admin/events/:eventId/participants/:targetUserId", async (req: any, reply: any) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const id = String(req.params.eventId);
+    const targetUserId = z.string().regex(/^\d{5,25}$/).parse(req.params.targetUserId);
+    const ev = await oneOrNone<any>(`SELECT status FROM secret_santa_events WHERE guild_id=$1 AND id=$2`, [guildId, id]);
+    if (!ev) return reply.code(404).send({ error: "event_not_found" });
+    if (!["DRAFT", "SIGNUPS_OPEN"].includes(ev.status)) {
+      return reply.code(409).send({ error: "already_matched", message: "Participants cannot be removed after matches are drawn." });
+    }
+    await db.query(`DELETE FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`, [id, targetUserId]);
+    await db.query(`DELETE FROM secret_santa_exclusions WHERE event_id=$1 AND (user_a=$2 OR user_b=$2)`, [id, targetUserId]);
+    if (ev.status !== "DRAFT") await notifyController(guildId, "panel", id);
+    return { ok: true };
+  });
+
+  app.post("/v1/secret-santa/admin/events/:eventId/retry-dms", async (req: any, reply: any) => {
+    if (!(await requireAdmin(req, reply))) return;
+    const id = String(req.params.eventId);
+    const ev = await oneOrNone<any>(`SELECT status FROM secret_santa_events WHERE guild_id=$1 AND id=$2`, [guildId, id]);
+    if (!ev || ev.status !== "MATCHED") return reply.code(409).send({ error: "not_matched", message: "DM retry is only available while an event is MATCHED." });
+    const res = await db.query(
+      `UPDATE secret_santa_assignments SET dm_last_error=NULL
+       WHERE event_id=$1 AND dm_delivered_at IS NULL AND dm_last_error IS NOT NULL`,
+      [id],
+    );
+    await notifyController(guildId, "dispatch-matches", id);
+    return { ok: true, retried: res.rowCount ?? 0 };
   });
 
   app.post("/v1/secret-santa/admin/events/:eventId/exclusions", async (req: any, reply: any) => {
@@ -619,16 +675,16 @@ export function registerSecretSantaRoutes(
     return { ok: true, pairings };
   });
 
-  // Reassign a flaked Santa's recipient to a Backup Elf (or another chosen giver who does not already have this recipient)
+  // Reassign a flaked Santa's recipient to a Backup Elf (supports elves who already hold another match)
   app.post("/v1/secret-santa/admin/events/:eventId/reassign", async (req: any, reply: any) => {
     if (!(await requireAdmin(req, reply))) return;
     const id = String(req.params.eventId);
-    const uid = userId(req);
-    const { fromGiverId, toGiverId } = z.object({
+    const { fromGiverId, toGiverId, recipientId } = z.object({
       fromGiverId: z.string().regex(/^\d{5,25}$/),
       toGiverId: z.string().regex(/^\d{5,25}$/),
+      recipientId: z.string().regex(/^\d{5,25}$/).optional(),
     }).parse(req.body ?? {});
-    if (fromGiverId === toGiverId) return reply.code(400).send({ error: "same_user" });
+    if (fromGiverId === toGiverId) return reply.code(400).send({ error: "same_user", message: "Choose a different member as the replacement Santa." });
 
     const client = await pool.connect();
     try {
@@ -638,7 +694,14 @@ export function registerSecretSantaRoutes(
         await client.query("ROLLBACK");
         return reply.code(409).send({ error: "not_matched" });
       }
-      const oldAssign = (await client.query(`SELECT * FROM secret_santa_assignments WHERE event_id=$1 AND giver_id=$2 FOR UPDATE`, [id, fromGiverId])).rows[0];
+      const oldAssign = (
+        await client.query(
+          recipientId
+            ? `SELECT * FROM secret_santa_assignments WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3 FOR UPDATE`
+            : `SELECT * FROM secret_santa_assignments WHERE event_id=$1 AND giver_id=$2 ORDER BY gift_sent ASC LIMIT 1 FOR UPDATE`,
+          recipientId ? [id, fromGiverId, recipientId] : [id, fromGiverId],
+        )
+      ).rows[0];
       if (!oldAssign) {
         await client.query("ROLLBACK");
         return reply.code(404).send({ error: "assignment_not_found" });
@@ -647,10 +710,16 @@ export function registerSecretSantaRoutes(
         await client.query("ROLLBACK");
         return reply.code(409).send({ error: "self_match", message: "The replacement Santa cannot be assigned to themselves." });
       }
-      const existingNew = (await client.query(`SELECT 1 FROM secret_santa_assignments WHERE event_id=$1 AND giver_id=$2`, [id, toGiverId])).rows[0];
-      if (existingNew) {
+      const existingSame = (
+        await client.query(`SELECT 1 FROM secret_santa_assignments WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`, [
+          id,
+          toGiverId,
+          oldAssign.recipient_id,
+        ])
+      ).rows[0];
+      if (existingSame) {
         await client.query("ROLLBACK");
-        return reply.code(409).send({ error: "already_assigned", message: "That member already has an active Secret Santa assignment. Choose an unassigned Backup Elf or add them first." });
+        return reply.code(409).send({ error: "already_assigned", message: "That member already has this recipient." });
       }
       // Ensure replacement exists in participants so joins work cleanly.
       const displayName = await resolveDisplayName(toGiverId);
@@ -661,8 +730,8 @@ export function registerSecretSantaRoutes(
       await client.query(
         `UPDATE secret_santa_assignments
          SET giver_id=$3, dm_delivered_at=NULL, dm_last_error=NULL, wishlist_notified_at=NOW()
-         WHERE event_id=$1 AND giver_id=$2`,
-        [id, fromGiverId, toGiverId],
+         WHERE event_id=$1 AND recipient_id=$2`,
+        [id, oldAssign.recipient_id, toGiverId],
       );
       await client.query("COMMIT");
     } catch (err) {

@@ -212,6 +212,29 @@ test("127_secret_santa migration inserts and updates JSON-encoded allowed_role_i
       "00000000-0000-0000-0000-000000000001",
     ]);
     assert.deepEqual(updated.rows[0].allowed_role_ids, []);
+
+    const m142 = readFileSync(new URL("../../packages/db/migrations/142_secret_santa_backup_elf_multi.sql", import.meta.url), "utf8");
+    await pg.exec(m142);
+    // Backup Elf u1 can hold two distinct recipients (u2 and u3), but cannot duplicate a recipient or self-match.
+    await pg.query(
+      "INSERT INTO secret_santa_assignments(event_id,giver_id,recipient_id) VALUES ($1,'u1','u2'),($1,'u1','u3')",
+      ["00000000-0000-0000-0000-000000000001"],
+    );
+    const assigned = await pg.query(
+      "SELECT recipient_id FROM secret_santa_assignments WHERE event_id=$1 AND giver_id='u1' ORDER BY recipient_id",
+      ["00000000-0000-0000-0000-000000000001"],
+    );
+    assert.deepEqual(assigned.rows.map((r) => r.recipient_id), ["u2", "u3"]);
+    await assert.rejects(
+      pg.query("INSERT INTO secret_santa_assignments(event_id,giver_id,recipient_id) VALUES ($1,'u4','u2')", [
+        "00000000-0000-0000-0000-000000000001",
+      ]),
+    );
+    await assert.rejects(
+      pg.query("INSERT INTO secret_santa_assignments(event_id,giver_id,recipient_id) VALUES ($1,'u4','u4')", [
+        "00000000-0000-0000-0000-000000000001",
+      ]),
+    );
   } finally {
     await pg.close();
   }

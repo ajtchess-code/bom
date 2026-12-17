@@ -62,6 +62,16 @@ function memberRoleIds(interaction: any): string[] {
   return [];
 }
 
+async function resolveMemberRoleIds(interaction: any, client: Client): Promise<string[]> {
+  if (interaction.guildId && interaction.member?.roles) {
+    return memberRoleIds(interaction);
+  }
+  const guild = await client.guilds.fetch(guildId).catch(() => null);
+  const member = guild ? await guild.members.fetch(String(interaction.user.id)).catch(() => null) : null;
+  if (!member?.roles?.cache) return [];
+  return [...member.roles.cache.keys()].map(String);
+}
+
 function hasAllowedRole(userRoles: string[], allowedRoleIds: string[] | null | undefined): boolean {
   const allowed = (allowedRoleIds ?? []).map(String).filter(Boolean);
   if (!allowed.length) return true;
@@ -170,6 +180,7 @@ async function buildEventPanel(event: any) {
     buttons.push({ type: 2, style: 2, label: "Confirm Gift Received", custom_id: `ss:received:${event.id}` });
   } else if (event.status === "REVEALED") {
     buttons.push({ type: 2, style: 1, label: "View My Match", custom_id: `ss:match:${event.id}` });
+    buttons.push({ type: 2, style: 2, label: "Confirm Gift Received", custom_id: `ss:received:${event.id}` });
   }
   const url = dashboardUrl();
   if (url) buttons.push({ type: 2, style: 5, label: "Open Dashboard", url });
@@ -310,7 +321,7 @@ async function dispatchPendingMatchDms(client: Client, eventId?: string) {
   for (const r of rows) {
     const sections = formatMatchSections(r, r);
     const buttons: any[] = [
-      { type: 2, style: 3, label: "Mark Gift Sent", custom_id: `ss:sent:${r.event_id}` },
+      { type: 2, style: 3, label: "Mark Gift Sent", custom_id: `ss:sent:${r.event_id}:${r.recipient_id}` },
     ];
     if (url) buttons.push({ type: 2, style: 5, label: "Open Secret Santa Dashboard", url });
     const res = await sendSecretSantaDm(client, String(r.giver_id), {
@@ -320,13 +331,13 @@ async function dispatchPendingMatchDms(client: Client, eventId?: string) {
     });
     if (res.ok) {
       await db.query(
-        `UPDATE secret_santa_assignments SET dm_delivered_at=NOW(), dm_last_error=NULL, wishlist_notified_at=NOW() WHERE event_id=$1 AND giver_id=$2`,
-        [r.event_id, r.giver_id],
+        `UPDATE secret_santa_assignments SET dm_delivered_at=NOW(), dm_last_error=NULL, wishlist_notified_at=NOW() WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`,
+        [r.event_id, r.giver_id, r.recipient_id],
       );
     } else {
       await db.query(
-        `UPDATE secret_santa_assignments SET dm_last_error=$3 WHERE event_id=$1 AND giver_id=$2`,
-        [r.event_id, r.giver_id, String(res.code ?? res.error ?? "dm_failed").slice(0, 120)],
+        `UPDATE secret_santa_assignments SET dm_last_error=$4 WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`,
+        [r.event_id, r.giver_id, r.recipient_id, String(res.code ?? res.error ?? "dm_failed").slice(0, 120)],
       );
     }
   }
@@ -363,15 +374,15 @@ async function dispatchWishlistUpdateDms(client: Client, eventId?: string) {
       allowedMentions: { parse: [] },
     }).catch(() => {});
     await db.query(
-      `UPDATE secret_santa_assignments SET wishlist_notified_at=NOW() WHERE event_id=$1 AND giver_id=$2`,
-      [r.event_id, r.giver_id],
+      `UPDATE secret_santa_assignments SET wishlist_notified_at=NOW() WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`,
+      [r.event_id, r.giver_id, r.recipient_id],
     );
   }
 }
 
 async function sendGiftReminders(client: Client, eventId: string) {
   const rows = await many<any>(
-    `SELECT a.event_id, a.giver_id, e.title, e.gift_deadline_at, p.display_name
+    `SELECT a.event_id, a.giver_id, a.recipient_id, e.title, e.gift_deadline_at, p.display_name
      FROM secret_santa_assignments a
      JOIN secret_santa_events e ON e.id=a.event_id
      JOIN secret_santa_participants p ON p.event_id=a.event_id AND p.user_id=a.recipient_id
@@ -387,7 +398,7 @@ async function sendGiftReminders(client: Client, eventId: string) {
       r.gift_deadline_at ? `⏰ **Gift Deadline:** ${fmtDiscordTs(r.gift_deadline_at)}` : "",
       `Click **Mark Gift Sent** once you've delivered it, or check their wishlist on the Dashboard.`,
     ].filter(Boolean);
-    const buttons: any[] = [{ type: 2, style: 3, label: "Mark Gift Sent", custom_id: `ss:sent:${r.event_id}` }];
+    const buttons: any[] = [{ type: 2, style: 3, label: "Mark Gift Sent", custom_id: `ss:sent:${r.event_id}:${r.recipient_id}` }];
     if (url) buttons.push({ type: 2, style: 5, label: "Open Dashboard", url });
     const res = await sendSecretSantaDm(client, String(r.giver_id), {
       flags: MessageFlags.IsComponentsV2,
@@ -395,7 +406,7 @@ async function sendGiftReminders(client: Client, eventId: string) {
       allowedMentions: { parse: [] },
     });
     if (res.ok) sent++;
-    await db.query(`UPDATE secret_santa_assignments SET last_reminded_at=NOW() WHERE event_id=$1 AND giver_id=$2`, [r.event_id, r.giver_id]);
+    await db.query(`UPDATE secret_santa_assignments SET last_reminded_at=NOW() WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`, [r.event_id, r.giver_id, r.recipient_id]);
   }
   return { total: rows.length, sent };
 }
@@ -447,6 +458,7 @@ export function installSecretSanta(client: Client) {
       } catch {
         return;
       }
+      if (!client.isReady()) return;
       if (String(msg?.guildId) !== guildId) return;
       if (channel === "secret-santa:control") {
         const action = String(msg.action ?? "");
@@ -516,13 +528,14 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
       return true;
     }
     const allowed: string[] = Array.isArray(event.allowed_role_ids) ? event.allowed_role_ids.map(String) : [];
-    const eligible = hasAllowedRole(memberRoleIds(interaction), allowed);
+    const eligible = hasAllowedRole(await resolveMemberRoleIds(interaction, client), allowed);
     const me = await oneOrNone<any>(`SELECT * FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2`, [event.id, interaction.user.id]);
-    const match = await oneOrNone<any>(
+    const matches = await many<any>(
       `SELECT a.recipient_id, a.gift_sent, a.gift_received, p.display_name, p.ign, p.wishlist, p.avoid_list, p.notes
        FROM secret_santa_assignments a
        JOIN secret_santa_participants p ON p.event_id=a.event_id AND p.user_id=a.recipient_id
-       WHERE a.event_id=$1 AND a.giver_id=$2`,
+       WHERE a.event_id=$1 AND a.giver_id=$2
+       ORDER BY a.gift_sent ASC, LOWER(p.display_name)`,
       [event.id, interaction.user.id],
     );
     const incoming = await oneOrNone<any>(
@@ -534,15 +547,24 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
     );
 
     const url = dashboardUrl();
-    if (match) {
+    if (matches.length > 0) {
+      const sections: string[] = [];
       const buttons: any[] = [];
+      for (const [idx, m] of matches.entries()) {
+        sections.push(...formatMatchSections(event, m, idx === 0 ? incoming : undefined));
+      }
       if (event.status === "MATCHED") {
         buttons.push({ type: 2, style: 2, label: "Edit My Wishlist", custom_id: `ss:join:${event.id}` });
-        if (!match.gift_sent) buttons.push({ type: 2, style: 3, label: "Mark Gift Sent", custom_id: `ss:sent:${event.id}` });
-        if (incoming && !incoming.gift_received) buttons.push({ type: 2, style: 2, label: "Confirm Gift Received", custom_id: `ss:received:${event.id}` });
+        for (const m of matches.filter((x: any) => !x.gift_sent).slice(0, 3)) {
+          const label = matches.length > 1 ? `Mark Sent · ${m.display_name}`.slice(0, 80) : "Mark Gift Sent";
+          buttons.push({ type: 2, style: 3, label, custom_id: `ss:sent:${event.id}:${m.recipient_id}` });
+        }
+      }
+      if (["MATCHED", "REVEALED"].includes(event.status) && incoming && !incoming.gift_received) {
+        buttons.push({ type: 2, style: 2, label: "Confirm Gift Received", custom_id: `ss:received:${event.id}` });
       }
       if (url) buttons.push({ type: 2, style: 5, label: "Open Dashboard", url });
-      await editInteractionReply(interaction, { components: v2Card(0xc82333, formatMatchSections(event, match, incoming), buttons) });
+      await editInteractionReply(interaction, { components: v2Card(0xc82333, sections, buttons.slice(0, 5)) });
       return true;
     }
 
@@ -625,7 +647,7 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
 
   // Buttons: ss:join / ss:match / ss:sent / ss:received / ss:leave
   if (interaction.isButton() && interaction.customId.startsWith("ss:")) {
-    const [, action, eventId] = interaction.customId.split(":");
+    const [, action, eventId, recipientId] = interaction.customId.split(":");
     if (!eventId) return false;
     const replyFlags = interaction.guildId ? MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 : MessageFlags.IsComponentsV2;
 
@@ -643,8 +665,13 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
           await editInteractionReply(interaction, { components: v2Card(0xc82333, ["### Signups Closed", "Signups for this Secret Santa are already closed."]) });
           return true;
         }
+        if (event.signup_closes_at && Date.now() > Date.parse(event.signup_closes_at)) {
+          await deferInteractionReply(interaction, { flags: replyFlags });
+          await editInteractionReply(interaction, { components: v2Card(0xc82333, ["### Signups Closed", "The signup deadline for this Secret Santa has passed."]) });
+          return true;
+        }
         const allowed: string[] = Array.isArray(event.allowed_role_ids) ? event.allowed_role_ids.map(String) : [];
-        if (!hasAllowedRole(memberRoleIds(interaction), allowed)) {
+        if (!hasAllowedRole(await resolveMemberRoleIds(interaction, client), allowed)) {
           await deferInteractionReply(interaction, { flags: replyFlags });
           await editInteractionReply(interaction, {
             components: v2Card(0xc82333, [
@@ -671,11 +698,12 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
     }
 
     if (action === "match") {
-      const match = await oneOrNone<any>(
+      const matches = await many<any>(
         `SELECT a.recipient_id, a.gift_sent, a.gift_received, p.display_name, p.ign, p.wishlist, p.avoid_list, p.notes
          FROM secret_santa_assignments a
          JOIN secret_santa_participants p ON p.event_id=a.event_id AND p.user_id=a.recipient_id
-         WHERE a.event_id=$1 AND a.giver_id=$2`,
+         WHERE a.event_id=$1 AND a.giver_id=$2
+         ORDER BY a.gift_sent ASC, LOWER(p.display_name)`,
         [event.id, interaction.user.id],
       );
       const incoming = await oneOrNone<any>(
@@ -685,25 +713,38 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
          WHERE a.event_id=$1 AND a.recipient_id=$2`,
         [event.id, interaction.user.id, event.status],
       );
-      if (!match) {
+      if (!matches.length) {
         await editInteractionReply(interaction, {
           components: v2Card(0xc82333, ["### No Match Found", "You are not currently matched in this Secret Santa event."]),
         });
         return true;
       }
       const url = dashboardUrl();
+      const sections: string[] = [];
       const buttons: any[] = [];
-      if (event.status === "MATCHED" && !match.gift_sent) {
-        buttons.push({ type: 2, style: 3, label: "Mark Gift Sent", custom_id: `ss:sent:${event.id}` });
+      for (const [idx, m] of matches.entries()) {
+        sections.push(...formatMatchSections(event, m, idx === 0 ? incoming : undefined));
+      }
+      if (event.status === "MATCHED") {
+        for (const m of matches.filter((x: any) => !x.gift_sent).slice(0, 3)) {
+          const label = matches.length > 1 ? `Mark Sent · ${m.display_name}`.slice(0, 80) : "Mark Gift Sent";
+          buttons.push({ type: 2, style: 3, label, custom_id: `ss:sent:${event.id}:${m.recipient_id}` });
+        }
+      }
+      if (["MATCHED", "REVEALED"].includes(event.status) && incoming && !incoming.gift_received) {
+        buttons.push({ type: 2, style: 2, label: "Confirm Gift Received", custom_id: `ss:received:${event.id}` });
       }
       if (url) buttons.push({ type: 2, style: 5, label: "Open Dashboard", url });
-      await editInteractionReply(interaction, { components: v2Card(0xc82333, formatMatchSections(event, match, incoming), buttons) });
+      await editInteractionReply(interaction, { components: v2Card(0xc82333, sections, buttons.slice(0, 5)) });
       return true;
     }
 
     if (action === "sent") {
       try {
-        await apiCall(`/${event.id}/gift-sent`, interaction.user.id, { method: "POST", body: JSON.stringify({ note: "" }) });
+        await apiCall(`/${event.id}/gift-sent`, interaction.user.id, {
+          method: "POST",
+          body: JSON.stringify(recipientId ? { recipientId } : {}),
+        });
         await editInteractionReply(interaction, {
           components: v2Card(0x1f7a4c, ["### 🎁 Gift Marked as Sent!", "Your recipient has been notified anonymously that their gift is on the way. Merry Christmas!"]),
         });
