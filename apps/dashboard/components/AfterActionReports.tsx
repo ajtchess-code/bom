@@ -29,7 +29,7 @@ type Report = {
   pending: boolean;
 };
 type Channel = { id: string; name: string; category: string | null };
-const RESULT: Record<string, string> = { WIN: "Victory", LOSS: "Defeat", DRAW: "Draw" };
+const RESULT: Record<string, string> = { WIN: "Victory", LOSS: "Defeat", DRAW: "Draw", UNKNOWN: "Closed · No AAR" };
 type Show = "all" | "WIN" | "LOSS" | "DRAW" | "unwritten";
 
 const reportLink = (id: string) => `${typeof window === "undefined" ? "" : window.location.origin}/dashboard/after-action-reports?battle=${id}`;
@@ -78,6 +78,22 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
       setNotice("Link copied.");
     } catch {
       setNotice(reportLink(id));
+    }
+  }
+  async function closeWithoutScreenshots(r: Report) {
+    if (
+      !window.confirm(
+        `Close out ${r.port} without screenshots? It will be removed from the Discord pending list without posting an empty AAR to alliance chat.`,
+      )
+    )
+      return;
+    setError("");
+    try {
+      await api(`/port-battles/${r.id}/aar/close-without-screenshots`, { method: "POST", body: JSON.stringify({}) });
+      await load();
+      setNotice(`Closed out ${r.port} without screenshots.`);
+    } catch (e: any) {
+      setError(e.message);
     }
   }
 
@@ -167,9 +183,14 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
                   </button>
                 )}
                 {officer && !r.written && (
-                  <Link className="goldButton" href={`/dashboard/after-action-reports?battle=${r.id}`}>
-                    Write report
-                  </Link>
+                  <>
+                    <Link className="goldButton" href={`/dashboard/after-action-reports?battle=${r.id}`}>
+                      Write report
+                    </Link>
+                    <button type="button" className="outlineButton" onClick={() => void closeWithoutScreenshots(r)}>
+                      No screenshots
+                    </button>
+                  </>
                 )}
               </div>
             </li>

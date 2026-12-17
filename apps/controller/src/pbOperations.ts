@@ -10,12 +10,48 @@ const stamp=(v:any)=>{const n=Math.floor(new Date(v).getTime()/1000);return Numb
 const day=(d:Date,tz:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 const STICKY_DATE='2000-01-01';
 const STICKY_FOOTER_PREFIX='BOM sticky ';
+const V2_FLAG=32768;
+const STICKY_PAGE_SIZE=4;
 const isoDate=(v:any)=>{if(!v)return '';if(v instanceof Date)return v.toISOString().slice(0,10);return String(v).slice(0,10);};
-const payloadFingerprint=(p:any)=>createHash('sha256').update(JSON.stringify({embeds:p.embeds,components:p.components})).digest('hex');
+const escMd=(v:any)=>String(v??'').replace(/[\\*_`~|]/g,'\\$&');
+function normalizeV2Component(raw:any):any{
+ const c=typeof raw?.toJSON==='function'?raw.toJSON():raw;
+ if(!c||typeof c!=='object')return null;
+ if(c.type===10)return {type:10,content:String(c.content??'')};
+ if(c.type===14)return {type:14,divider:c.divider??true,spacing:c.spacing??1};
+ if(c.type===1)return {type:1,components:(c.components??[]).map(normalizeV2Component).filter(Boolean)};
+ if(c.type===2){
+  const out:any={type:2,style:Number(c.style)};
+  if(c.label!==undefined)out.label=c.label;
+  const cid=c.custom_id??c.customId;
+  if(cid)out.custom_id=String(cid);
+  if(c.url)out.url=String(c.url);
+  if(c.disabled)out.disabled=true;
+  return out;
+ }
+ if(c.type===17){
+  const out:any={type:17,components:(c.components??[]).map(normalizeV2Component).filter(Boolean)};
+  const accent=c.accent_color??c.accentColor;
+  if(accent!==undefined&&accent!==null)out.accent_color=accent;
+  return out;
+ }
+ return c;
+}
+function hasStickyMarker(comps:any):boolean{
+ if(!Array.isArray(comps))return false;
+ for(const raw of comps){
+  const c=typeof raw?.toJSON==='function'?raw.toJSON():raw;
+  if(!c)continue;
+  if(c.type===10&&String(c.content??'').includes(STICKY_FOOTER_PREFIX))return true;
+  if(Array.isArray(c.components)&&hasStickyMarker(c.components))return true;
+ }
+ return false;
+}
+const payloadFingerprint=(p:any)=>createHash('sha256').update(JSON.stringify({flags:Number(p.flags??0)&V2_FLAG,components:(p.components??[]).map(normalizeV2Component)})).digest('hex');
 function messageFingerprint(msg:any){
- const embeds=(msg.embeds??[]).map((e:any)=>({title:e.title??undefined,color:e.color??undefined,description:e.description??undefined,fields:(e.fields??[]).map((f:any)=>({name:f.name,value:f.value})),footer:e.footer?.text?{text:e.footer.text}:undefined}));
- const components=(msg.components??[]).map((r:any)=>({type:1,components:(r.components??[]).map((c:any)=>{const out:any={type:c.type,style:c.style,label:c.label};if(c.customId)out.custom_id=c.customId;if(c.url)out.url=c.url;return out;})}));
- return payloadFingerprint({embeds,components});
+ const flags=Number(msg.flags?.bitfield??msg.flags??0)&V2_FLAG;
+ const components=(msg.components??[]).map(normalizeV2Component);
+ return createHash('sha256').update(JSON.stringify({flags,components})).digest('hex');
 }
 export function nightlyCutoff(now:Date,tz:string,hour:number){let date=day(now,tz);const currentHour=Number(new Intl.DateTimeFormat('en-US',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(now));if(currentHour<hour)date=new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10);const [y,m,d]=date.split('-').map(Number),target=Date.UTC(y,m-1,d,hour);let value=target;for(let n=0;n<3;n++){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));const represented=Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute,+parts.second);value+=target-represented;}return {date,at:new Date(value)};}
 export function createPBOperations(client:any,guildId:string,api:any,manager:any){
@@ -36,6 +72,7 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
   if(!msg)return false;
   if(selfStickyIds.has(String(msg.id)))return true;
   if(Array.isArray(msg.embeds)&&msg.embeds.some((e:any)=>String(e?.footer?.text??'').startsWith(STICKY_FOOTER_PREFIX)))return true;
+  if(hasStickyMarker(msg.components))return true;
   return false;
  }
  async function digest(uid:string,force=false){
@@ -72,7 +109,7 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
       AND b.starts_at IS NOT NULL
       AND b.starts_at<=now()
       AND b.status IN('OPEN','CLOSED','FINISHED')
-      AND (r.report_submitted_at IS NULL OR r.result IS NULL OR r.result='UNKNOWN')
+      AND r.report_submitted_at IS NULL
     ORDER BY b.starts_at ASC,b.id ASC`,
    [guildId,cfg.activated_at],
   );
@@ -85,7 +122,7 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
     if(saved.length){await deleteSavedRows(guild,null,saved);await db.query('DELETE FROM pb_nightly_messages WHERE guild_id=$1 AND kind=$2',[guildId,kind]);}
     continue;
    }
-   const list=battles.filter((b:any)=>kind==='officer'?(b.report_submitted_at==null||!b.review_result||b.review_result==='UNKNOWN'):b.report_submitted_at==null);
+   const list=battles;
    if(!list.length&&!saved.length)continue;
    const channel=await guild.channels.fetch(String(channelId)).catch(()=>null);
    if(!channel?.isTextBased())continue;
@@ -108,40 +145,40 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
     .filter((r:any)=>isoDate(r.night)===STICKY_DATE&&String(r.channel_id)===String(channel.id))
     .sort((a:any,b:any)=>Number(a.page)-Number(b.page));
 
-   const pageCount=Math.ceil(list.length/5);
+   const pageCount=Math.ceil(list.length/STICKY_PAGE_SIZE);
    const payloads=Array.from({length:pageCount},(_,page)=>{
-    const group=list.slice(page*5,page*5+5);
+    const group=list.slice(page*STICKY_PAGE_SIZE,page*STICKY_PAGE_SIZE+STICKY_PAGE_SIZE);
     const marker=`${STICKY_FOOTER_PREFIX}${kind} ${page}`;
     const pageSuffix=pageCount>1?` (${page+1}/${pageCount})`:'';
-    const fields=group.map((b:any)=>{
+    const title=kind==='officer'?'Pending Port Battle Results & AARs':'After Action Reports & Screenshots Needed';
+    const description=kind==='officer'
+     ?'Select the winner, upload battle screenshots / AARs, or click **No Screenshots** if screenshots are lost. This card stays at the bottom until all battles are closed out.'
+     :'Upload battle report screenshots and submit AARs below. This card clears automatically once all reports are completed.';
+    const inner:any[]=[{type:10,content:`## ${title}${pageSuffix}\n${description}`}];
+    for(const b of group){
      const hasResult=Boolean(b.review_result&&b.review_result!=='UNKNOWN');
      const statusLine=kind==='officer'
-      ?(!hasResult?'\nStatus: **Needs winner & AAR screenshots**':`\nStatus: Marked **${b.review_result}** · Waiting for AAR & screenshots`)
+      ?(!hasResult?'\nStatus: **Needs winner & AAR screenshots**':`\nStatus: Marked **${escMd(b.review_result)}** · Waiting for AAR & screenshots`)
       :'';
-     return {name:b.port_name,value:`${b.attacker} vs ${b.defender}\n${stamp(b.starts_at)}${statusLine}`};
-    });
-    const components=group.map((b:any)=>{
+     inner.push({type:14,divider:true,spacing:1});
+     inner.push({type:10,content:`### ${escMd(b.port_name)}\n${escMd(b.attacker)} vs ${escMd(b.defender)} · ${stamp(b.starts_at)}${statusLine}`});
+     let btns:any[]=[];
      if(kind==='officer'){
-      const hasResult=Boolean(b.review_result&&b.review_result!=='UNKNOWN');
-      const aarBtn=base()?[{type:2,style:5,label:(hasResult?`Upload Screenshots / AAR · ${b.port_name}`:`Upload AAR`).slice(0,80),url:base()+`/dashboard/after-action-reports?battle=${b.id}`}]:[];
+      const aarBtn=base()?[{type:2,style:5,label:(hasResult?`Upload Screenshots / AAR · ${b.port_name}`:'Upload AAR').slice(0,80),url:base()+`/dashboard/after-action-reports?battle=${b.id}`}]:[];
+      const noShotBtn={type:2,style:2,label:(hasResult?'Close (No Screenshots)':'No Screenshots').slice(0,80),custom_id:`pbops:NO_AAR:${b.id}`};
       const resultBtns=!hasResult
        ?['WIN','DRAW','LOSS'].map((result,idx)=>({type:2,style:result==='WIN'?3:result==='LOSS'?4:2,label:(idx===0?`Win · ${b.port_name}`:result[0]+result.slice(1).toLowerCase()).slice(0,80),custom_id:`pbops:${result}:${b.id}`}))
        :[];
-      return row([...resultBtns,...aarBtn]);
+      btns=[...resultBtns,...aarBtn,noShotBtn].slice(0,5);
+     }else if(base()){
+      btns=[{type:2,style:5,label:`Upload AAR · ${b.port_name}`.slice(0,80),url:base()+`/dashboard/after-action-reports?battle=${b.id}`}];
      }
-     return row(base()?[{type:2,style:5,label:`Upload AAR · ${b.port_name}`.slice(0,80),url:base()+`/dashboard/after-action-reports?battle=${b.id}`}]:[]);
-    }).filter((r:any)=>r.components.length);
+     if(btns.length)inner.push(row(btns));
+    }
+    inner.push({type:10,content:`-# ${marker}`});
     return {
-     embeds:[{
-      title:(kind==='officer'?'Pending Port Battle Results & AARs':'After Action Reports & Screenshots Needed')+pageSuffix,
-      color:0xD6A83A,
-      description:kind==='officer'
-       ?'Select the winner and upload battle screenshots / AARs below. This prompt stays at the bottom until all battles are completed and submitted.'
-       :'Upload battle report screenshots and submit AARs below. This prompt clears automatically once all reports are submitted.',
-      fields,
-      footer:{text:marker},
-     }],
-     components,
+     flags:V2_FLAG,
+     components:[{type:17,accent_color:0xD6A83A,components:inner}],
      allowedMentions:{parse:[]},
     };
    });
@@ -150,7 +187,7 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
     ?await Promise.all(stickySaved.map((r:any)=>channel.messages.fetch(String(r.message_id)).catch((e:any)=>{if(Number(e.code)===10008)return null;throw e;})))
     :[];
 
-   let shouldRepost=existingMsgs.length!==payloads.length||existingMsgs.some((m:any)=>!m);
+   let shouldRepost=existingMsgs.length!==payloads.length||existingMsgs.some((m:any)=>!m||!(Number(m.flags?.bitfield??m.flags??0)&V2_FLAG));
    if(!shouldRepost&&existingMsgs.length>0){
     const lastId=String(existingMsgs[existingMsgs.length-1].id);
     const idSet=new Set(existingMsgs.map((m:any)=>String(m.id)));
@@ -161,7 +198,7 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
    if(!shouldRepost){
     for(let page=0;page<payloads.length;page++){
      const msg=existingMsgs[page],payload=payloads[page];
-     if(messageFingerprint(msg)!==payloadFingerprint(payload))await msg.edit(payload);
+     if(messageFingerprint(msg)!==payloadFingerprint(payload))await msg.edit({...payload,content:null,embeds:[]});
     }
    }else{
     for(const m of existingMsgs)if(m)await m.delete().catch(()=>{});
@@ -194,7 +231,8 @@ export function createPBOperations(client:any,guildId:string,api:any,manager:any
   if(action==='digest'){await i.deferReply(i.guildId?{flags:64}:{});await digest(i.user.id,true);await i.editReply('Your signup overview was refreshed.');return true;}
   if(action==='withdraw'){await i.deferReply({flags:64});const rows=await many<any>(`SELECT b.id,b.port_name FROM pb_battles b JOIN pb_signups s ON s.battle_id=b.id WHERE b.guild_id=$1 AND s.user_id=$2 AND b.status='OPEN' ORDER BY b.starts_at LIMIT 25`,[guildId,i.user.id]);await i.editReply({content:rows.length?'Choose the Port Battle you can no longer attend.':'You have no open signups.',components:rows.length?[row([{type:3,custom_id:'pbops:withdraw-choice',placeholder:'Choose signup to remove',options:rows.map(b=>({label:b.port_name,value:b.id}))}])]:[]});return true;}
   if(action==='withdraw-choice'){await i.deferReply({flags:64});await api(`/port-battles/${i.values[0]}/signup`,i.user.id,{method:'DELETE'});await i.editReply('Your signup was removed.');await digest(i.user.id,true);return true;}
-  if(['WIN','DRAW','LOSS'].includes(action)){if(i.guildId!==guildId||!await manager(i)){await i.reply({content:'Port Battle manager access required.',flags:64});return true;}await i.deferReply({flags:64});await api(`/port-battles/${battleId}/result`,i.user.id,{method:'POST',body:JSON.stringify({result:action,requireOpen:true})});await syncStickyPrompts();await i.editReply(`Battle marked **${action.toLowerCase()}**. Upload screenshots & submit the AAR to finish closing it out.`);return true;}
+  if(['WIN','DRAW','LOSS'].includes(action)){if(i.guildId!==guildId||!await manager(i)){await i.reply({content:'Port Battle manager access required.',flags:64});return true;}await i.deferReply({flags:64});await api(`/port-battles/${battleId}/result`,i.user.id,{method:'POST',body:JSON.stringify({result:action,requireOpen:true})});await syncStickyPrompts();await i.editReply(`Battle marked **${action.toLowerCase()}**. Upload screenshots & submit the AAR to finish closing it out (or click **Close (No Screenshots)** if you don't have screenshots).`);return true;}
+  if(action==='NO_AAR'){if(i.guildId!==guildId||!await manager(i)){await i.reply({content:'Port Battle manager access required.',flags:64});return true;}await i.deferReply({flags:64});await api(`/port-battles/${battleId}/aar/close-without-screenshots`,i.user.id,{method:'POST',body:JSON.stringify({})});await syncStickyPrompts();await i.editReply('Closed out this battle without screenshots and cleared it from the pending AAR list. You can still add screenshots later from Battle Reports.');return true;}
   return false;
  }
  return {sweep,interaction,syncStickyPrompts,stickyChannels,isStickyMessage};
