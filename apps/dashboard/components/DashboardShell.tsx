@@ -95,6 +95,8 @@ function sectionFor(pathname: string) {
     return { title: "Battle Review", subtitle: "Video and VOD Analysis" };
   if (pathname.startsWith("/dashboard/after-action-reports"))
     return { title: "After Action Reports", subtitle: "Battle History and Fleet Statistics" };
+  if (pathname.startsWith("/dashboard/courier"))
+    return { title: "Courier", subtitle: "Post cargo, plan your route and track deliveries" };
   if (pathname.startsWith("/dashboard/rankings"))
     return { title: "Rankings", subtitle: "Battle performance, ship splits, ratings and attendance" };
   if (pathname.startsWith("/dashboard/prep-review"))

@@ -26,6 +26,12 @@ async function loadSearchIndex(directory:string){
   searchCache={directory,expires:Date.now()+60_000,rows};
   return rows;
 }
+// Only item names are needed on the alliance courier board.
+export async function courierItemNames(){
+  const entries=await loadSearchIndex(root());
+  return entries.filter(r=>/^(Resources|Items|Trade_Goods|Weapons|Ammunition|Consumables|Equipment)$/i.test(r.table))
+    .map(r=>r.name).filter(name=>name && name.length<=80);
+}
 async function imageLookup(directory:string){
  await new GameWiki(directory).catalog();
  if(imageCache?.directory===directory&&imageCache.expires>Date.now())return imageCache.resolver;

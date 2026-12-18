@@ -66,6 +66,7 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   { key: "wiki", label: "WoSB Wiki", icon: "book", group: "World", tabs: [{ href: "/dashboard/wiki", label: "WoSB Wiki", feature: "wiki", match: ["/dashboard/ships"] }] },
   { key: "builds", label: "Build Library", icon: "ship", group: "World", tabs: [{ href: "/dashboard/ship-builder", label: "Build Library" }] },
+  { key: "courier", label: "Courier", icon: "parcel", group: "World", tabs: [{ href: "/dashboard/courier", label: "Courier" }] },
   { key: "map", label: "World Map", icon: "map", group: "World", tabs: [{ href: "/dashboard/map", label: "World Map" }] },
   {
     key: "members",
