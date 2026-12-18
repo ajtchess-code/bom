@@ -25,6 +25,7 @@ export type IconName =
   | "queue"
   | "history"
   | "book"
+  | "parcel"
   | "ship"
   | "map"
   | "hammer"
@@ -172,6 +173,7 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M20 4.5c-2.7-.8-5.3-.3-8 1.5v14c2.7-1.8 5.3-2.3 8-1.5v-14Z" />
     </>
   ),
+  parcel: <path d="m3 7 9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5v4" />,
   ship: (
     <>
       <path d="M3 15.5 5.5 20h13l2.5-4.5-9-3.5-9 3.5Z" />

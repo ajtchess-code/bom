@@ -12,7 +12,9 @@ import {registerAiGatewayRoutes} from "./aiGatewayRoutes.js";
 import Fastify from "fastify";
 import { randomUUID } from "node:crypto";
 import { z, ZodError } from "zod";
-import { db, many, oneOrNone } from "@bom/db";
+import {registerCourier} from './courier.js';
+import {PB_PORTS} from './pbPortTimers.js';
+import { db, many, oneOrNone, pool } from "@bom/db";
 import { redis, redisSub, getRoomState, queueItems, keys, stateBackend } from "@bom/redis";
 import { FILTER_PRESETS, MusicPermission, SkipMode, musicPreset } from "@bom/shared";
 import { configuredGuildId, dashboardAdminRole, discordAccess, discordContext, hasDashboardAdminAccess, hasMusicPermission } from "./authz.js";
@@ -22,7 +24,7 @@ import { registerAutomationSocialRoutes, startSocialEngine } from "./automationS
 import { bootstrapWikiSeed, registerWikiRoutes } from "./wiki.js";
 import {registerPrepReviewRoutes} from "./prepReview.js";
 import {registerWikiPortalRoutes} from "./wikiPortal.js";
-import {registerGameWiki} from "./gameWiki.js";
+import {registerGameWiki,courierItemNames} from "./gameWiki.js";
 import {registerWikiExtras} from "./wikiExtras.js";
 import {registerRoleAssignRoutes} from "./roleAssign.js";
 import {registerWosbWorkspaceRoutes} from "./wosbWorkspace.js";
@@ -148,6 +150,7 @@ app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!ui
  if(scope==='ALLIANCE'){req._dashboardScope={...access,allianceOnly:true,allianceScheduler:req._allianceScheduler};const path=String(req.url).split('?')[0];if(!allianceApiAllowed(path,req.method)&&!(req._allianceScheduler&&allianceSchedulerApiAllowed(path,req.method))&&!(path.startsWith('/v1/secret-santa')&&!path.startsWith('/v1/secret-santa/admin')))return reply.code(403).send({error:'alliance_dashboard_restricted'});return;}
  if(req._pbGrant&&!admin&&!pbAllyPathAllowed(String(req.url).split('?')[0],req.method))return reply.code(403).send({error:'port_battles_only'});
 });
+registerCourier(app,{pool,guildId,itemNames:courierItemNames,requireMember,userId,ports:PB_PORTS.map(p=>p.name)});
 registerBrandingRoutes(app,{guildId,requireAdmin,userId});
 registerSecretSantaRoutes(app,{guildId,requireAdmin,userId});
 registerFeatureRoutes(app,{guildId,requireMember,requireAdmin,requirePermission,userId});

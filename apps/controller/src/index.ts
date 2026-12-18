@@ -35,6 +35,7 @@ import {
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import sharp from "sharp";
+import {startCourier,pickUp} from './courier.js';
 import { many, oneOrNone, db, pool } from "@bom/db";
 import { redis, keys, enqueue, dequeue, dequeueByRequestId, removeQueueAt, replaceQueue, queueItems, getRoomState, publishWorkerCommand, setRoomState, streamTailId } from "@bom/redis";
 import {startPreset} from './musicPresets.js';
@@ -903,6 +904,7 @@ async function refreshLyricsPanels(roomId:string){
   for(const id of ids){const rec=await getEphemeral(id);if(!rec){await redis.srem(keys.lyricPanels(roomId),id);continue;}await editEphemeral(id,liveLyricsPanel(room,state,lyrics,rec.locale??room.language??"en-US"));}
 }
 
+client.once("clientReady",()=>startCourier(client,pool,guildId!,pbDashboardUrl(),sendBotDm));
 client.on("clientReady",async()=>{
   console.log(`Controller logged in as ${client.user?.tag}`); await syncCommands(); startEphemeralJanitor(); startFeedbackAutomation(client,guildId!);
   await ensureGuild();
@@ -1077,6 +1079,7 @@ client.on("interactionCreate",async interaction=>{
     if(interaction.isRepliable()&&'customId' in interaction&&String((interaction as any).customId).startsWith('pbprefs'))return void await interaction.reply({content:'Saved ships per rate are gone. You now choose your roles each time you sign up: press **Sign up** on a battle.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
     const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:'));
     if(interaction.guildId!==guildId&&!allowDm)return;
+    if(interaction.isStringSelectMenu()&&cid.startsWith('courier:claim:'))return void await pickUp(interaction,wosbApi,pbDashboardUrl());
     if(await handleEventDonationRequests(interaction))return;
     if(await handleEventDonations(interaction,redis))return;
     if(await handleSecretSantaInteraction(interaction,client))return;
@@ -1515,7 +1518,8 @@ const publishGuildVoice=async()=>{try{
 }catch(error){console.warn('[voice-presence] snapshot failed',error);}};
 client.on('voiceStateUpdate',()=>{void publishGuildVoice();});
 const voiceSnapshotTimer=setInterval(()=>void publishGuildVoice(),12_000);voiceSnapshotTimer.unref();
-client.once('clientReady',()=>{void publishGuildVoice();});
+if(client.isReady())void publishGuildVoice();
+else client.once('clientReady',()=>{void publishGuildVoice();});
 const platformHeartbeat=async()=>{try{await redis.set(`platform:heartbeat:controller:${guildId}`,JSON.stringify({service:"controller",at:Date.now(),user:client.user?.tag??null,ready:client.isReady()}),"EX",45);}catch{}};
 await platformHeartbeat();const platformHeartbeatTimer=setInterval(()=>void platformHeartbeat(),15_000);platformHeartbeatTimer.unref();
 setTimeout(()=>void portBattleSweep(),2500);

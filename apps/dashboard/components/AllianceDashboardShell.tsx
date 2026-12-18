@@ -16,6 +16,7 @@ export default function AllianceDashboardShell({ children, season = null }: { ch
           {[
             ["/dashboard/port-battles", "Port Battles"],
             ["/dashboard/diplomacy", "Guilds & Alliances"],
+            ["/dashboard/courier", "Courier"],
             ["/dashboard/music", "Music"],
             ...(season === "christmas" ? [["/dashboard/secret-santa", "Secret Santa"]] : []),
           ].map(([href, label]) => (

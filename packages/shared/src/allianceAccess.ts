@@ -1,6 +1,9 @@
 /** Default-deny API and page surface for a dashboard alliance-role account. */
-export function allianceDashboardPath(path:string){return ['/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
+export function allianceDashboardPath(path:string){return ['/dashboard/courier','/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
 export function allianceApiAllowed(path:string,method:string){
+ if(path==='/v1/wosb/courier')return method==='GET'||method==='POST';
+ if(path==='/v1/wosb/courier/catalogue')return method==='GET';
+ if(/^\/v1\/wosb\/courier\/[a-f0-9-]{36}\/(claim|release|cancel|complete)$/i.test(path))return method==='POST';
  if(path==='/v1/secret-santa/current'&&method==='GET')return true;
  if(/^\/v1\/secret-santa\/[a-f0-9-]{36}\/signup$/i.test(path)&&['POST','DELETE'].includes(method))return true;
  if(/^\/v1\/secret-santa\/[a-f0-9-]{36}\/(gift-sent|gift-received)$/i.test(path)&&method==='POST')return true;
@@ -25,9 +28,10 @@ export function allianceSchedulerApiAllowed(path:string,method:string){
  if(path==='/v1/wosb/alliance-webhooks')return ['GET','POST'].includes(method);
  if(/^\/v1\/wosb\/alliance-webhooks\/[a-f0-9-]{36}$/i.test(path))return method==='DELETE';
  if(/^\/v1\/wosb\/alliance-webhooks\/[a-f0-9-]{36}\/sync$/i.test(path))return method==='POST';
- const action=/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}(\/.*)?$/i.exec(path)?.[1]??null;
- if(!/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}/i.test(path))return false;
- if(action===null)return method==='PATCH';
+ const battle=/^\/v1\/wosb\/port-battles\/[a-f0-9-]{36}(\/.*)?$/i.exec(path);
+ if(!battle)return false;
+ const action=battle[1];
+ if(!action)return method==='PATCH';
  if(method==='GET')return action==='/cancellation-status';
  if(method==='POST')return ['/cancel','/reschedule','/guests','/manager-signup','/undo-last-assignment','/result'].includes(action);
  return method==='PUT'&&(/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
