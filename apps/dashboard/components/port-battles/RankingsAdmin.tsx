@@ -9,25 +9,18 @@ import styles from "./RankingsAdmin.module.css";
 
 type AdminPlayer = {
   playerKey: string;
-  discordUserId: string | null;
   name: string;
-  discordName: string | null;
-  username: string | null;
   ignAliases: string[];
   side: "ALLY" | "ENEMY";
-  isBomMember: boolean;
   battles: number;
   detectedGuildTag: string | null;
   manualGuildTag: string | null;
   guildTag: string | null;
   rating: string | null;
   ratingSource: string | null;
-  unlinked: boolean;
 };
 
 type FilterTab = "all" | "battles" | "allies" | "bom" | "missing" | "manual" | "enemies";
-
-const CUSTOM_VALUE = "__CUSTOM__";
 
 export default function RankingsAdmin() {
   const [section, setSection] = useState<"guilds" | "import">("guilds");
@@ -46,7 +39,6 @@ export default function RankingsAdmin() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [savingKey, setSavingKey] = useState<string | null>(null);
-  const [customDrafts, setCustomDrafts] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     try {
@@ -79,25 +71,20 @@ export default function RankingsAdmin() {
         body: JSON.stringify({ playerKey: p.playerKey, guildTag: cleaned }),
       });
       const updatedTag: string | null = res.guildTag ?? null;
-      setPlayers((prev) =>
-        prev?.map((x) => {
-          if (x.playerKey !== p.playerKey) return x;
-          return {
-            ...x,
-            manualGuildTag: updatedTag,
-            guildTag: updatedTag ?? x.detectedGuildTag ?? null,
-          };
-        }) ?? null,
+      setPlayers(
+        (prev) =>
+          prev?.map((x) => {
+            if (x.playerKey !== p.playerKey) return x;
+            return {
+              ...x,
+              manualGuildTag: updatedTag,
+              guildTag: updatedTag ?? x.detectedGuildTag ?? null,
+            };
+          }) ?? null,
       );
       if (updatedTag && !allianceGuilds.includes(updatedTag) && !catalogueGuilds.includes(updatedTag)) {
         setCatalogueGuilds((prev) => [...prev, updatedTag].sort((a, b) => a.localeCompare(b)));
       }
-      setCustomDrafts((prev) => {
-        if (!(p.playerKey in prev)) return prev;
-        const copy = { ...prev };
-        delete copy[p.playerKey];
-        return copy;
-      });
       setNotice(
         updatedTag
           ? `Assigned [${updatedTag}] to ${stripDuplicateGuildPrefix(p.name, updatedTag)}.`
@@ -115,8 +102,8 @@ export default function RankingsAdmin() {
     return {
       all: players.length,
       battles: players.filter((p) => p.battles > 0).length,
-      allies: players.filter((p) => p.side === "ALLY" && !p.isBomMember).length,
-      bom: players.filter((p) => p.isBomMember || p.guildTag === "BOM").length,
+      allies: players.filter((p) => p.side === "ALLY" && p.guildTag !== "BOM").length,
+      bom: players.filter((p) => p.guildTag === "BOM").length,
       missing: players.filter((p) => !p.guildTag).length,
       manual: players.filter((p) => Boolean(p.manualGuildTag)).length,
       enemies: players.filter((p) => p.side === "ENEMY").length,
@@ -133,15 +120,15 @@ export default function RankingsAdmin() {
     const q = query.trim().toLowerCase();
     return (players ?? []).filter((p) => {
       if (tab === "battles" && p.battles <= 0) return false;
-      if (tab === "allies" && (p.side !== "ALLY" || p.isBomMember)) return false;
-      if (tab === "bom" && !p.isBomMember && p.guildTag !== "BOM") return false;
+      if (tab === "allies" && (p.side !== "ALLY" || p.guildTag === "BOM")) return false;
+      if (tab === "bom" && p.guildTag !== "BOM") return false;
       if (tab === "missing" && p.guildTag) return false;
       if (tab === "manual" && !p.manualGuildTag) return false;
       if (tab === "enemies" && p.side !== "ENEMY") return false;
       if (guildFilter === "__NONE__" && p.guildTag) return false;
       if (guildFilter && guildFilter !== "__NONE__" && p.guildTag !== guildFilter) return false;
       if (!q) return true;
-      const hay = `${p.name} ${p.discordName ?? ""} ${p.username ?? ""} ${p.ignAliases.join(" ")} ${p.guildTag ?? ""}`.toLowerCase();
+      const hay = `${p.name} ${p.ignAliases.join(" ")} ${p.guildTag ?? ""}`.toLowerCase();
       return hay.includes(q);
     });
   }, [players, query, tab, guildFilter]);
@@ -151,10 +138,7 @@ export default function RankingsAdmin() {
       <header className={styles.head}>
         <div>
           <h2>Rankings — Player Guild Assignments</h2>
-          <p>
-            Manually set or override the guild tag for any tracked captain or Discord ally. OCR screenshots don&apos;t show allied
-            guild tags, so assignments saved here apply across Rankings, Guild filters, Ratings Roster, and future battle scans.
-          </p>
+          <p>Choose a guild for each in-game name. The assignment applies to rankings and the ratings roster across battles.</p>
         </div>
         <div className={styles.headActions}>
           <Link href="/dashboard/rankings" className="outlineButton">
@@ -188,195 +172,134 @@ export default function RankingsAdmin() {
       </div>
 
       {section === "import" ? (
-        <RankingsBatchImport
-          allianceGuilds={allianceGuilds}
-          catalogueGuilds={catalogueGuilds}
-          onImported={load}
-        />
+        <RankingsBatchImport allianceGuilds={allianceGuilds} catalogueGuilds={catalogueGuilds} onImported={load} />
       ) : (
         <>
           <div className={styles.toolbar}>
-        <input
-          type="search"
-          className={styles.search}
-          placeholder="Search captain, @username, IGN, or guild…"
-          aria-label="Search captain, username, IGN, or guild"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <select
-          className={styles.guildFilter}
-          aria-label="Filter by guild"
-          value={guildFilter}
-          onChange={(e) => setGuildFilter(e.target.value)}
-        >
-          <option value="">All guilds</option>
-          <option value="__NONE__">No guild assigned</option>
-          {representedGuilds.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-        {counts && (
-          <div className={styles.tabs} role="group" aria-label="Player filter">
-            {(
-              [
-                ["all", `Everyone · ${counts.all}`],
-                ["battles", `In Rankings · ${counts.battles}`],
-                ["allies", `Allies · ${counts.allies}`],
-                ["bom", `BOM · ${counts.bom}`],
-                ["missing", `Needs Guild · ${counts.missing}`],
-                ["manual", `Manual Overrides · ${counts.manual}`],
-                ["enemies", `Enemies · ${counts.enemies}`],
-              ] as [FilterTab, string][]
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                className={tab === k ? "goldButton" : "outlineButton"}
-                aria-pressed={tab === k}
-                onClick={() => setTab(k)}
-              >
-                {label}
-              </button>
-            ))}
+            <input
+              type="search"
+              className={styles.search}
+              placeholder="Search captain, IGN, or guild…"
+              aria-label="Search captain, IGN, or guild"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select
+              className={styles.guildFilter}
+              aria-label="Filter by guild"
+              value={guildFilter}
+              onChange={(e) => setGuildFilter(e.target.value)}
+            >
+              <option value="">All guilds</option>
+              <option value="__NONE__">No guild assigned</option>
+              {representedGuilds.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+            {counts && (
+              <div className={styles.tabs} role="group" aria-label="Player filter">
+                {(
+                  [
+                    ["all", `Everyone · ${counts.all}`],
+                    ["battles", `In Rankings · ${counts.battles}`],
+                    ["allies", `Allies · ${counts.allies}`],
+                    ["bom", `BOM · ${counts.bom}`],
+                    ["missing", `Needs Guild · ${counts.missing}`],
+                    ["manual", `Manual Overrides · ${counts.manual}`],
+                    ["enemies", `Enemies · ${counts.enemies}`],
+                  ] as [FilterTab, string][]
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={tab === k ? "goldButton" : "outlineButton"}
+                    aria-pressed={tab === k}
+                    onClick={() => setTab(k)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {error && (
-        <p role="alert" className={styles.error}>
-          {error}
-        </p>
-      )}
-      {notice && (
-        <p role="status" className={styles.notice}>
-          {notice}
-        </p>
-      )}
+          {error && (
+            <p role="alert" className={styles.error}>
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className={styles.notice}>
+              {notice}
+            </p>
+          )}
 
-      {!players ? (
-        !error && <p className={styles.muted}>Loading captains…</p>
-      ) : !shown.length ? (
-        <p className={styles.muted}>No captains match these filters.</p>
-      ) : (
-        <div className={styles.tableScroll}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Captain</th>
-                <th>Rating</th>
-                <th className={styles.num}>PBs</th>
-                <th>Detected</th>
-                <th>Assigned Guild</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((p) => {
-                const isCustom = p.playerKey in customDrafts;
-                const selectVal = isCustom
-                  ? CUSTOM_VALUE
-                  : p.manualGuildTag
-                    ? p.manualGuildTag
-                    : "";
-                const inKnownSelectList =
-                  !p.manualGuildTag ||
-                  allianceGuilds.includes(p.manualGuildTag) ||
-                  catalogueGuilds.includes(p.manualGuildTag);
-                const busy = savingKey === p.playerKey;
-                const cleanTitle = stripDuplicateGuildPrefix(p.name, p.guildTag);
+          {!players ? (
+            !error && <p className={styles.muted}>Loading captains…</p>
+          ) : !shown.length ? (
+            <p className={styles.muted}>No captains match these filters.</p>
+          ) : (
+            <div className={styles.tableScroll}>
+              <table className={styles.table}>
+                <thead>
+                  <tr>
+                    <th>Captain</th>
+                    <th>Rating</th>
+                    <th className={styles.num}>PBs</th>
+                    <th>Detected</th>
+                    <th>Assigned Guild</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((p) => {
+                    const selectVal = p.manualGuildTag ?? "";
+                    const inKnownSelectList =
+                      !p.manualGuildTag ||
+                      allianceGuilds.includes(p.manualGuildTag) ||
+                      catalogueGuilds.includes(p.manualGuildTag);
+                    const busy = savingKey === p.playerKey;
+                    const cleanTitle = stripDuplicateGuildPrefix(p.name, p.guildTag);
 
-                return (
-                  <tr key={p.playerKey}>
-                    <td>
-                      <div className={styles.playerCell}>
-                        <span className={styles.playerTitle}>
-                          {p.guildTag && <span className={styles.guildChip}>[{p.guildTag}]</span>}
-                          <strong>{cleanTitle}</strong>
-                          {p.side === "ENEMY" && <span className={styles.enemyPill}>Enemy</span>}
-                          {p.unlinked && <span className={styles.unlinkedPill}>Unlinked</span>}
-                          {p.isBomMember && <span className={styles.bomPill}>BOM Role</span>}
-                        </span>
-                        <span className={styles.subLine}>
-                          {p.username ? `@${p.username}` : p.side === "ENEMY" ? "Enemy captain" : "Not linked to Discord"}
-                          {p.ignAliases.length > 0 ? ` · IGN: ${p.ignAliases.join(", ")}` : ""}
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      {p.rating ? (
-                        <span className={styles.rating} data-rating={p.rating} title={p.ratingSource === "manual" ? "Manual override" : "Auto from AARs"}>
-                          {p.rating}
-                        </span>
-                      ) : (
-                        <span className={styles.muted}>—</span>
-                      )}
-                    </td>
-                    <td className={styles.num}>{p.battles}</td>
-                    <td>
-                      {p.detectedGuildTag ? (
-                        <span className={styles.detectedTag}>{p.detectedGuildTag}</span>
-                      ) : (
-                        <span className={styles.muted}>None</span>
-                      )}
-                    </td>
-                    <td>
-                      <div className={styles.guildControls}>
-                        {isCustom ? (
-                          <>
-                            <input
-                              type="text"
-                              className={styles.customInput}
-                              placeholder="TAG (e.g. FAT)"
-                              aria-label={`Custom guild tag for ${cleanTitle}`}
-                              maxLength={20}
-                              value={customDrafts[p.playerKey] ?? ""}
-                              onChange={(e) =>
-                                setCustomDrafts((prev) => ({
-                                  ...prev,
-                                  [p.playerKey]: e.target.value,
-                                }))
-                              }
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.preventDefault();
-                                  void saveGuild(p, customDrafts[p.playerKey] ?? "");
-                                } else if (e.key === "Escape") {
-                                  setCustomDrafts((prev) => {
-                                    const copy = { ...prev };
-                                    delete copy[p.playerKey];
-                                    return copy;
-                                  });
-                                }
-                              }}
-                              disabled={busy}
-                            />
-                            <button
-                              type="button"
-                              className="goldButton"
-                              disabled={busy || !normalizePlayerGuildTag(customDrafts[p.playerKey] ?? "")}
-                              onClick={() => void saveGuild(p, customDrafts[p.playerKey] ?? "")}
+                    return (
+                      <tr key={p.playerKey}>
+                        <td>
+                          <div className={styles.playerCell}>
+                            <span className={styles.playerTitle}>
+                              {p.guildTag && <span className={styles.guildChip}>[{p.guildTag}]</span>}
+                              <strong>{cleanTitle}</strong>
+                              {p.side === "ENEMY" && <span className={styles.enemyPill}>Enemy</span>}
+                            </span>
+                            <span className={styles.subLine}>
+                              {p.side === "ENEMY" ? "Enemy captain" : "Friendly captain"}
+                              {p.ignAliases.length > 0 ? ` · IGN: ${p.ignAliases.join(", ")}` : ""}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          {p.rating ? (
+                            <span
+                              className={styles.rating}
+                              data-rating={p.rating}
+                              title={p.ratingSource === "manual" ? "Manual override" : "Auto from AARs"}
                             >
-                              Save
-                            </button>
-                            <button
-                              type="button"
-                              className="outlineButton"
-                              disabled={busy}
-                              onClick={() =>
-                                setCustomDrafts((prev) => {
-                                  const copy = { ...prev };
-                                  delete copy[p.playerKey];
-                                  return copy;
-                                })
-                              }
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <>
+                              {p.rating}
+                            </span>
+                          ) : (
+                            <span className={styles.muted}>—</span>
+                          )}
+                        </td>
+                        <td className={styles.num}>{p.battles}</td>
+                        <td>
+                          {p.detectedGuildTag ? (
+                            <span className={styles.detectedTag}>{p.detectedGuildTag}</span>
+                          ) : (
+                            <span className={styles.muted}>None</span>
+                          )}
+                        </td>
+                        <td>
+                          <div className={styles.guildControls}>
                             <select
                               className={styles.guildSelect}
                               aria-label={`Guild assignment for ${cleanTitle}`}
@@ -384,19 +307,10 @@ export default function RankingsAdmin() {
                               disabled={busy}
                               onChange={(e) => {
                                 const val = e.target.value;
-                                if (val === CUSTOM_VALUE) {
-                                  setCustomDrafts((prev) => ({
-                                    ...prev,
-                                    [p.playerKey]: p.manualGuildTag ?? p.detectedGuildTag ?? "",
-                                  }));
-                                  return;
-                                }
                                 void saveGuild(p, val || null);
                               }}
                             >
-                              <option value="">
-                                Auto ({p.detectedGuildTag ?? "None"})
-                              </option>
+                              <option value="">Auto ({p.detectedGuildTag ?? "None"})</option>
                               {!inKnownSelectList && p.manualGuildTag && (
                                 <option value={p.manualGuildTag}>{p.manualGuildTag}</option>
                               )}
@@ -418,7 +332,6 @@ export default function RankingsAdmin() {
                                   ))}
                                 </optgroup>
                               )}
-                              <option value={CUSTOM_VALUE}>Custom tag…</option>
                             </select>
                             {p.manualGuildTag && (
                               <>
@@ -433,17 +346,15 @@ export default function RankingsAdmin() {
                                 </button>
                               </>
                             )}
-                          </>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </section>

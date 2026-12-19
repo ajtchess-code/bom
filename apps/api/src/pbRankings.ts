@@ -1,3 +1,5 @@
+import {registerPublicRankings,submissionSchema} from './pbPublicRankings.js';
+import {periodSchema, ratingTransaction, registerRankingReset, mergeCaptains} from './pbRankingPeriod.js';
 import { buildDictionary, dictionaryVersion, digest, evidence, journal, protectRows, readState, registerOcrReview, reviewSchema, summarize } from './pbOcrReview.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -17,7 +19,7 @@ import {
   determineFriendlySide,
   extractIgnGuildTag,
   groupExtractedScreenshots,
-  matchScoreboardSide,
+  rankingPoints, captainKey,
   mergeScoreboardParts,
   normalizeGuildTag,
   normalizeIgn,
@@ -25,9 +27,8 @@ import {
   portBattleSignupGuildTags,
   ratingToAnchorScore,
   resolveCatalogueGuild,
-  scoreToLetterRating,
+
   type ExtractedScreenshot,
-  type IgnCandidate,
   type SideStatsSummary,
 } from '@bom/shared';
 import { AAR_MAX_IMAGES, decodeImage } from './pbAar.js';
@@ -43,6 +44,8 @@ export async function ensureRankingsSchema() {
     schemaReady = (async () => {
       await db.query(await readFile(migrationPath, 'utf8'));
       await db.query(reviewSchema);
+      await db.query(periodSchema);
+      await db.query(submissionSchema);
       await db.query(`
         ALTER TABLE pb_player_ratings ADD COLUMN IF NOT EXISTS manual_anchor_score numeric(6,2);
         ALTER TABLE pb_player_ratings ADD COLUMN IF NOT EXISTS manual_battles_at_set integer;
@@ -161,59 +164,9 @@ function resolveEnemyInfo(
   return { enemyGuildTag, enemyFaction: rawFaction || null };
 }
 
-function buildCandidates(args: {
-  links: any[];
-  profiles: any[];
-  signups: any[];
-  members: any[];
-}): IgnCandidate[] {
-  const out: IgnCandidate[] = [];
-  for (const l of args.links) {
-    const key = normalizeIgn(l.ign_key);
-    if (!key) continue;
-    out.push({
-      discordUserId: l.discord_user_id ? String(l.discord_user_id) : null,
-      playerKey: String(l.player_key),
-      key,
-      source: 'manual_link',
-      guildTag: l.guild_tag ?? null,
-    });
-  }
-  for (const p of args.profiles) {
-    const uid = String(p.user_id);
-    if (p.captain_name) {
-      const k = normalizeIgn(p.captain_name);
-      if (k) out.push({ discordUserId: uid, playerKey: uid, key: k, source: 'profile_ign', guildTag: extractIgnGuildTag(p.display_name) });
-    }
-    if (p.display_name) {
-      const k = normalizeIgn(p.display_name);
-      if (k) out.push({ discordUserId: uid, playerKey: uid, key: k, source: 'discord_nick', guildTag: extractIgnGuildTag(p.display_name) });
-    }
-    if (p.username) {
-      const k = normalizeIgn(p.username);
-      if (k) out.push({ discordUserId: uid, playerKey: uid, key: k, source: 'discord_nick', guildTag: null });
-    }
-  }
-  for (const s of args.signups) {
-    const uid = s.user_id ? String(s.user_id) : null;
-    const pKey = uid ?? `guest:${normalizeIgn(s.guest_name ?? s.display_name)}`;
-    const tag = extractIgnGuildTag(s.display_name) ?? (s.guild_tag && s.guild_tag !== 'ALLY' ? String(s.guild_tag).toUpperCase() : null);
-    for (const raw of [s.display_name, s.guest_name]) {
-      const k = normalizeIgn(raw);
-      if (k) out.push({ discordUserId: uid, playerKey: pKey, key: k, source: 'signup', guildTag: tag, confirmed: Boolean(s.confirmed_ship && !s.fleet_pending) });
-    }
-  }
-  for (const m of args.members) {
-    if (m.user?.bot || !m.user?.id) continue;
-    const uid = String(m.user.id);
-    const nick = m.nick ?? m.user.global_name ?? m.user.username;
-    const tag = extractIgnGuildTag(nick);
-    for (const raw of [m.nick, m.user.global_name, m.user.username]) {
-      const k = normalizeIgn(raw);
-      if (k) out.push({ discordUserId: uid, playerKey: uid, key: k, source: 'discord_nick', guildTag: tag });
-    }
-  }
-  return out;
+
+function guildOptions(guilds:any[]){
+  return [...new Set(['BOM',...guilds.map(g=>normalizePlayerGuildTag(g.tag)),...portBattleSignupGuildTags(guilds).map(t=>normalizePlayerGuildTag(t))].filter((x):x is string=>!!x))].sort();
 }
 
 export async function recomputeAutoRatings(
@@ -221,40 +174,36 @@ export async function recomputeAutoRatings(
   options: { forceManual?: boolean; onlyPlayerKeys?: string[] } = {},
 ) {
   await ensureRankingsSchema();
-  const [rows, allAllyRows, profilesRows, existing] = await Promise.all([
+  return ratingTransaction(pool,guildId,async tx=>{
+  const many=async<T,>(sql:string,args:any[])=> (await tx.query(sql,args)).rows as T[];
+  const [rows, existing] = await Promise.all([
     many<any>(
-      `SELECT s.battle_id, s.player_key, s.discord_user_id, s.ign, s.damage, s.kills, s.deaths, s.rank_in_side,
+      `SELECT s.battle_id, s.side, s.player_key, s.ign, s.damage, s.kills, s.deaths, s.rank_in_side,
               s.created_at AS stat_created_at, b.starts_at
-       FROM pb_aar_player_stats s
+       FROM pb_ranked_stats s
        LEFT JOIN pb_battles b ON b.id = s.battle_id
-       WHERE s.guild_id=$1 AND s.side='ALLY' AND (s.discord_user_id IS NOT NULL OR s.player_key LIKE 'guest:%')
+       WHERE s.guild_id=$1
        ORDER BY COALESCE(b.starts_at, s.created_at) ASC, s.created_at ASC`,
       [guildId],
     ),
     many<any>(
-      `SELECT battle_id, damage, kills FROM pb_aar_player_stats WHERE guild_id=$1 AND side='ALLY'`,
-      [guildId],
-    ),
-    many<any>('SELECT user_id, display_name, username, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
-    many<any>(
       `SELECT player_key, rating, source, auto_score, auto_battles,
               manual_anchor_score, manual_battles_at_set, manual_set_at, updated_at
-       FROM pb_player_ratings WHERE guild_id=$1`,
+       FROM pb_player_ratings WHERE guild_id=$1 AND player_key LIKE 'ign:%'`,
       [guildId],
     ),
   ]);
 
-  const profileMap = new Map(profilesRows.map((p) => [String(p.user_id), p]));
 
   // Side averages per battle so each battle score is normalized against that battle's peer fleet.
   const sideByBattle = new Map<string, SideStatsSummary>();
   const agg = new Map<string, { count: number; dmg: number; kills: number }>();
-  for (const r of allAllyRows) {
-    const cur = agg.get(r.battle_id) ?? { count: 0, dmg: 0, kills: 0 };
+  for (const r of rows) {
+    const cur = agg.get(r.battle_id+":"+r.side) ?? { count: 0, dmg: 0, kills: 0 };
     cur.count += 1;
     cur.dmg += Number(r.damage) || 0;
     cur.kills += Number(r.kills) || 0;
-    agg.set(r.battle_id, cur);
+    agg.set(r.battle_id+":"+r.side, cur);
   }
   for (const [bid, a] of agg) {
     sideByBattle.set(bid, {
@@ -267,9 +216,8 @@ export async function recomputeAutoRatings(
   const entriesByPlayer = new Map<string, Array<{ perf: number; at: number }>>();
   const namesByPlayer = new Map<string, Set<string>>();
   for (const r of rows) {
-    const key = String(r.discord_user_id ?? r.player_key);
-    if (!/^(\d{15,22}|guest:.+)$/.test(key)) continue;
-    const summary = sideByBattle.get(r.battle_id) ?? { count: 1, avgDamage: 1, avgKills: 1 };
+    const key = String(r.player_key);
+    const summary = sideByBattle.get(r.battle_id+":"+r.side) ?? { count: 1, avgDamage: 1, avgKills: 1 };
     const perf = computeBattlePerformanceScore(
       {
         damage: Number(r.damage) || 0,
@@ -279,17 +227,13 @@ export async function recomputeAutoRatings(
       },
       summary,
     );
-    const at = Date.parse(String(r.stat_created_at ?? '')) || 0;
+    const at = Date.parse(String(r.starts_at ?? r.stat_created_at ?? '')) || 0;
     const list = entriesByPlayer.get(key) ?? [];
     list.push({ perf, at });
     entriesByPlayer.set(key, list);
 
     const names = namesByPlayer.get(key) ?? new Set<string>();
     if (r.ign) names.add(String(r.ign));
-    const prof = r.discord_user_id ? profileMap.get(String(r.discord_user_id)) : null;
-    if (prof?.captain_name) names.add(String(prof.captain_name));
-    if (prof?.display_name) names.add(String(prof.display_name));
-    if (prof?.username) names.add(String(prof.username));
     namesByPlayer.set(key, names);
   }
 
@@ -337,7 +281,7 @@ export async function recomputeAutoRatings(
       if (postManualEntries.length === 0) {
         // No new OCR battles since manual adjustment yet: keep the officer's manual rating untouched.
         if (Number(prev.auto_score ?? -1) !== autoScore || Number(prev.auto_battles ?? 0) !== entries.length) {
-          await db.query(`UPDATE pb_player_ratings SET auto_score=$3, auto_battles=$4 WHERE guild_id=$1 AND player_key=$2`, [
+          await tx.query(`UPDATE pb_player_ratings SET auto_score=$3, auto_battles=$4 WHERE guild_id=$1 AND player_key=$2`, [
             guildId,
             playerKey,
             autoScore,
@@ -365,7 +309,7 @@ export async function recomputeAutoRatings(
       continue;
     }
 
-    await db.query(
+    await tx.query(
       `INSERT INTO pb_player_ratings(guild_id, player_key, rating, source, auto_score, auto_battles, updated_by, updated_at)
        VALUES($1, $2, $3, 'auto', $4, $5, 'aar-rankings', now())
        ON CONFLICT(guild_id, player_key) DO UPDATE SET
@@ -387,7 +331,7 @@ export async function recomputeAutoRatings(
   if (!options.onlyPlayerKeys) {
     for (const prev of existing) {
       if (prev.source === 'auto' && prev.manual_anchor_score == null && !entriesByPlayer.has(String(prev.player_key))) {
-        await db.query(
+        await tx.query(
           `DELETE FROM pb_player_ratings WHERE guild_id=$1 AND player_key=$2 AND source='auto' AND manual_anchor_score IS NULL`,
           [guildId, prev.player_key],
         );
@@ -400,6 +344,7 @@ export async function recomputeAutoRatings(
     void redis.publish('pb:live', JSON.stringify({ battleId: null, kind: 'ratings', at: Date.now() })).catch(() => {});
   }
   return { updated: changed, totalAutoPlayers: entriesByPlayer.size };
+  });
 }
 
 const inFlightBattleParses = new Map<string, Promise<any>>();
@@ -411,7 +356,6 @@ export async function parseBattleAarScreenshots(
     force?: boolean;
     catalogue: () => Promise<any>;
     pbGuildCatalogue: (raw: any) => any[];
-    guildMembersFn?: () => Promise<any[]>;
     flipSides?: boolean;
     preview?: boolean;
     actor?: string;
@@ -436,7 +380,6 @@ async function parseBattleAarScreenshotsInner(
     force?: boolean;
     catalogue: () => Promise<any>;
     pbGuildCatalogue: (raw: any) => any[];
-    guildMembersFn?: () => Promise<any[]>;
     flipSides?: boolean;
     preview?: boolean;
     actor?: string;
@@ -517,39 +460,26 @@ async function parseBattleAarScreenshotsInner(
       return {status:'no_scoreboard'};
     }
 
-    const aliases=buildDictionary(await many<any>('SELECT * FROM pb_ocr_aliases WHERE guild_id=$1 ORDER BY created_at DESC',[guildId]));
-    const history=await many<any>(`SELECT ign_key,player_key,discord_user_id,max(guild_tag) guild_tag FROM pb_aar_player_stats
-      WHERE guild_id=$1 AND battle_id<>$2 AND side='ALLY' AND discord_user_id IS NOT NULL AND match_method IN ('profile_ign','manual_link','signup')
-      GROUP BY ign_key,player_key,discord_user_id HAVING count(distinct battle_id)>=2`,[guildId,battleId]);
-    const [cfg, diplomacyRow, timerRow, cat, links, guildOverrides, profiles, signups, members] = await Promise.all([
+    const aliases=buildDictionary(await many<any>(`SELECT side,raw_key,raw_name,canonical,pb_captain_key(canonical) player_key,guild_tag FROM pb_ocr_aliases WHERE guild_id=$1 ORDER BY created_at DESC`,[guildId]));
+    const [cfg, diplomacyRow, timerRow, cat, history, submitted] = await Promise.all([
       oneOrNone<any>('SELECT guild_catalog, game_time_offset_minutes FROM pb_discord_settings WHERE guild_id=$1', [guildId]),
       oneOrNone<any>('SELECT data FROM wosb_diplomacy WHERE guild_id=$1', [guildId]),
       oneOrNone<any>('SELECT window_hour FROM pb_port_timers WHERE guild_id=$1 AND port_key=$2', [guildId, battle.port_key]),
       opts.catalogue(),
-      many<any>('SELECT * FROM pb_player_ign_links WHERE guild_id=$1', [guildId]),
-      many<any>('SELECT player_key, guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1', [guildId]),
-      many<any>('SELECT user_id, display_name, username, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
-      many<any>(
-        `SELECT s.id, s.user_id, s.guest_name, s.display_name, s.confirmed_ship, s.fleet_pending, s.guild_tag, s.ships, b.ship_key AS build_ship_key
-         FROM pb_signups s LEFT JOIN ship_builds b ON b.id=s.build_id
-         WHERE s.guild_id=$1 AND s.battle_id=$2`,
-        [guildId, battleId],
-      ),
-      opts.guildMembersFn ? opts.guildMembersFn().catch(() => []) : Promise.resolve([]),
+      many<any>(`SELECT pb_captain_key(ign) k FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id<>$2
+        AND NOT EXISTS(SELECT 1 FROM pb_public_submissions u WHERE u.battle_id=pb_aar_player_stats.battle_id)
+        GROUP BY pb_captain_key(ign) HAVING bool_and(side='ALLY')`,[guildId,battleId]),
+      oneOrNone<any>('SELECT left_tag,right_tag FROM pb_public_submissions WHERE guild_id=$1 AND battle_id=$2',[guildId,battleId]),
     ]);
 
     const guilds = opts.pbGuildCatalogue(cfg?.guild_catalog);
     const diplomacyData = jsonVal<any>(diplomacyRow?.data, {});
     const { enemyGuildTag, enemyFaction } = resolveEnemyInfo(battle, guilds, diplomacyData);
     const shipsByKey = shipLookupMap(cat?.ships ?? []);
-    const candidates = buildCandidates({ links:links.filter(l=>l.side==='ALLY'), profiles, signups, members });
-    const liveKeys=new Set(candidates.map(c=>c.key));
-    for(const h of history)if(!liveKeys.has(h.ign_key))candidates.push({key:h.ign_key,playerKey:h.player_key,discordUserId:h.discord_user_id,guildTag:h.guild_tag,source:'discord_nick'});
-
-    const leftMatches = matchScoreboardSide(merged.left, candidates);
-    const rightMatches = matchScoreboardSide(merged.right, candidates);
-    const leftMatchCount = leftMatches.filter(m => m.method !== 'unmatched').length;
-    const rightMatchCount = rightMatches.filter(m => m.method !== 'unmatched').length;
+    const friendly=new Set(history.map(h=>h.k));
+    const tags=new Set(portBattleSignupGuildTags(guilds).map(t=>t.toUpperCase()));
+    const countKnown=(rows:typeof merged.left)=>rows.filter(r=>friendly.has(captainKey(r.ign))||tags.has(extractIgnGuildTag(r.ign)??'')).length;
+    const leftMatchCount=countKnown(merged.left),rightMatchCount=countKnown(merged.right);
 
     const effectiveReviewResult = review?.result && review.result !== 'UNKNOWN' ? review.result : null;
     let friendlySide: 'left' | 'right';
@@ -558,25 +488,13 @@ async function parseBattleAarScreenshotsInner(
     } else if ((existingMeta?.friendly_side === 'left' || existingMeta?.friendly_side === 'right')) {
       friendlySide = existingMeta.friendly_side;
     } else {
-      friendlySide = determineFriendlySide(merged, { left: leftMatchCount, right: rightMatchCount }, effectiveReviewResult);
+      friendlySide = submitted ? "left" : determineFriendlySide(merged, { left: leftMatchCount, right: rightMatchCount }, effectiveReviewResult);
     }
 
     const allyList = friendlySide === 'left' ? merged.left : merged.right;
-    const allyMatches = friendlySide === 'left' ? leftMatches : rightMatches;
     const enemyList = friendlySide === 'left' ? merged.right : merged.left;
 
-    const signupByUser = new Map<string, any>();
-    const signupByKey = new Map<string, any>();
-    for (const s of signups) {
-      if (s.user_id) signupByUser.set(String(s.user_id), s);
-      const k1 = normalizeIgn(s.display_name);
-      if (k1) signupByKey.set(k1, s);
-      const k2 = normalizeIgn(s.guest_name);
-      if (k2) signupByKey.set(k2, s);
-    }
     const oldOverrideByKey = new Map(baseline.stats.map((o) => [`${o.side}:${o.ign_key}`, o]));
-    const linkByKey = new Map(links.map((l) => [String(l.ign_key), l]));
-    const guildOverrideByPlayer = new Map(guildOverrides.map((o) => [String(o.player_key), String(o.guild_tag)]));
 
     const timerHour =
       gameHourFromStartsAt(battle.starts_at, Number(cfg?.game_time_offset_minutes ?? 60)) ??
@@ -594,56 +512,22 @@ async function parseBattleAarScreenshotsInner(
     }
     const friendlyWon = (effectiveReviewResult ?? merged.outcome) === 'WIN';
     const hasAdmiralMedal = Boolean(merged.topMedal && /admiral/i.test(merged.topMedal));
-    const ownerTag = battleOwnerGuildTag(battle, guilds);
 
     let unmatchedAllyCount = 0;
 
     const prepareRows = (list: typeof allyList, side: 'ALLY' | 'ENEMY') =>
       list.map((r, index) => {
         const isReporter = Boolean((reporterKey && r.ignKey === reporterKey) || (r.highlighted && side === 'ALLY'));
-        const saved = linkByKey.get(r.ignKey);
-        const manualLink = saved?.side===side?saved:null;
+        const proof=evidence(r.reads??[],sources,r,list.length);
         const aliasKey=side+':'+r.ignKey;
         const alias=aliases.get(aliasKey);
-        const rawMatch =
-          side === 'ALLY'
-            ? allyMatches[index]
-            : manualLink
-              ? {
-                  discordUserId: manualLink.discord_user_id ? String(manualLink.discord_user_id) : null,
-                  playerKey: String(manualLink.player_key),
-                  method: 'manual_link' as const,
-                  confidence: 1,
-                  guildTag: manualLink.guild_tag ?? null,
-                }
-              : { discordUserId: null, playerKey: null, method: 'unmatched' as const, confidence: 0, guildTag: null };
-
-        const proof=evidence(r.reads??[],sources,r,list.length);
-        // A spelling correction alone cannot establish Discord ownership.
-        const spellingOnly = alias?.player_key?.startsWith('unlinked:');
-        const canonicalMatch = spellingOnly && side === 'ALLY'
-          ? matchScoreboardSide([{ign:alias.canonical}],candidates)[0] : null;
-        const resolved = canonicalMatch ?? (alias ? {
-          discordUserId:alias.discord_user_id, playerKey:alias.player_key, method:'manual_link' as const,
-          confidence:1, guildTag:alias.guild_tag,
-        } : null);
-        const tag = extractIgnGuildTag(r.ign);
-        const aliasConflict = aliases.has(aliasKey) && (!alias ||
-          (rawMatch.playerKey && rawMatch.method !== 'fuzzy' && rawMatch.playerKey !== resolved?.playerKey) ||
-          (alias.guild_tag && tag && alias.guild_tag !== tag) ||
-          list.some((other,j) => j !== index && (
-            aliases.get(side+':'+other.ignKey)?.player_key === alias.player_key ||
-            (resolved?.playerKey && (side === 'ALLY' ? allyMatches[j].playerKey : linkByKey.get(other.ignKey)?.player_key) === resolved.playerKey)
-          )));
-        if (aliasConflict) proof.flags.push('Conflicting aliases');
-        const learned = !manualLink && !aliasConflict && alias;
-        const match = manualLink ? rawMatch : aliasConflict ?
-          {discordUserId:null,playerKey:null,method:'unmatched',confidence:0,guildTag:null} :
-          learned && resolved ? resolved : rawMatch;
-        const playerKey = match.playerKey ?? (learned ? learned.player_key :
-          side === 'ALLY' ? `unlinked:${r.ignKey}` : `enemy:${r.ignKey}`);
-
-        const signup = (match.discordUserId ? signupByUser.get(match.discordUserId) : null) ?? signupByKey.get(r.ignKey) ?? null;
+        const tag=extractIgnGuildTag(r.ign);
+        const conflict=aliases.has(aliasKey)&&(!alias||captainKey(alias.raw_name)!==captainKey(r.ign)||
+          (alias.guild_tag&&tag&&alias.guild_tag!==tag)||list.some((o,j)=>j!==index&&
+          (captainKey(o.ign)===alias.player_key||aliases.get(side+':'+o.ignKey)?.player_key===alias.player_key)));
+        if(conflict) proof.flags.push('Conflicting aliases');
+        const learned=conflict?null:alias;
+        const playerKey=captainKey(learned?.canonical??r.ign);
         const old = oldOverrideByKey.get(`${side}:${r.ignKey}`);
 
         let shipName: string | null = old?.ship_name ?? null;
@@ -655,30 +539,12 @@ async function parseBattleAarScreenshotsInner(
             shipRate = directRepShip.rate;
           }
         }
-        if (!shipName && signup?.build_ship_key) {
-          const bShip = resolveShipInfo(signup.build_ship_key, shipsByKey);
-          shipName = bShip.name;
-          shipRate = bShip.rate;
-        }
         if (shipRate === null && side === 'ALLY' && battle.rate) {
           shipRate = Number(battle.rate);
         }
 
-        const manualGuild =
-          guildOverrideByPlayer.get(playerKey) ??
-          (match.discordUserId ? guildOverrideByPlayer.get(match.discordUserId) : null) ??
-          null;
-
-        const guildTag =
-          side === 'ENEMY'
-            ? manualGuild ?? old?.guild_tag ?? extractIgnGuildTag(r.ign) ?? enemyGuildTag ?? null
-            : manualGuild ??
-              old?.guild_tag ??
-              manualLink?.guild_tag ??
-              extractIgnGuildTag(r.ign) ??
-              match.guildTag ??
-              (signup?.guild_tag && signup.guild_tag !== 'ALLY' ? String(signup.guild_tag).toUpperCase() : null) ??
-              (match.discordUserId ? ownerTag : null);
+        const externalTag=submitted?((side==='ALLY')===(friendlySide==='left')?submitted.left_tag:submitted.right_tag):null;
+        const guildTag=old?.guild_tag??tag??learned?.guild_tag??externalTag??(side==='ENEMY'?enemyGuildTag:null);
 
         const isFleetAdmiral =
           r.rankInSide === 1 &&
@@ -694,7 +560,7 @@ async function parseBattleAarScreenshotsInner(
           proof,
           verified:{},
           ignKey: r.ignKey,
-          discordUserId: match.discordUserId,
+          discordUserId: null as string|null,
           playerKey,
           guildTag,
           rankInSide: r.rankInSide,
@@ -704,18 +570,19 @@ async function parseBattleAarScreenshotsInner(
           deaths: r.deaths,
           shipName,
           shipRate,
-          fleetRole: side === 'ALLY' ? signup?.confirmed_ship ?? null : null,
+          fleetRole: old?.fleet_role??null,
           isReporter,
           isFleetAdmiral,
-          matchMethod: match.method,
-          matchConfidence: match.confidence,
+          matchMethod: learned?'manual_link':'unmatched',
+          matchConfidence: learned?1:0,
         };
       });
 
     const prepared = [...prepareRows(allyList, 'ALLY'), ...prepareRows(enemyList, 'ENEMY')];
 
     const missing=protectRows(prepared,baseline.stats,!!opts.flipSides);
-    unmatchedAllyCount=prepared.filter(r=>r.side==='ALLY'&&r.matchMethod==='unmatched').length;
+    for(const row of prepared){row.playerKey=captainKey(row.ign);row.discordUserId=null;}
+    unmatchedAllyCount=prepared.filter(r=>r.side==='ALLY'&&!r.guildTag).length;
     const tx = await pool.connect();
     let committed = false;
     try {
@@ -838,11 +705,15 @@ export type RankingsDeps = {
   isOfficer: (access: any, uid: string) => Promise<boolean>;
   catalogue: () => Promise<any>;
   pbGuildCatalogue: (raw: any) => any[];
-  guildMembersForRatings: () => Promise<any[]>;
+  requireAdmin:(req:any,reply:any)=>Promise<any>;
+  canReset:(uid:string)=>Promise<boolean>;
 };
 
 export function registerRankings(app: any, deps: RankingsDeps) {
-  const { guildId, requireMember, pbManager, userId, isOfficer, catalogue, pbGuildCatalogue, guildMembersForRatings } = deps;
+  const { guildId, requireMember, pbManager, userId, isOfficer, catalogue, pbGuildCatalogue } = deps;
+  registerRankingReset(app,{...deps,pool,ensure:ensureRankingsSchema,notify:()=>{
+    void redis.publish('pb:live',JSON.stringify({battleId:null,kind:'ratings',at:Date.now()})).catch(()=>{});
+  }});
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const okId = (v: any) => UUID.test(String(v ?? ''));
 
@@ -866,7 +737,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       void parseBattleAarScreenshots(guildId, battleId, {
         catalogue,
         pbGuildCatalogue,
-        guildMembersFn: guildMembersForRatings,
       }).catch((err) => console.warn('[pb-rankings] parse failed', battleId, err));
     }, delayMs);
     t.unref?.();
@@ -910,7 +780,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
           force, actor, preview:force||Boolean(await oneOrNone('SELECT 1 FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2 LIMIT 1',[guildId,row.battle_id])),
           catalogue,
           pbGuildCatalogue,
-          guildMembersFn: guildMembersForRatings,
         });
         backfillState.processedBattles++;
         if (res.status === 'error') {
@@ -944,39 +813,28 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       ? String(q.side ?? 'ALLY').toUpperCase()
       : 'ALLY';
 
-    const [statsRows, attRows, ratingsRows, guildOverridesRows, profilesRows, cfg] = await Promise.all([
+    const [statsRows, ratingsRows, guildOverridesRows, cfg] = await Promise.all([
       many<any>(
         `SELECT s.*,
                 b.port_name, b.port_key, b.attacker, b.defender, b.starts_at, b.rate AS battle_rate, b.team_size,
                 r.result AS battle_result,
                 m.battle_size_label, m.enemy_guild_tag, m.enemy_faction, m.timer_hour, m.extracted_outcome
-         FROM pb_aar_player_stats s
+         FROM pb_ranked_stats s
          JOIN pb_battles b ON b.id=s.battle_id
          LEFT JOIN pb_battle_reviews r ON r.battle_id=s.battle_id
          LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=s.battle_id
          WHERE s.guild_id=$1 AND b.status NOT IN ('CANCELLED','DELETED')`,
         [guildId],
       ),
-      many<any>(
-        `SELECT a.battle_id, a.user_id, a.outcome, a.minutes_late, b.port_name, b.starts_at, b.rate, b.team_size,
-                b.attacker, b.defender, b.signup_guild, m.timer_hour, m.battle_size_label, m.enemy_guild_tag, m.enemy_faction
-         FROM pb_attendance_outcomes a
-         JOIN pb_battles b ON b.id=a.battle_id
-         LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=a.battle_id
-         WHERE a.guild_id=$1 AND a.outcome IN ('ATTENDED','LATE') AND b.status NOT IN ('CANCELLED','DELETED')`,
-        [guildId],
-      ),
       officer
         ? many<any>('SELECT player_key, rating, source, auto_score, auto_battles, manual_anchor_score FROM pb_player_ratings WHERE guild_id=$1', [guildId])
         : Promise.resolve([]),
       many<any>('SELECT player_key, guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1', [guildId]),
-      many<any>('SELECT user_id, display_name, username, captain_name, avatar_url FROM member_profiles WHERE guild_id=$1', [guildId]),
       oneOrNone<any>('SELECT game_time_offset_minutes, guild_catalog FROM pb_discord_settings WHERE guild_id=$1', [guildId]),
     ]);
 
     const offsetMinutes = Number(cfg?.game_time_offset_minutes ?? 60);
     const guilds = pbGuildCatalogue(cfg?.guild_catalog);
-    const profileMap = new Map(profilesRows.map((p) => [String(p.user_id), p]));
     const ratingMap = new Map(ratingsRows.map((r) => [String(r.player_key), r]));
     const guildOverrideMap = new Map(guildOverridesRows.map((o) => [String(o.player_key), String(o.guild_tag)]));
 
@@ -1030,11 +888,11 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       );
       const effectiveGuildTag =
         guildOverrideMap.get(String(s.player_key)) ??
-        (s.discord_user_id ? guildOverrideMap.get(String(s.discord_user_id)) : null) ??
         s.guild_tag ??
         null;
       return {
         ...s,
+        side:s.external_battle?"ENEMY":s.side,
         guild_tag: effectiveGuildTag,
         effectiveTimer: timerHour,
         effectiveSize: sizeLabel,
@@ -1102,35 +960,24 @@ export function registerRankings(app: any, deps: RankingsDeps) {
 
     const filtered = sideScoped.filter(rowMatchesSlice);
 
-    // Attendance map across both parsed scoreboards and pb_attendance_outcomes (when viewing ALLY or ALL).
+    // Only scoreboard appearances count as ranking attendance.
     const attByPlayer = new Map<
       string,
       {
         battles: Set<string>;
-        outcomeBattles: Set<string>;
         ports: Set<string>;
         timers: Set<number>;
-        onTime: number;
-        late: number;
         lastAt: number;
       }
     >();
-    const touchAtt = (pKey: string, battleId: string, portName: string | null, timer: number | null, startsAt: any, isLate?: boolean) => {
+    const touchAtt = (pKey: string, battleId: string, portName: string | null, timer: number | null, startsAt: any) => {
       const entry = attByPlayer.get(pKey) ?? {
         battles: new Set<string>(),
-        outcomeBattles: new Set<string>(),
         ports: new Set<string>(),
         timers: new Set<number>(),
-        onTime: 0,
-        late: 0,
         lastAt: 0,
       };
       entry.battles.add(battleId);
-      if (isLate !== undefined && !entry.outcomeBattles.has(battleId)) {
-        entry.outcomeBattles.add(battleId);
-        if (isLate === true) entry.late++;
-        else entry.onTime++;
-      }
       if (portName) entry.ports.add(portName);
       if (timer !== null && Number.isInteger(timer)) entry.timers.add(timer);
       const t = startsAt ? Date.parse(startsAt) : 0;
@@ -1141,28 +988,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     for (const r of filtered) {
       touchAtt(String(r.player_key), String(r.battle_id), r.port_name, r.effectiveTimer, r.starts_at);
     }
-    if (sideFilter !== 'ENEMY') {
-      for (const a of attRows) {
-        const timerHour = a.timer_hour != null ? Number(a.timer_hour) : gameHourFromStartsAt(a.starts_at, offsetMinutes);
-        const sizeLabel = a.battle_size_label ?? (a.team_size ? `${a.team_size}v${a.team_size}` : null);
-        // Apply compatible battle-level filters to attendance records as well.
-        if (fShip || fRole) continue;
-        if (fRate !== null && (a.rate == null || Number(a.rate) !== fRate)) continue;
-        if (fPort && String(a.port_name ?? '').toLowerCase() !== fPort) continue;
-        if (fSize && String(sizeLabel ?? '').toLowerCase() !== fSize) continue;
-        if (fEnemyGuild && String(a.enemy_guild_tag ?? '').toLowerCase() !== fEnemyGuild) continue;
-        if (fFaction && String(a.enemy_faction ?? '').toLowerCase() !== fFaction) continue;
-        if (fTimer !== null && (timerHour == null || Number(timerHour) !== fTimer)) continue;
-        if (Number.isFinite(fFrom) && a.starts_at && Date.parse(a.starts_at) < fFrom) continue;
-        if (Number.isFinite(fTo) && a.starts_at && Date.parse(a.starts_at) > fTo) continue;
-
-        touchAtt(String(a.user_id), String(a.battle_id), a.port_name, timerHour, a.starts_at, a.outcome === 'LATE');
-      }
-    }
-
     type PlayerAcc = {
       playerKey: string;
-      discordUserId: string | null;
       side: 'ALLY' | 'ENEMY';
       igns: Set<string>;
       guildTags: Map<string, number>;
@@ -1196,7 +1023,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       if (!acc) {
         acc = {
           playerKey: pKey,
-          discordUserId: r.discord_user_id ? String(r.discord_user_id) : null,
           side: r.side,
           igns: new Set<string>(),
           guildTags: new Map(),
@@ -1220,6 +1046,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         playersMap.set(pKey, acc);
       }
       acc.igns.add(String(r.ign));
+      acc.igns.add(String(r.raw_ign));
       bumpMap(acc.guildTags, r.guild_tag);
       bumpMap(acc.ships, r.ship_name);
       bumpMap(acc.roles, r.fleet_role);
@@ -1242,55 +1069,20 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       if (Number.isFinite(ts) && ts > acc.lastBattleAt) acc.lastBattleAt = ts;
     }
 
-    // Include attendance-only BOM members when viewing Attendance / unfiltered BOM & Allies.
-    if (sideFilter !== 'ENEMY' && !fShip && !fRole && (!fGuild || fGuild === 'bom')) {
-      for (const [pKey, att] of attByPlayer) {
-        if (playersMap.has(pKey) || !/^\d{15,22}$/.test(pKey)) continue;
-        playersMap.set(pKey, {
-          playerKey: pKey,
-          discordUserId: pKey,
-          side: 'ALLY',
-          igns: new Set<string>(),
-          guildTags: new Map(),
-          ships: new Map(),
-          roles: new Map(),
-          battleIds: new Set(),
-          scores: [],
-          wins: 0,
-          losses: 0,
-          draws: 0,
-          totalDamage: 0,
-          bestDamage: 0,
-          totalXp: 0,
-          bestXp: 0,
-          totalKills: 0,
-          totalDeaths: 0,
-          rankSum: 0,
-          fleetAdmirals: 0,
-          lastBattleAt: att.lastAt,
-        });
-      }
-    }
-
-    // Compute S+ benchmark calibration scale over unfiltered ALLY data to match stored ratings.
-    const allyBenchAcc = new Map<string, { scores: number[]; names: Set<string> }>();
+    // Compute S+ benchmark calibration scale over unfiltered fleet data to match stored ratings.
+    const benchmark = new Map<string, { scores: number[]; names: Set<string> }>();
     for (const r of normalizedRows) {
-      if (r.side !== 'ALLY') continue;
-      const k = String(r.discord_user_id ?? r.player_key);
-      let entry = allyBenchAcc.get(k);
+      const k=String(r.player_key);
+      let entry = benchmark.get(k);
       if (!entry) {
         entry = { scores: [], names: new Set<string>() };
-        allyBenchAcc.set(k, entry);
+        benchmark.set(k, entry);
       }
       entry.scores.push(r.battleScore);
       if (r.ign) entry.names.add(String(r.ign));
-      const prof = r.discord_user_id ? profileMap.get(String(r.discord_user_id)) : null;
-      if (prof?.captain_name) entry.names.add(String(prof.captain_name));
-      if (prof?.display_name) entry.names.add(String(prof.display_name));
-      if (prof?.username) entry.names.add(String(prof.username));
     }
-    const allyScale = computeSPlusCalibrationScale(
-      [...allyBenchAcc.values()].map((e) => ({
+    const fleetScale = computeSPlusCalibrationScale(
+      [...benchmark.values()].map((e) => ({
         rawScore: computeOverallRating(e.scores).score,
         battles: e.scores.length,
         names: [...e.names],
@@ -1310,37 +1102,26 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     };
 
     let leaderboard = [...playersMap.values()].map((acc) => {
-      const profile = acc.discordUserId ? profileMap.get(acc.discordUserId) : null;
-      const ratingRow = officer && acc.discordUserId ? ratingMap.get(acc.discordUserId) : officer ? ratingMap.get(acc.playerKey) : null;
+      const ratingRow = officer ? ratingMap.get(acc.playerKey) : null;
       const battles = acc.scores.length;
       const att = attByPlayer.get(acc.playerKey);
       const pbAttended = Math.max(battles, att?.battles.size ?? 0);
       const { score: rawScore } = computeOverallRating(acc.scores);
-      const calibrated = acc.side === 'ALLY' ? applySPlusCalibration(rawScore, allyScale) : { score: rawScore, rating: scoreToLetterRating(rawScore) };
+      const calibrated = applySPlusCalibration(rawScore, fleetScale);
       const overallScore = calibrated.score;
       const decided = acc.wins + acc.losses;
-      const displayName =
-        profile?.captain_name ||
-        profile?.display_name ||
-        [...acc.igns][0] ||
-        (acc.discordUserId ? `Captain ${acc.discordUserId.slice(-4)}` : acc.playerKey);
-      const topTag = topOf(acc.guildTags) ?? (profile?.display_name ? extractIgnGuildTag(profile.display_name) : null);
-      const overrideTag =
-        guildOverrideMap.get(acc.playerKey) ??
-        (acc.discordUserId ? guildOverrideMap.get(acc.discordUserId) : null) ??
-        null;
+      const displayName=[...acc.igns][0]||acc.playerKey;
+      const topTag=topOf(acc.guildTags);
+      const overrideTag=guildOverrideMap.get(acc.playerKey);
 
       return {
         playerKey: acc.playerKey,
-        discordUserId: acc.discordUserId,
         name: displayName,
-        discordName: profile?.display_name ?? null,
-        username: profile?.username ?? null,
-        avatarUrl: profile?.avatar_url ?? null,
         ignAliases: [...acc.igns],
         side: acc.side,
-        guildTag: overrideTag ?? topTag ?? (acc.side === 'ALLY' && acc.discordUserId ? 'BOM' : null),
-        rating: officer ? (ratingRow?.source === 'manual' || ratingRow?.manual_anchor_score != null ? ratingRow.rating : battles > 0 ? calibrated.rating : ratingRow?.rating ?? null) : undefined,
+        manualGuildTag:overrideTag, rank:0, points:rankingPoints(acc.scores),
+        guildTag:overrideTag??topTag,
+        rating: officer ? (ratingRow?.rating ?? calibrated.rating) : undefined,
         ratingSource: officer ? (ratingRow?.source === 'manual' ? 'manual' : battles > 0 ? 'auto' : ratingRow?.source ?? null) : undefined,
         score: battles > 0 ? overallScore : 0,
         battles,
@@ -1361,13 +1142,10 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         fleetAdmirals: acc.fleetAdmirals,
         topShip: topOf(acc.ships),
         topRole: topOf(acc.roles),
-        unlinked: !acc.discordUserId && acc.side === 'ALLY',
         attendance: {
           pbAttended,
           uniquePorts: att?.ports.size ?? 0,
           uniqueTimers: att?.timers.size ?? 0,
-          onTimeCount: att?.onTime ?? 0,
-          lateCount: att?.late ?? 0,
           portsList: [...(att?.ports ?? [])].sort(),
           timersList: [...(att?.timers ?? [])].sort((a, b) => a - b),
           lastBattleAt: Math.max(acc.lastBattleAt, att?.lastAt ?? 0)
@@ -1377,9 +1155,11 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       };
     });
 
+    leaderboard.sort((a,b)=>b.points-a.points||b.battles-a.battles||b.totalDamage-a.totalDamage||a.playerKey.localeCompare(b.playerKey))
+      .forEach((p,i)=>p.rank=i+1);
     if (fQuery) {
       leaderboard = leaderboard.filter((p) =>
-        `${p.name} ${p.discordName ?? ''} ${p.username ?? ''} ${p.ignAliases.join(' ')} ${p.guildTag ?? ''} ${p.topShip ?? ''}`
+        `${p.name} ${p.ignAliases.join(' ')} ${p.guildTag ?? ''} ${p.topShip ?? ''}`
           .toLowerCase()
           .includes(fQuery),
       );
@@ -1406,7 +1186,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         case 'battles':
           return b.battles - a.battles || b.score - a.score;
         default:
-          return b.score - a.score || b.battles - a.battles || b.avgDamage - a.avgDamage;
+          return a.rank-b.rank;
       }
     });
 
@@ -1495,13 +1275,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       timer: buildSplit((r) => (r.effectiveTimer != null ? String(r.effectiveTimer).padStart(2, '0') : null), true),
     };
 
-    const unmatchedRow = officer
-      ? await oneOrNone<any>(
-          `SELECT COUNT(DISTINCT ign_key)::int AS n FROM pb_aar_player_stats WHERE guild_id=$1 AND side='ALLY' AND discord_user_id IS NULL AND match_method='unmatched'`,
-          [guildId],
-        )
-      : null;
-
     const top10 = buildTop10Leaderboards(leaderboard);
     const totalBattlesCount = new Set(filtered.map((r) => String(r.battle_id))).size;
     return {
@@ -1511,7 +1284,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       top10,
       splits,
       facets,
-      unmatchedCount: Number(unmatchedRow?.n ?? 0),
+      guildOptions:guildOptions(guilds),
       backfill: backfillState,
       summary: {
         battlesParsed: totalBattlesCount,
@@ -1526,51 +1299,37 @@ export function registerRankings(app: any, deps: RankingsDeps) {
   app.get('/v1/wosb/rankings', async (req: any, reply: any) => {
     const access = await requireMember(req, reply);
     if (!access?.member) return;
-    if (access.pbOnly || access.allianceOnly) return reply.code(403).send({ error: 'bom_members_only' });
-    const officer = await isOfficer(access, userId(req));
-    return queryRankings(req.query ?? {}, officer);
+    const officer = !access.pbOnly && !access.allianceOnly && await isOfficer(access, userId(req));
+    const data=await queryRankings(req.query??{},officer);
+    const period=await oneOrNone<any>('SELECT max(starts_at) since FROM pb_ranking_resets WHERE guild_id=$1',[guildId]);
+    return {...data,since:period?.since,canReset:officer && await deps.canReset(userId(req))};
   });
 
   app.get('/v1/wosb/rankings/player/:playerKey', async (req: any, reply: any) => {
     const access = await requireMember(req, reply);
     if (!access?.member) return;
-    if (access.pbOnly || access.allianceOnly) return reply.code(403).send({ error: 'bom_members_only' });
     await ensureRankingsSchema();
-    const officer = await isOfficer(access, userId(req));
+    const officer = !access.pbOnly && !access.allianceOnly && await isOfficer(access, userId(req));
     const playerKey = String(req.params.playerKey ?? '').trim();
     if (!playerKey) return reply.code(400).send({ error: 'invalid_player' });
 
-    const [rows, attRows, profile, ratingRow, guildOverrideRow, cfg] = await Promise.all([
+    const [rows, ratingRow, guildOverrideRow, cfg] = await Promise.all([
       many<any>(
         `SELECT s.*, b.port_name, b.attacker, b.defender, b.starts_at, b.rate AS battle_rate, b.team_size,
                 r.result AS battle_result, m.battle_size_label, m.enemy_guild_tag, m.enemy_faction, m.timer_hour, m.extracted_outcome
-         FROM pb_aar_player_stats s
+         FROM pb_ranked_stats s
          JOIN pb_battles b ON b.id=s.battle_id
          LEFT JOIN pb_battle_reviews r ON r.battle_id=s.battle_id
          LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=s.battle_id
-         WHERE s.guild_id=$1 AND (s.player_key=$2 OR s.discord_user_id=$2)
+         WHERE s.guild_id=$1 AND s.player_key=$2
          ORDER BY b.starts_at DESC NULLS LAST`,
         [guildId, playerKey],
       ),
-      /^\d{15,22}$/.test(playerKey)
-        ? many<any>(
-            `SELECT a.*, b.port_name, b.starts_at, b.rate, b.team_size, m.timer_hour
-             FROM pb_attendance_outcomes a
-             JOIN pb_battles b ON b.id=a.battle_id
-             LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=a.battle_id
-             WHERE a.guild_id=$1 AND a.user_id=$2 AND a.outcome IN ('ATTENDED','LATE') AND b.status NOT IN ('CANCELLED','DELETED')
-             ORDER BY b.starts_at DESC NULLS LAST`,
-            [guildId, playerKey],
-          )
-        : Promise.resolve([]),
-      /^\d{15,22}$/.test(playerKey)
-        ? oneOrNone<any>('SELECT user_id, display_name, username, captain_name, avatar_url FROM member_profiles WHERE guild_id=$1 AND user_id=$2', [guildId, playerKey])
-        : Promise.resolve(null),
       officer ? oneOrNone<any>('SELECT rating, source, auto_score, auto_battles FROM pb_player_ratings WHERE guild_id=$1 AND player_key=$2', [guildId, playerKey]) : Promise.resolve(null),
       oneOrNone<any>('SELECT guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1 AND player_key=$2', [guildId, playerKey]),
       oneOrNone<any>('SELECT game_time_offset_minutes FROM pb_discord_settings WHERE guild_id=$1', [guildId]),
     ]);
-    if (!rows.length && !attRows.length) return reply.code(404).send({ error: 'player_not_found' });
+    if (!rows.length) return reply.code(404).send({ error: 'player_not_found' });
 
     const offsetMinutes = Number(cfg?.game_time_offset_minutes ?? 60);
     const history = rows.map((r) => ({
@@ -1581,7 +1340,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       defender: r.defender,
       startsAt: r.starts_at,
       result: (r.battle_result && r.battle_result !== 'UNKNOWN' ? r.battle_result : null) ?? r.extracted_outcome ?? null,
-      side: r.side,
+      side: r.external_battle?"ENEMY":r.side,
       ign: r.ign,
       guildTag: guildOverrideRow?.guild_tag ?? r.guild_tag ?? null,
       rankInSide: Number(r.rank_in_side),
@@ -1602,234 +1361,21 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     return {
       officer,
       playerKey,
-      name: profile?.captain_name || profile?.display_name || rows[0]?.ign || playerKey,
-      discordName: profile?.display_name ?? null,
-      username: profile?.username ?? null,
-      avatarUrl: profile?.avatar_url ?? null,
+      name:rows[0].ign,
       guildTag: guildOverrideRow?.guild_tag ?? rows[0]?.guild_tag ?? null,
-      ignAliases: [...new Set(rows.map((r) => String(r.ign)))],
+      ignAliases: [...new Set(rows.flatMap((r) => [r.ign,r.raw_ign]))],
       rating: officer ? ratingRow?.rating ?? null : undefined,
       ratingSource: officer ? ratingRow?.source ?? null : undefined,
       autoScore: officer && ratingRow?.auto_score != null ? Number(ratingRow.auto_score) : undefined,
       history,
-      attendance: attRows.map((a) => ({
-        battleId: a.battle_id,
-        portName: a.port_name,
-        startsAt: a.starts_at,
-        outcome: a.outcome,
-        minutesLate: Number(a.minutes_late) || 0,
-        timerHour: a.timer_hour ?? gameHourFromStartsAt(a.starts_at, offsetMinutes),
-      })),
+      attendance: history.map(r=>({...r,outcome:"Reported"})),
     };
-  });
-
-  app.get('/v1/wosb/rankings/unmatched', async (req: any, reply: any) => {
-    const access = await requireMember(req, reply);
-    if (!access?.member) return;
-    if (!await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
-    await ensureRankingsSchema();
-
-    const [rows, profiles, members] = await Promise.all([
-      many<any>(
-        `SELECT s.ign_key,
-                MAX(s.ign) AS ign,
-                s.side,
-                COUNT(*)::int AS battles,
-                MAX(s.xp)::int AS max_xp,
-                MAX(s.damage)::int AS max_damage,
-                jsonb_agg(jsonb_build_object('battleId', b.id, 'port', b.port_name, 'startsAt', b.starts_at) ORDER BY b.starts_at DESC) AS sample_battles
-         FROM pb_aar_player_stats s
-         JOIN pb_battles b ON b.id=s.battle_id
-         WHERE s.guild_id=$1 AND s.side='ALLY' AND s.discord_user_id IS NULL AND s.match_method='unmatched'
-         GROUP BY s.ign_key, s.side
-         ORDER BY COUNT(*) DESC, MAX(s.ign) ASC`,
-        [guildId],
-      ),
-      many<any>('SELECT user_id, display_name, username, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
-      guildMembersForRatings().catch(() => []),
-    ]);
-
-    const memberMap = new Map<string, { userId: string; name: string; username: string | null; captainName: string | null }>();
-    for (const m of members) {
-      if (m.user?.bot || !m.user?.id) continue;
-      const uid = String(m.user.id);
-      memberMap.set(uid, {
-        userId: uid,
-        name: m.nick ?? m.user.global_name ?? m.user.username,
-        username: m.user.username ?? null,
-        captainName: null,
-      });
-    }
-    for (const p of profiles) {
-      const uid = String(p.user_id);
-      const cur = memberMap.get(uid);
-      memberMap.set(uid, {
-        userId: uid,
-        name: p.display_name ?? cur?.name ?? uid,
-        username: p.username ?? cur?.username ?? null,
-        captainName: p.captain_name ?? cur?.captainName ?? null,
-      });
-    }
-    const memberList = [...memberMap.values()].sort((a, b) => a.name.localeCompare(b.name));
-
-    const items = rows.map((r) => {
-      const k = String(r.ign_key);
-      const suggestions = memberList
-        .filter((m) => {
-          const nk = normalizeIgn(m.captainName || m.name);
-          return nk && (nk.includes(k) || k.includes(nk) || (k.length >= 4 && nk.slice(0, 4) === k.slice(0, 4)));
-        })
-        .slice(0, 4);
-      return {
-        ignKey: k,
-        ign: r.ign,
-        side: r.side,
-        battles: Number(r.battles),
-        maxXp: Number(r.max_xp),
-        maxDamage: Number(r.max_damage),
-        sampleBattles: jsonVal<any[]>(r.sample_battles, []).slice(0, 3),
-        suggestions,
-      };
-    });
-
-    return { items, members: memberList };
-  });
-
-  app.post('/v1/wosb/rankings/link', async (req: any, reply: any) => {
-    const access = await requireMember(req, reply);
-    if (!access?.member) return;
-    if (!await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
-    await ensureRankingsSchema();
-
-    const b = req.body ?? {};
-    const ignRaw = cleanIgnDisplay(b.ign ?? b.ignKey ?? '');
-    const ignKey = normalizeIgn(ignRaw || b.ignKey);
-    if (!ignKey) return reply.code(400).send({ error: 'invalid_ign', message: 'Choose a valid in-game name.' });
-
-    const hasIdentityInput = 'discordUserId' in b || 'guestName' in b;
-    const discordUserId = b.discordUserId && /^\d{15,22}$/.test(String(b.discordUserId)) ? String(b.discordUserId) : null;
-    const guestName = !discordUserId && b.guestName ? cleanIgnDisplay(b.guestName) : null;
-    const side = b.side === 'ENEMY' ? 'ENEMY' : 'ALLY';
-    const guildTag = b.guildTag ? normalizePlayerGuildTag(b.guildTag) : null;
-    if (!discordUserId && !guestName && !guildTag) {
-      return reply.code(400).send({ error: 'target_required', message: 'Choose a Discord member, guest name, or guild tag.' });
-    }
-
-    const existingLink = await oneOrNone<any>('SELECT * FROM pb_player_ign_links WHERE guild_id=$1 AND ign_key=$2', [guildId, ignKey]);
-    const finalDiscordId = hasIdentityInput ? discordUserId : (existingLink?.discord_user_id ?? null);
-    const finalPlayerKey = hasIdentityInput
-      ? (discordUserId ?? (guestName ? `guest:${normalizeIgn(guestName)}` : `${side === 'ENEMY' ? 'enemy' : 'unlinked'}:${ignKey}`))
-      : (existingLink?.player_key ?? `${side === 'ENEMY' ? 'enemy' : 'unlinked'}:${ignKey}`);
-
-    if (guildTag) {
-      await db.query(
-        `INSERT INTO pb_player_guild_overrides(guild_id, player_key, guild_tag, updated_by, updated_at)
-         VALUES($1,$2,$3,$4,now())
-         ON CONFLICT(guild_id, player_key) DO UPDATE SET guild_tag=EXCLUDED.guild_tag, updated_by=EXCLUDED.updated_by, updated_at=now()`,
-        [guildId, finalPlayerKey, guildTag, userId(req)],
-      );
-    } else if (finalPlayerKey !== `unlinked:${ignKey}`) {
-      const legacyOverride = await oneOrNone<any>(
-        'SELECT guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1 AND player_key=$2',
-        [guildId, `unlinked:${ignKey}`],
-      );
-      if (legacyOverride?.guild_tag) {
-        await db.query(
-          `INSERT INTO pb_player_guild_overrides(guild_id, player_key, guild_tag, updated_by, updated_at)
-           VALUES($1,$2,$3,$4,now())
-           ON CONFLICT(guild_id, player_key) DO NOTHING`,
-          [guildId, finalPlayerKey, String(legacyOverride.guild_tag), userId(req)],
-        );
-      }
-    }
-
-    const effectiveOverrideRow = await oneOrNone<any>(
-      'SELECT guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1 AND player_key=$2',
-      [guildId, finalPlayerKey],
-    );
-    const effectiveGuildTag = guildTag ?? effectiveOverrideRow?.guild_tag ?? null;
-
-    if (hasIdentityInput) {
-      await db.query(
-        `INSERT INTO pb_player_ign_links(guild_id, ign_key, ign_display, discord_user_id, player_key, side, guild_tag, linked_by, updated_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,now())
-         ON CONFLICT(guild_id, ign_key) DO UPDATE SET
-           ign_display=EXCLUDED.ign_display, discord_user_id=EXCLUDED.discord_user_id, player_key=EXCLUDED.player_key,
-           side=EXCLUDED.side, guild_tag=COALESCE(EXCLUDED.guild_tag, pb_player_ign_links.guild_tag),
-           linked_by=EXCLUDED.linked_by, updated_at=now()`,
-        [guildId, ignKey, ignRaw || ignKey, finalDiscordId, finalPlayerKey, side, effectiveGuildTag, userId(req)],
-      );
-      await db.query(
-        `UPDATE pb_aar_player_stats
-         SET discord_user_id=$3, player_key=$4, guild_tag=COALESCE($5, guild_tag), match_method='manual_link', match_confidence=1, updated_at=now()
-         WHERE guild_id=$1 AND ign_key=$2 AND side=$6`,
-        [guildId, ignKey, finalDiscordId, finalPlayerKey, effectiveGuildTag, side],
-      );
-    } else {
-      // Tag-only edit: preserve any existing Discord link on pb_player_ign_links and pb_aar_player_stats.
-      if (existingLink) {
-        await db.query(
-          `UPDATE pb_player_ign_links SET guild_tag=COALESCE($3, guild_tag), linked_by=$4, updated_at=now() WHERE guild_id=$1 AND ign_key=$2`,
-          [guildId, ignKey, effectiveGuildTag, userId(req)],
-        );
-      }
-      await db.query(
-        `UPDATE pb_aar_player_stats
-         SET guild_tag=COALESCE($3, guild_tag), updated_at=now()
-         WHERE guild_id=$1 AND ign_key=$2 AND side=$4`,
-        [guildId, ignKey, effectiveGuildTag, side],
-      );
-    }
-
-    if (finalDiscordId && ignRaw) {
-      await db.query(
-        `UPDATE member_profiles SET captain_name=$3, updated_at=now()
-         WHERE guild_id=$1 AND user_id=$2 AND (captain_name IS NULL OR captain_name='')`,
-        [guildId, finalDiscordId, ignRaw],
-      );
-    }
-
-    await db.query(
-      `UPDATE pb_aar_scoreboard_meta m
-       SET unmatched_ally_count=(SELECT COUNT(*)::int FROM pb_aar_player_stats s WHERE s.battle_id=m.battle_id AND s.side='ALLY' AND s.discord_user_id IS NULL AND s.match_method='unmatched')
-       WHERE m.guild_id=$1`,
-      [guildId],
-    );
-
-    await recomputeAutoRatings(guildId);
-    return { ok: true, ignKey, playerKey: finalPlayerKey };
-  });
-
-  app.delete('/v1/wosb/rankings/link/:ignKey', async (req: any, reply: any) => {
-    const access = await requireMember(req, reply);
-    if (!access?.member) return;
-    if (!await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
-    await ensureRankingsSchema();
-    const ignKey = normalizeIgn(String(req.params.ignKey ?? ''));
-    if (!ignKey) return reply.code(400).send({ error: 'invalid_ign' });
-    await db.query('DELETE FROM pb_player_ign_links WHERE guild_id=$1 AND ign_key=$2', [guildId, ignKey]);
-    await db.query(
-      `UPDATE pb_aar_player_stats
-       SET discord_user_id=NULL,
-           player_key=CASE WHEN side='ALLY' THEN 'unlinked:' || ign_key ELSE 'enemy:' || ign_key END,
-           match_method='unmatched', match_confidence=0, updated_at=now()
-       WHERE guild_id=$1 AND ign_key=$2`,
-      [guildId, ignKey],
-    );
-    await db.query(
-      `UPDATE pb_aar_scoreboard_meta m
-       SET unmatched_ally_count=(SELECT COUNT(*)::int FROM pb_aar_player_stats s WHERE s.battle_id=m.battle_id AND s.side='ALLY' AND s.discord_user_id IS NULL AND s.match_method='unmatched')
-       WHERE m.guild_id=$1`,
-      [guildId],
-    );
-    await recomputeAutoRatings(guildId);
-    return { ok: true };
   });
 
   app.post('/v1/wosb/rankings/backfill', async (req: any, reply: any) => {
     const access = await requireMember(req, reply);
     if (!access?.member) return;
-    if (!await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
+    if (access.allianceOnly || access.pbOnly || !await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
     const force = Boolean(req.body?.force);
     return { ok: true, backfill: startRankingsBackfill(force,userId(req)) };
   });
@@ -1837,7 +1383,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
   app.post('/v1/wosb/rankings/recalculate-ratings', async (req: any, reply: any) => {
     const access = await requireMember(req, reply);
     if (!access?.member) return;
-    if (!await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
+    if (access.allianceOnly || access.pbOnly || !await isOfficer(access, userId(req))) return reply.code(403).send({ error: 'pb_officer_required' });
     const forceManual = Boolean(req.body?.overrideManual);
     const res = await recomputeAutoRatings(guildId, { forceManual });
     return { ok: true, ...res };
@@ -1864,9 +1410,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     const [meta, rows, cat] = await Promise.all([
       oneOrNone<any>('SELECT * FROM pb_aar_scoreboard_meta WHERE guild_id=$1 AND battle_id=$2', [guildId, battleId]),
       many<any>(
-        `SELECT s.*, p.display_name AS discord_name, p.captain_name, p.username
+        `SELECT s.*,pb_captain_key(s.ign) captain_key
          FROM pb_aar_player_stats s
-         LEFT JOIN member_profiles p ON p.guild_id=s.guild_id AND p.user_id=s.discord_user_id
          WHERE s.guild_id=$1 AND s.battle_id=$2
          ORDER BY s.side ASC, s.rank_in_side ASC`,
         [guildId, battleId],
@@ -1879,10 +1424,8 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       side: r.side,
       ign: r.ign,
       ignKey: r.ign_key,
-      discordUserId: r.discord_user_id,
-      playerKey: r.player_key,
-      discordName: r.captain_name || r.discord_name || null,
-      username: r.username ?? null,
+      playerKey:r.captain_key,
+
       guildTag: r.guild_tag,
       rankInSide: Number(r.rank_in_side),
       xp: Number(r.xp),
@@ -1947,7 +1490,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       force: true,actor:userId(req),
       catalogue,
       pbGuildCatalogue,
-      guildMembersFn: guildMembersForRatings,
     });
     return res;
   });
@@ -1961,7 +1503,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       flipSides: true,actor:userId(req),
       catalogue,
       pbGuildCatalogue,
-      guildMembersFn: guildMembersForRatings,
     });
     return res;
   });
@@ -2033,22 +1574,44 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     return false;
   };
 
+  registerPublicRankings(app,{
+    pool,guild:guildId,actor:userId,ensure:ensureRankingsSchema,authorized:requireAdminOfficer,
+    async externalTags(){
+      const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);
+      const guilds=pbGuildCatalogue(cfg?.guild_catalog);
+      const protectedTags=new Set(['BOM','BOM2','ALLY',...portBattleSignupGuildTags(guilds).map(normalizePlayerGuildTag),
+        ...guilds.filter(g=>g.allied).flatMap(g=>[g.tag,...(Array.isArray(g.aliases)?g.aliases:[])]).map(normalizePlayerGuildTag)]);
+      return guildOptions(guilds).filter(tag=>!protectedTags.has(tag));
+    },
+    refresh:()=>recomputeAutoRatings(guildId),model:LOCAL_OCR_MODEL_VERSION,
+    scan:async bytes=>(await import('./pbAarOcr.js')).extractAarScreenshotLocalOcr(bytes),
+  });
   registerOcrReview(app,{pool,guild:guildId,actor:userId,refresh:()=>recomputeAutoRatings(guildId),
     access:async(req,reply)=>{if(!await requireAdminOfficer(req,reply))return false;await ensureRankingsSchema();return true;}});
+  app.post('/v1/wosb/rankings/merge',async(req:any,reply:any)=>{
+    if(!await requireAdminOfficer(req,reply))return;
+    await ensureRankingsSchema();
+    const {source,target,confirmation}=req.body??{};
+    if(confirmation!=='MERGE'||typeof source!=='string'||typeof target!=='string')return reply.code(400).send({message:'Confirm both names.'});
+    const ok=await ratingTransaction(pool,guildId,tx=>mergeCaptains(tx,guildId,source,target,userId(req)));
+    if(!ok)return reply.code(409).send({message:'Choose two distinct current captains. Refresh the list and try again.'});
+    await recomputeAutoRatings(guildId);
+    return {ok:true};
+  });
   app.get('/v1/wosb/rankings/admin-players', async (req: any, reply: any) => {
     if (!await requireAdminOfficer(req, reply)) return;
     await ensureRankingsSchema();
 
-    const [statsPlayers, overrideRows, ratingsRows, profilesRows, membershipCfg, pbCfg, members] = await Promise.all([
+    const [statsPlayers, overrideRows, ratingsRows, pbCfg] = await Promise.all([
       many<any>(
         `SELECT s.player_key,
-                MAX(s.discord_user_id) AS discord_user_id,
-                (array_agg(s.side ORDER BY s.updated_at DESC))[1] AS side,
-                array_agg(DISTINCT s.ign) AS igns,
+                max(s.ign) name,array_agg(s.battle_id) battle_ids,
+                (array_agg(CASE WHEN s.external_battle THEN 'ENEMY' ELSE s.side END ORDER BY s.updated_at DESC))[1] AS side,
+                array_agg(DISTINCT s.raw_ign) AS igns,
                 COUNT(*)::int AS battles,
                 (array_agg(s.guild_tag ORDER BY s.updated_at DESC) FILTER (WHERE s.guild_tag IS NOT NULL))[1] AS latest_guild_tag,
                 MAX(s.created_at) AS last_seen
-         FROM pb_aar_player_stats s
+         FROM pb_ranked_stats s
          JOIN pb_battles b ON b.id=s.battle_id
          WHERE s.guild_id=$1 AND b.status NOT IN ('CANCELLED','DELETED')
          GROUP BY s.player_key`,
@@ -2056,151 +1619,20 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       ),
       many<any>('SELECT player_key, guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1', [guildId]),
       many<any>('SELECT player_key, rating, source FROM pb_player_ratings WHERE guild_id=$1', [guildId]),
-      many<any>('SELECT user_id, display_name, username, captain_name FROM member_profiles WHERE guild_id=$1', [guildId]),
-      oneOrNone<any>(
-        'SELECT member_role_id, bom2_member_role_id, afk_role_id, bom2_afk_role_id, alliance_role_id FROM membership_settings WHERE guild_id=$1',
-        [guildId],
-      ),
       oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1', [guildId]),
-      guildMembersForRatings().catch(() => []),
     ]);
 
     const overrideMap = new Map(overrideRows.map((o) => [String(o.player_key), String(o.guild_tag)]));
     const ratingMap = new Map(ratingsRows.map((r) => [String(r.player_key), r]));
-    const profileMap = new Map(profilesRows.map((p) => [String(p.user_id), p]));
-
-    const bomRoles = new Set(
-      [
-        membershipCfg?.member_role_id,
-        membershipCfg?.bom2_member_role_id,
-        membershipCfg?.afk_role_id,
-        membershipCfg?.bom2_afk_role_id,
-      ]
-        .filter(Boolean)
-        .map(String),
-    );
-    const allyRole = membershipCfg?.alliance_role_id ? String(membershipCfg.alliance_role_id) : null;
-    const memberById = new Map<string, { name: string; username: string | null; isBomMember: boolean; isAllyRole: boolean }>();
-    for (const m of members) {
-      if (m.user?.bot || !m.user?.id) continue;
-      const uid = String(m.user.id);
-      const roles = (m.roles ?? []).map(String);
-      const isBomMember = roles.some((r: string) => bomRoles.has(r));
-      const isAllyRole = allyRole ? roles.includes(allyRole) : false;
-      memberById.set(uid, {
-        name: m.nick ?? m.user.global_name ?? m.user.username,
-        username: m.user.username ?? null,
-        isBomMember,
-        isAllyRole,
-      });
-    }
-
-    type AdminPlayerRow = {
-      playerKey: string;
-      discordUserId: string | null;
-      name: string;
-      discordName: string | null;
-      username: string | null;
-      ignAliases: string[];
-      side: 'ALLY' | 'ENEMY';
-      isBomMember: boolean;
-      battles: number;
-      detectedGuildTag: string | null;
-      manualGuildTag: string | null;
-      guildTag: string | null;
-      rating: string | null;
-      ratingSource: string | null;
-      unlinked: boolean;
-    };
-
-    const byKey = new Map<string, AdminPlayerRow>();
-    for (const row of statsPlayers) {
-      const playerKey = String(row.player_key);
-      const discordUserId = row.discord_user_id ? String(row.discord_user_id) : null;
-      const side: 'ALLY' | 'ENEMY' = row.side === 'ENEMY' ? 'ENEMY' : 'ALLY';
-      const prof = discordUserId ? profileMap.get(discordUserId) : null;
-      const mem = discordUserId ? memberById.get(discordUserId) : null;
-      const ignAliases = Array.isArray(row.igns) ? row.igns.filter(Boolean).map(String) : [];
-      const discordName = prof?.display_name ?? mem?.name ?? null;
-      const name = prof?.captain_name || discordName || ignAliases[0] || playerKey;
-      const ratingRow = ratingMap.get(playerKey) ?? (discordUserId ? ratingMap.get(discordUserId) : null);
-      const manualGuildTag = overrideMap.get(playerKey) ?? (discordUserId ? overrideMap.get(discordUserId) : null) ?? null;
-      const statTag = row.latest_guild_tag ? normalizePlayerGuildTag(row.latest_guild_tag) : null;
-      const nickTag = discordName ? extractIgnGuildTag(discordName) : null;
-      const detectedGuildTag =
-        (manualGuildTag && statTag === manualGuildTag ? nickTag : statTag ?? nickTag) ??
-        (mem?.isBomMember ? 'BOM' : null);
-      byKey.set(playerKey, {
-        playerKey,
-        discordUserId,
-        name,
-        discordName,
-        username: prof?.username ?? mem?.username ?? null,
-        ignAliases,
-        side,
-        isBomMember: Boolean(mem?.isBomMember),
-        battles: Number(row.battles ?? 0),
-        detectedGuildTag,
-        manualGuildTag,
-        guildTag: manualGuildTag ?? detectedGuildTag ?? null,
-        rating: ratingRow?.rating ?? null,
-        ratingSource: ratingRow?.source ?? null,
-        unlinked: !discordUserId && side === 'ALLY',
-      });
-    }
-
-    for (const [uid, mem] of memberById) {
-      if ((!mem.isBomMember && !mem.isAllyRole) || byKey.has(uid)) continue;
-      const prof = profileMap.get(uid);
-      const ratingRow = ratingMap.get(uid);
-      const manualGuildTag = overrideMap.get(uid) ?? null;
-      const discordName = prof?.display_name ?? mem.name;
-      const nickTag = extractIgnGuildTag(discordName);
-      const detectedGuildTag = nickTag ?? (mem.isBomMember ? 'BOM' : null);
-      byKey.set(uid, {
-        playerKey: uid,
-        discordUserId: uid,
-        name: prof?.captain_name || discordName,
-        discordName,
-        username: prof?.username ?? mem.username,
-        ignAliases: [],
-        side: 'ALLY',
-        isBomMember: mem.isBomMember,
-        battles: 0,
-        detectedGuildTag,
-        manualGuildTag,
-        guildTag: manualGuildTag ?? detectedGuildTag ?? null,
-        rating: ratingRow?.rating ?? null,
-        ratingSource: ratingRow?.source ?? null,
-        unlinked: false,
-      });
-    }
-
-    const players = [...byKey.values()].sort((a, b) => {
-      const aHas = a.battles > 0 ? 1 : 0;
-      const bHas = b.battles > 0 ? 1 : 0;
-      if (aHas !== bHas) return bHas - aHas;
-      if (a.battles !== b.battles) return b.battles - a.battles;
-      return a.name.localeCompare(b.name);
-    });
-
+    const players=statsPlayers.map(row=>{
+      const playerKey=String(row.player_key),manualGuildTag=overrideMap.get(playerKey)??null;
+      const detectedGuildTag=row.latest_guild_tag,rating=ratingMap.get(playerKey);
+      return {playerKey,battleIds:row.battle_ids,name:row.name,ignAliases:row.igns,side:row.side,battles:row.battles,manualGuildTag,
+        detectedGuildTag,guildTag:manualGuildTag??detectedGuildTag,rating:rating?.rating,ratingSource:rating?.source};
+    }).sort((a,b)=>b.battles-a.battles||a.name.localeCompare(b.name));
     const guilds = pbGuildCatalogue(pbCfg?.guild_catalog);
     const allianceGuilds = portBattleSignupGuildTags(guilds).map((t) => normalizePlayerGuildTag(t)).filter(Boolean) as string[];
-    const allianceSet = new Set(allianceGuilds);
-    const catalogueSet = new Set<string>();
-    for (const g of guilds) {
-      const t = normalizePlayerGuildTag(g?.tag);
-      if (t && t !== 'YIP' && !allianceSet.has(t)) catalogueSet.add(t);
-    }
-    for (const row of overrideRows) {
-      const t = normalizePlayerGuildTag(row.guild_tag);
-      if (t && !allianceSet.has(t)) catalogueSet.add(t);
-    }
-    for (const p of players) {
-      const t = normalizePlayerGuildTag(p.guildTag);
-      if (t && !allianceSet.has(t)) catalogueSet.add(t);
-    }
-    const catalogueGuilds = [...catalogueSet].sort((a, b) => a.localeCompare(b));
+    const catalogueGuilds=guildOptions(guilds).filter(t=>!allianceGuilds.includes(t));
 
     return { players, allianceGuilds, catalogueGuilds };
   });
@@ -2208,54 +1640,22 @@ export function registerRankings(app: any, deps: RankingsDeps) {
   app.put('/v1/wosb/rankings/player-guild', async (req: any, reply: any) => {
     if (!await requireAdminOfficer(req, reply)) return;
     await ensureRankingsSchema();
-    const playerKey = String(req.body?.playerKey ?? '').trim().slice(0, 120);
-    if (!/^(\d{15,22}|guest:.+|unlinked:.+|enemy:.+)$/.test(playerKey)) {
-      return reply.code(400).send({ error: 'invalid_player', message: 'Choose a valid player.' });
+    const playerKey=String(req.body?.playerKey??'');
+    const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);
+    const raw=req.body?.guildTag;
+    const cleaned=normalizePlayerGuildTag(raw);
+    if(raw&&(!cleaned||!guildOptions(pbGuildCatalogue(cfg?.guild_catalog)).includes(cleaned)))return reply.code(400).send({message:'Choose a guild from the catalogue.'});
+    if(!await oneOrNone<any>('SELECT 1 FROM pb_ranked_stats WHERE guild_id=$1 AND player_key=$2',[guildId,playerKey]))return reply.code(404).send({message:'Unknown captain.'});
+    if(!cleaned){
+      await db.query('DELETE FROM pb_player_guild_overrides WHERE guild_id=$1 AND player_key=$2',[guildId,playerKey]);
+      return {ok:true,playerKey,guildTag:null};
     }
-    const rawTag = req.body?.guildTag;
-    const isClear = rawTag === null || rawTag === undefined || String(rawTag).trim() === '';
-
-    if (isClear) {
-      const prev = await oneOrNone<any>(
-        'SELECT guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1 AND player_key=$2',
-        [guildId, playerKey],
-      );
-      await db.query('DELETE FROM pb_player_guild_overrides WHERE guild_id=$1 AND player_key=$2', [guildId, playerKey]);
-      await db.query(
-        'UPDATE pb_player_ign_links SET guild_tag=NULL, updated_at=now() WHERE guild_id=$1 AND (player_key=$2 OR discord_user_id=$2)',
-        [guildId, playerKey],
-      );
-      if (prev?.guild_tag) {
-        await db.query(
-          'UPDATE pb_aar_player_stats SET guild_tag=NULL, updated_at=now() WHERE guild_id=$1 AND (player_key=$2 OR discord_user_id=$2) AND guild_tag=$3',
-          [guildId, playerKey, String(prev.guild_tag)],
-        );
-      }
-      void redis.publish('pb:live', JSON.stringify({ battleId: null, kind: 'ratings', at: Date.now() })).catch(() => {});
-      return { ok: true, playerKey, guildTag: null };
-    }
-
-    const cleaned = normalizePlayerGuildTag(rawTag);
-    if (!cleaned) {
-      return reply.code(400).send({ error: 'invalid_guild_tag', message: 'Enter a valid guild tag (letters, numbers, ., _, +, -).' });
-    }
-
     await db.query(
       `INSERT INTO pb_player_guild_overrides(guild_id, player_key, guild_tag, updated_by, updated_at)
        VALUES($1,$2,$3,$4,now())
        ON CONFLICT(guild_id, player_key) DO UPDATE SET guild_tag=EXCLUDED.guild_tag, updated_by=EXCLUDED.updated_by, updated_at=now()`,
       [guildId, playerKey, cleaned, userId(req)],
     );
-    await db.query(
-      'UPDATE pb_aar_player_stats SET guild_tag=$3, updated_at=now() WHERE guild_id=$1 AND (player_key=$2 OR discord_user_id=$2)',
-      [guildId, playerKey, cleaned],
-    );
-    await db.query(
-      'UPDATE pb_player_ign_links SET guild_tag=$3, updated_at=now() WHERE guild_id=$1 AND (player_key=$2 OR discord_user_id=$2)',
-      [guildId, playerKey, cleaned],
-    );
-
-    void redis.publish('pb:live', JSON.stringify({ battleId: null, kind: 'ratings', at: Date.now() })).catch(() => {});
     return { ok: true, playerKey, guildTag: cleaned };
   });
 
@@ -2518,7 +1918,6 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         force: false,
         catalogue,
         pbGuildCatalogue,
-        guildMembersFn: guildMembersForRatings,
       });
       imported.push({
         battleId,

@@ -617,7 +617,7 @@ export default function RankingsBatchImport({
               <li key={r.battleId}>
                 <span>
                   {r.portName} ({r.outcome}) — {r.allyCount} friendly / {r.enemyCount} enemy
-                  {r.unmatchedAllyCount > 0 ? ` · ${r.unmatchedAllyCount} unlinked` : ""}
+                  {r.unmatchedAllyCount > 0 ? ` · ${r.unmatchedAllyCount} without guild` : ""}
                 </span>
                 <Link href={`/dashboard/after-action-reports?battle=${r.battleId}`} className="outlineButton">
                   View Scoreboard →
@@ -862,7 +862,7 @@ export default function RankingsBatchImport({
                     </td>
                     <td className={styles.num}>
                       {b.allyCount} / {b.enemyCount}
-                      {b.unmatchedAllyCount > 0 ? ` (${b.unmatchedAllyCount} unlinked)` : ""}
+                      {b.unmatchedAllyCount > 0 ? ` (${b.unmatchedAllyCount} without guild)` : ""}
                     </td>
                     <td>{fmt(b.startsAt ?? b.createdAt)}</td>
                     <td>

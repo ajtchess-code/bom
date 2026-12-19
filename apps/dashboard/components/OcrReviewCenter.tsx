@@ -6,7 +6,7 @@ import css from './OcrReviewCenter.module.css';
 const root = '/rankings/ocr';
 const modes = {
   pending: 'Needs review',
-  unknown: 'Unrecognized',
+  unknown: 'Missing guild',
   low: 'Low confidence',
   duplicates: 'Possible duplicates',
   suggestions: 'Suggestions',
@@ -23,7 +23,16 @@ const fields = {
 };
 const label = (r: any) => ({ id: r.id, version: r.version, battleId: r.battle_id });
 const suggested = (r: any) => ({ ...label(r), target: r.suggestion.player_key, name: r.suggestion.name });
-const tabs = ['Review', 'Aliases', 'Rescans', 'History', 'Accuracy'];
+const tabs = [
+  'Review',
+  'Possible matches',
+  'Flagged screenshots',
+  'Random audit',
+  'Aliases',
+  'Rescans',
+  'History',
+  'Accuracy',
+];
 type Save = (path: string, body: any) => Promise<void>;
 
 function Crop({ id }: { id: string }) {
@@ -40,6 +49,36 @@ function Crop({ id }: { id: string }) {
     />
   );
 }
+function Screenshot({ row }: { row: any }) {
+  const proof = row.ocr_evidence ?? row;
+  const ids: string[] = row.image_ids ?? [];
+  const sources = ids.filter((id) => proof.images?.includes(id) || proof.crop?.image === id);
+  const display = sources.length ? sources : ids;
+  return (
+    <div>
+      {!sources.length && <small>Original image unknown. Showing available battle screenshots.</small>}
+      {display.map((id, i) => (
+        <details key={id} open={display.length === 1}>
+          <summary>Screenshot {i + 1}</summary>
+          <Original id={id} battle={row.battle_id} />
+        </details>
+      ))}
+    </div>
+  );
+}
+function Original({ id, battle }: { id: string; battle: string }) {
+  const url = base + '/port-battles/' + battle + '/aar/images/' + id;
+  return (
+    <a href={url} target="_blank" rel="noreferrer">
+      <img
+        loading="lazy"
+        alt="Open original scoreboard"
+        src={url}
+        style={{ width: '100%', maxHeight: 540, objectFit: 'contain' }}
+      />
+    </a>
+  );
+}
 function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: boolean }) {
   const [edit, setEdit] = useState<Record<string, any>>({});
   const [target, setTarget] = useState('');
@@ -51,7 +90,6 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
   const choices = new Map<string, string>();
   for (const c of [...r.similar, ...data.known.filter((c: any) => c.side === r.side)])
     choices.set(c.player_key, c.name);
-  for (const m of data.members) choices.set(m.user_id, m.name);
   const original: Record<string, any> = {
     name: r.ign,
     guildTag: r.guild_tag ?? '',
@@ -74,10 +112,7 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
         <div>
           {Number(r.damage).toLocaleString()} damage · {r.kills}/{r.deaths}
           <br />
-          <small>
-            Name agreement {proof.confidence == null ? 'unknown' : proof.confidence + '%'} · Identity{' '}
-            {Math.round(+r.match_confidence * 100)}%
-          </small>
+          <small>Name agreement {proof.confidence == null ? 'unknown' : proof.confidence + '%'}</small>
         </div>
         <button onClick={() => setEditing(!editing)} aria-expanded={editing}>
           {editing ? 'Close' : 'Review'}
@@ -100,7 +135,8 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
         <>
           <div className={css.columns}>
             <div>
-              {proof.crop ? <Crop id={r.id} /> : <p>No local crop stored. A local rescan can add one.</p>}
+              {proof.crop && <Crop id={r.id} />}
+              <Screenshot row={r} />
               <p>
                 Original read <strong>{proof.raw ?? r.ign}</strong> · {proof.sightings ?? 1} sightings
               </p>
@@ -110,7 +146,7 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
               </p>
               {r.similar.length > 0 && (
                 <div>
-                  Similar profiles{' '}
+                  Similar names{' '}
                   {r.similar.map((c: any) => (
                     <button
                       key={c.player_key}
@@ -127,12 +163,12 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
               )}
               <label>
                 Find a captain
-                <input value={search} placeholder="Name or Discord ID" onChange={(e) => setSearch(e.target.value)} />
+                <input value={search} placeholder="In-game name" onChange={(e) => setSearch(e.target.value)} />
               </label>
               <label>
-                Assign identity
+                Use an existing spelling
                 <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                  <option value="">Keep current assignment</option>
+                  <option value="">Keep current spelling</option>
                   {[...choices]
                     .filter(
                       ([key, name]) =>
@@ -165,13 +201,26 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
                     />
                     {['Name', 'Guild', 'Damage', 'Kills', 'Deaths'][i]}
                   </label>
-                  <input
-                    aria-label={'Correct ' + f}
-                    value={edit[f] ?? original[f]}
-                    type={i > 1 ? 'number' : 'text'}
-                    min={0}
-                    onChange={(e) => setEdit({ ...edit, [f]: e.target.value })}
-                  />
+                  {i === 1 ? (
+                    <select
+                      aria-label="Correct guild"
+                      value={edit[f] ?? original[f]}
+                      onChange={(e) => setEdit({ ...edit, [f]: e.target.value })}
+                    >
+                      <option value="">Unassigned</option>
+                      {data.guildOptions.map((g: string) => (
+                        <option key={g}>{g}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      aria-label={'Correct ' + f}
+                      value={edit[f] ?? original[f]}
+                      type={i > 1 ? 'number' : 'text'}
+                      min={0}
+                      onChange={(e) => setEdit({ ...edit, [f]: e.target.value })}
+                    />
+                  )}
                 </div>
               ))}
               <button
@@ -227,15 +276,21 @@ function Editor({ r, data, save, busy }: { r: any; data: any; save: Save; busy: 
 }
 
 export default function OcrReviewCenter({
+  guildOptions = [],
   reload,
   running,
   scan,
 }: {
+  guildOptions?: string[];
   reload: () => Promise<void>;
   running: boolean;
   scan: () => void;
 }) {
   const [data, setData] = useState<any>(null);
+  const [pairs, setPairs] = useState<any>({ total: 0, pairs: [] });
+  const [page, setPage] = useState(0);
+  const [flags, setFlags] = useState<any[]>([]);
+  const [sample, setSample] = useState<any>(null);
   const [tab, setTab] = useState('Review');
   const [filter, setFilter] = useState('pending');
   const [q, setQ] = useState('');
@@ -272,12 +327,67 @@ export default function OcrReviewCenter({
       clearTimeout(t);
     };
   }, [q, filter, offset, tick, running]);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    Promise.all([
+      api(root + '/matches?offset=' + page * 10, { signal: abort.signal }),
+      api(root + '/flagged', { signal: abort.signal }),
+    ])
+      .then(([p, f]) => {
+        if (!abort.signal.aborted) {
+          setPairs(p);
+          setFlags(f.items);
+        }
+      })
+      .catch((e) => {
+        if (!abort.signal.aborted) setError(e.message);
+      });
+    return () => abort.abort();
+  }, [tick, page, running]);
+  async function inspect(id?: string) {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api(root + '/sample?' + (id ? 'id=' + id : 'skip=' + (sample?.id ?? '')));
+      setSample(res.sample);
+      setTab('Random audit');
+      if (!res.sample) setMessage('No parsed screenshots available yet.');
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function reviewBattle(id: string) {
+    setFilter('all');
+    setOffset(0);
+    setQ(id);
+    setTab('Review');
+  }
+  async function audit(ok: boolean) {
+    setBusy(true);
+    try {
+      await api(root + '/sample', {
+        method: 'POST',
+        body: JSON.stringify({ id: sample.id, version: sample.version, ok }),
+      });
+      setTick((n) => n + 1);
+      setMessage(ok ? 'Screenshot checked.' : 'Flag recorded. Correct the individual rows below.');
+      if (ok) await inspect();
+      else reviewBattle(sample.battle_id);
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   const save: Save = async (path, body) => {
     setBusy(true);
     setMessage('');
     setError('');
     try {
-      await api(root + path, { method: 'POST', body: JSON.stringify(body) });
+      await api(path === '/merge' ? '/rankings/merge' : root + path, { method: 'POST', body: JSON.stringify(body) });
       setMessage('Saved. The rankings have been refreshed.');
       select([]);
       setTick((n) => n + 1);
@@ -326,12 +436,18 @@ export default function OcrReviewCenter({
             key={t}
             aria-pressed={tab === t}
             onClick={() => {
+              if (t === 'Random audit' && !sample) void inspect();
               setTab(t);
               select([]);
               setMessage('');
             }}
           >
             {t}
+            {t === 'Possible matches'
+              ? ' (' + pairs.total + ')'
+              : t === 'Flagged screenshots'
+                ? ' (' + flags.length + ')'
+                : ''}
             {t === 'Rescans' && previews.length ? ' (' + previews.length + ')' : ''}
           </button>
         ))}
@@ -384,17 +500,145 @@ export default function OcrReviewCenter({
       {loading && <p>Loading review data…</p>}
       {data && !loading && (
         <>
+          {tab === 'Possible matches' && (
+            <>
+              <p>
+                Compare the original screenshots. Keeping one captain permanently combines both histories. Shared
+                battles count once and the kept captain wins conflicts.
+              </p>
+              {!pairs.total && <p>No possible matches found.</p>}
+              {pairs.pairs.map(({ a, b }: any) => (
+                <article key={a.id + b.id}>
+                  <h3>
+                    Could {a.name} and {b.name} be the same captain?
+                  </h3>
+                  <div className={css.columns}>
+                    {[a, b].map((r) => (
+                      <div key={r.id}>
+                        <strong>
+                          {r.name} · {r.guild_tag ?? 'No guild'} · {r.n} PBs
+                        </strong>
+                        <p>
+                          {r.port_name} · {fmt(r.starts_at)} · Recorded as {r.raw_ign}
+                        </p>
+                        {r.crop && <Crop id={r.id} />}
+                        <Screenshot row={r} />
+                        <button
+                          disabled={busy}
+                          onClick={() => {
+                            const other = r === a ? b : a;
+                            if (
+                              window.confirm(
+                                'Permanently merge ' +
+                                  other.name +
+                                  ' into ' +
+                                  r.name +
+                                  '? Shared rows, grades and guild assignments favor ' +
+                                  r.name +
+                                  '.',
+                              )
+                            )
+                              void save('/merge', {
+                                source: other.player_key,
+                                target: r.player_key,
+                                confirmation: 'MERGE',
+                              });
+                          }}
+                        >
+                          Keep {r.name}
+                        </button>
+                        <button onClick={() => reviewBattle(r.battle_id)}>Review rows</button>
+                      </div>
+                    ))}
+                  </div>
+                  <button disabled={busy} onClick={() => void save('/distinct', { a: a.player_key, b: b.player_key })}>
+                    Different players
+                  </button>
+                </article>
+              ))}
+              <button disabled={!page} onClick={() => setPage(page - 1)}>
+                Previous
+              </button>
+              <button disabled={(page + 1) * 10 >= pairs.total} onClick={() => setPage(page + 1)}>
+                Next
+              </button>
+            </>
+          )}
+          {tab === 'Flagged screenshots' && (
+            <>
+              {!flags.length && <p>No flagged screenshots.</p>}
+              {flags.map((r) => (
+                <div key={r.id} className={css.row}>
+                  <strong>
+                    {r.port_name} · {fmt(r.starts_at)}
+                  </strong>
+                  <span>{r.reasons.join(' · ')}</span>
+                  <button disabled={busy} onClick={() => void inspect(r.id)}>
+                    Inspect screenshot
+                  </button>
+                </div>
+              ))}
+            </>
+          )}
+          {tab === 'Random audit' && (
+            <>
+              <div className={css.row}>
+                <button disabled={busy} onClick={() => void inspect()}>
+                  Another random screenshot
+                </button>
+                <span>
+                  {data.checks.passed} of {data.checks.total} checked screenshot versions passed
+                </span>
+              </div>
+              {sample && (
+                <>
+                  <h3>
+                    {sample.port_name} · {fmt(sample.starts_at)}
+                  </h3>
+                  <Original id={sample.id} battle={sample.battle_id} />
+                  <p>
+                    Compare the scoreboard with these battle rows. A star marks a confirmed read from this screenshot.
+                    Older AARs may lack image references.
+                  </p>
+                  <div className={css.columns}>
+                    {['ALLY', 'ENEMY'].map((side) => (
+                      <div key={side}>
+                        <strong>{side}</strong>
+                        {sample.rows
+                          .filter((r: any) => r.side === side)
+                          .map((r: any) => (
+                            <div key={r.id}>
+                              {r.exact ? '★ ' : ''}
+                              {r.ign} · {r.damage.toLocaleString()} damage · {r.kills}/{r.deaths}
+                            </div>
+                          ))}
+                      </div>
+                    ))}
+                  </div>
+                  <div className={css.row}>
+                    <button disabled={busy || !sample.rows.length} onClick={() => void audit(true)}>
+                      Accurate · next
+                    </button>
+                    <button disabled={busy} onClick={() => void audit(false)}>
+                      Needs corrections
+                    </button>
+                    <button onClick={() => reviewBattle(sample.battle_id)}>Review battle rows</button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
           {tab === 'Review' && (
             <>
               <p>
-                {data.total.toLocaleString()} rows · Name agreement measures OCR votes. Identity confidence measures
-                roster matching.
+                {data.total.toLocaleString()} rows · Name agreement measures OCR votes. Open a row to check its
+                screenshots.
               </p>
               {!data.items.length && <p>No matching rows. Try All rows or another search.</p>}
               {data.items.map((r: any) => (
                 <div key={r.id + ':' + r.version} className={css.item}>
                   {r.suggestion ? check(r.id) : <span />}
-                  <Editor r={r} data={data} save={save} busy={busy} />
+                  <Editor r={r} data={{ ...data, guildOptions }} save={save} busy={busy} />
                 </div>
               ))}
               <div className={css.row}>

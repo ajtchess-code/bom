@@ -17,6 +17,7 @@ export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, p
         <nav aria-label="Page">
           <a href="#sea">World of Sea Battle</a>
           <a href="#clash">Clash of Clans</a>
+          <a href="/rankings">Rankings</a>
           <a href={wikiUrl}>Wiki</a>
         </nav>
         <a className={styles.member} href={memberUrl}>Member login</a>

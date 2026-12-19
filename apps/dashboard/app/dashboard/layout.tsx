@@ -30,6 +30,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <div className="pbAlliedShell">
         <header>
           <b>Allied Port Battles</b>
+          <a href="/dashboard/rankings">Rankings</a>
           <a href="/dashboard/port-battles">Port Battles</a>
           {season === "christmas" && <a href="/dashboard/secret-santa">Secret Santa</a>}
           <a href="/api/auth/logout">Sign out</a>

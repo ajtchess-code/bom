@@ -11,7 +11,7 @@ type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
 const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
-export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v7';
+export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v8';
 
 type PoolEntry = { worker: any; busy: boolean };
 let poolPromise: Promise<PoolEntry[]> | null = null;
@@ -30,10 +30,12 @@ function resolveEngLangPath(): string {
 
 function scheduleWorkerIdleShutdown() {
   if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => {
+  idleTimer = setTimeout(async () => {
     idleTimer = null;
     if (waiters.length > 0) return;
     const p = poolPromise;
+    if (p && (await p.catch(() => [])).some(entry => entry.busy)) return;
+    if (p !== poolPromise) return;
     poolPromise = null;
     if (p) {
       void p.then((pool) => Promise.all(pool.map((e) => e.worker?.terminate?.().catch(() => {})))).catch(() => {});
@@ -68,6 +70,7 @@ async function getPool(): Promise<PoolEntry[]> {
 }
 
 async function acquireWorker(): Promise<PoolEntry> {
+  if (idleTimer) clearTimeout(idleTimer);
   const pool = await getPool();
   const free = pool.find((e) => !e.busy);
   if (free) {
@@ -448,7 +451,14 @@ function findMarks(ink: Buffer, w: number, h: number) {
       prev.bottom = Math.max(prev.bottom, bottom);
     } else runs.push({ start: x, end: x + 1, top, bottom });
   }
-  const glyphs = runs.filter((r) => r.bottom - r.top >= h * 0.12 && r.start > 0);
+  // A single-pixel outer stroke is meaningful on scaled-down screenshots.
+  const glyphs = runs.filter((r) => r.bottom - r.top + 1 >= h * 0.12 && r.start > 0);
+  const underline = runs.filter((r) => r.top >= h * .73 && r.bottom-r.top <= h*.09 &&
+    r.end-r.start >= h*.32 && r.end-r.start <= h*.58 &&
+    glyphs.some(g => g.end <= r.start && r.start-g.end < h*.28) &&
+    glyphs.some(g => g.start >= r.end && g.start-r.end < h*.28));
+  const initial=glyphs[0];
+  const roundInitial=initial && (initial.end-initial.start)/(initial.bottom-initial.top+1) >= .84;
   const score = (r: (typeof runs)[number], mask: number[]) => {
     if (!r) return 0;
     const width = r.end - r.start,
@@ -488,6 +498,7 @@ function findMarks(ink: Buffer, w: number, h: number) {
     (r, i) => i > 0 && i < glyphs.length - 1 && r.bottom - r.top + 1 < h * 0.33 && score(r, TIMES) >= 0.75,
   );
   return {
+    underline: underline.length, roundInitial,
     swords: Math.min(edgeScore(SWORDS, true), edgeScore(SWORDS, false)),
     tsu: edgeScore(KATAKANA_TSU, false),
     split: separator?.end,
@@ -639,9 +650,13 @@ async function refineName(
   const originalKey = normalizeIgn(name);
   const agreement = votes.filter(v => normalizeIgn(v.value) === originalKey).length;
   // Leave potential outer symbols and dotted initials on the mark-detection path.
-  if (agreement >= 4 && agreement === votes.length && !/^0\.|^x|[xy]$/i.test(name) &&
+  if (agreement >= 4 && agreement === votes.length && !name.includes(" ") && !/^0\.|^x|[xy]$/i.test(name) &&
       !/^[A-Z]/.test(name)) return name;
   const { marks, render } = await prepareNameRetry(sharp, pixels, width, height, rect);
+  // Only restore a separator when there is exactly one possible gap and
+  // one low horizontal bar. A true multi-word name stays untouched.
+  if (marks.underline === 1 && /^[\p{L}\p{N}]+ [\p{L}\p{N}]+$/u.test(name)) name=name.replace(' ','_');
+  if (marks.roundInitial && /^0\.[A-Z]\. /.test(name)) name='O'+name.slice(1);
   if (marks.swords >= 0.65 && /^x|x$/i.test(name) && name.length >= 5) {
     return '⚔' + name.replace(/^x\s*|\s*x$/gi, '') + '⚔';
   }

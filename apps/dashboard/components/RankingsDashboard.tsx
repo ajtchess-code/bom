@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import RankingSubmissions from "./RankingSubmissions";
 import OcrReviewCenter from "./OcrReviewCenter";
 import Link from "next/link";
 import { stripDuplicateGuildPrefix } from "@bom/shared";
@@ -46,8 +47,11 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const [reviewOpen,setReviewOpen]=useState(false);
-  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [captains, setCaptains] = useState<any[]>([]);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [source, setSource] = useState("");
+  const [target, setTarget] = useState("");
   const [selectedPlayerKey, setSelectedPlayerKey] = useState<string | null>(null);
 
   const buildQuery = useCallback(() => {
@@ -156,16 +160,72 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
   const facets = data?.facets ?? {};
   const splits = data?.splits ?? {};
   const backfill = data?.backfill;
-  const unmatchedCount = Number(data?.unmatchedCount ?? 0);
+  async function manage(task: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await task();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetRankings() {
+    const preview = await api("/rankings/reset");
+    const confirmation = window.prompt(
+      `Reset North American rankings across all filters? This clears ${preview.battles} battles from standings, ${preview.appearances} appearances and all ${preview.grades} stored grades, including officer grades. AARs, screenshots, guild assignments and name merges stay intact. Type RESET RANKINGS to start a new period.`,
+    );
+    if (confirmation !== "RESET RANKINGS") return;
+    await api("/rankings/reset", { method: "POST", body: JSON.stringify({ preview, confirmation }) });
+    setMergeOpen(false);
+    setSelectedPlayerKey(null);
+    clearFilters();
+    await load();
+    setNotice("Rankings reset. Earlier AARs remain available for review.");
+  }
+
+  async function toggleMerge() {
+    if (mergeOpen) {
+      setMergeOpen(false);
+      return;
+    }
+    const res = await api("/rankings/admin-players");
+    setCaptains(res.players);
+    setSource("");
+    setTarget("");
+    setMergeOpen(true);
+  }
+
+  const from = captains.find((c) => c.playerKey === source);
+  const into = captains.find((c) => c.playerKey === target);
+  const overlap = from?.battleIds.filter((id: string) => into?.battleIds.includes(id)).length ?? 0;
+  async function merge() {
+    if (!from || !into || source === target) return;
+    if (
+      !window.confirm(
+        `Merge ${from.name} into ${into.name} permanently? ${overlap} shared battles will count once. ${into.name} wins any conflicting battle rows, guild assignments or grades. Future scans of both names will count toward ${into.name}.`,
+      )
+    )
+      return;
+    await api("/rankings/merge", { method: "POST", body: JSON.stringify({ source, target, confirmation: "MERGE" }) });
+    setMergeOpen(false);
+    setQuery("");
+    setNotice(`Merged ${from.name} into ${into.name}.`);
+    await load();
+  }
 
   return (
     <div className={styles.page}>
       <header className={styles.head}>
         <div>
-          <h1>Port Battle Rankings</h1>
+          <h1>Port Battle Rankings · North America</h1>
           <p>
-            Automatically extracted from AAR scoreboard screenshots, split across ships, rates, ports, battle sizes, enemies and timers
-            {isOfficer ? ", and linked directly to Port Battle letter Ratings" : ""}.
+            Each captain earns points from AARs. Points = total battle scores ÷ (battles played + 10). Average-based Top 10 boards
+            require five battles.
+            {data?.since && <strong> Current period began {fmt(data.since)}.</strong>}
           </p>
         </div>
         <div className={styles.headControls}>
@@ -177,6 +237,11 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
+          {data?.canReset && (
+            <button className="outlineButton" disabled={busy} onClick={() => void manage(resetRankings)}>
+              Reset rankings
+            </button>
+          )}
           {isOfficer && (
             <>
               <button
@@ -185,14 +250,22 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                 disabled={busy || backfill?.running}
                 onClick={() => void startBackfill(false)}
               >
-                {backfill?.running
-                  ? `Scanning ${backfill.processedBattles}/${backfill.totalBattles}…`
-                  : "Scan pending AARs"}
+                {backfill?.running ? `Scanning ${backfill.processedBattles}/${backfill.totalBattles}…` : "Scan pending AARs"}
               </button>
               <button type="button" className="outlineButton" disabled={busy} onClick={() => void recalculateRatings()}>
                 Recalculate Ratings
               </button>
-              <button className="outlineButton" aria-expanded={reviewOpen} onClick={()=>setReviewOpen(!reviewOpen)}>OCR Review Center</button>
+              <button className="outlineButton" aria-expanded={reviewOpen} onClick={() => setReviewOpen(!reviewOpen)}>
+                OCR Review Center
+              </button>
+              <button
+                className="outlineButton"
+                disabled={busy}
+                aria-expanded={mergeOpen}
+                onClick={() => void manage(toggleMerge)}
+              >
+                Merge captains
+              </button>
               <Link href="/dashboard/admin/rankings" className="outlineButton">
                 Manage Guilds
               </Link>
@@ -204,24 +277,67 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
         </div>
       </header>
 
-      {isOfficer && reviewOpen && <OcrReviewCenter reload={load} running={Boolean(backfill?.running || busy)} scan={()=>void startBackfill(true)}/>}
-      {isOfficer && unmatchedCount > 0 && (
-        <div className={styles.banner} role="status">
-          <div>
-            <strong>
-              {unmatchedCount} friendly in-game {unmatchedCount === 1 ? "name isn't" : "names aren't"} linked to Discord yet
-            </strong>
-            <small>Link them once so their battles count toward their Discord profile and automatic Port Battle Rating.</small>
+      {isOfficer && <RankingSubmissions reload={load} />}
+      {isOfficer && reviewOpen && (
+        <OcrReviewCenter
+          guildOptions={data?.guildOptions}
+          reload={load}
+          running={Boolean(backfill?.running || busy)}
+          scan={() => void startBackfill(true)}
+        />
+      )}
+      {isOfficer && mergeOpen && (
+        <section className="panel" aria-label="Merge captains">
+          <h2>Merge in-game names</h2>
+          <p>
+            Use this for a renamed captain or two spellings of one name. Both names will credit the same captain in future
+            battles.
+          </p>
+          <div className={styles.headControls}>
+            {["Merge this entry", "Keep this captain"].map((label, i) => (
+              <label key={label}>
+                {label}
+                <select value={i ? target : source} onChange={(e) => (i ? setTarget : setSource)(e.target.value)}>
+                  <option value="">Choose a captain</option>
+                  {captains.map((c) => (
+                    <option key={c.playerKey} value={c.playerKey} disabled={c.playerKey === (i ? source : target)}>
+                      {c.name} · {c.guildTag ?? "No guild"} · {c.battles} PBs
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+            <button
+              className="goldButton"
+              disabled={busy || !from || !into || target === source}
+              onClick={() => void manage(merge)}
+            >
+              Confirm merge…
+            </button>
+            <button className="outlineButton" disabled={busy} onClick={() => setMergeOpen(false)}>
+              Cancel
+            </button>
           </div>
-          <button type="button" className="goldButton" onClick={() => setLinkModalOpen(true)}>
-            Link captains ({unmatchedCount})
-          </button>
-        </div>
+          {from && into && (
+            <p>
+              {into.name} will have {from.battles + into.battles - overlap} distinct port battles. {overlap} shared battles count
+              once.
+            </p>
+          )}
+        </section>
       )}
 
       {backfill?.lastError && <p className={styles.error}>Last scan warning: {backfill.lastError}</p>}
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {notice && <p className={styles.notice} role="status">{notice}</p>}
+      {error && (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className={styles.notice} role="status">
+          {notice}
+        </p>
+      )}
 
       {data?.summary && (
         <section className={styles.summaryGrid} aria-label="Rankings summary">
@@ -376,7 +492,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
         <label>
           Sort by
           <select value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="score">Score & Rating</option>
+            <option value="score">Rank points</option>
             <option value="attendance">Attendance</option>
             <option value="damage">Avg Damage</option>
             <option value="totalDamage">Total Damage</option>
@@ -404,6 +520,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                   <th>#</th>
                   <th>Captain</th>
                   {isOfficer && <th>Rating</th>}
+                  <th className={styles.num}>Points</th>
                   <th className={styles.num}>Score</th>
                   <th className={styles.num}>Battles</th>
                   <th className={styles.num}>Win %</th>
@@ -418,22 +535,41 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
               <tbody>
                 {leaderboard.length === 0 ? (
                   <tr>
-                    <td colSpan={isOfficer ? 12 : 11} className={styles.muted}>
-                      No rankings data matches these filters yet. Upload AAR battle screenshots or click “Scan all AARs”.
+                    <td colSpan={isOfficer ? 13 : 12} className={styles.muted}>
+                      No rankings data matches these filters yet. Try clearing the filters or check for new AARs.
                     </td>
                   </tr>
                 ) : (
-                  leaderboard.map((p, idx) => (
+                  leaderboard.map((p) => (
                     <tr key={`${p.side}-${p.playerKey}`}>
-                      <td>{idx + 1}</td>
+                      <td>{p.rank}</td>
                       <td>
                         <button type="button" className={styles.playerBtn} onClick={() => setSelectedPlayerKey(p.playerKey)}>
                           {p.guildTag && <small>[{p.guildTag}]</small>}
                           {stripDuplicateGuildPrefix(p.name, p.guildTag)}
-                          {p.unlinked && <span className={styles.unlinkedPill}>Unlinked</span>}
                         </button>
-                        {p.ignAliases?.length > 0 && (
-                          <span className={styles.subLine}>IGN: {p.ignAliases.join(", ")}</span>
+                        {p.ignAliases?.length > 1 && <span className={styles.subLine}>IGN: {p.ignAliases.join(", ")}</span>}
+                        {isOfficer && (
+                          <select
+                            aria-label={`Guild for ${p.name}`}
+                            disabled={busy}
+                            value={p.manualGuildTag ?? ""}
+                            onChange={(e) => {
+                              const guildTag = e.target.value || null;
+                              void manage(async () => {
+                                await api("/rankings/player-guild", {
+                                  method: "PUT",
+                                  body: JSON.stringify({ playerKey: p.playerKey, guildTag }),
+                                });
+                                await load();
+                              });
+                            }}
+                          >
+                            <option value="">Auto{!p.manualGuildTag && p.guildTag ? ` (${p.guildTag})` : ""}</option>
+                            {data.guildOptions.map((tag: string) => (
+                              <option key={tag}>{tag}</option>
+                            ))}
+                          </select>
                         )}
                       </td>
                       {isOfficer && (
@@ -452,13 +588,18 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                           {p.ratingSource && (
                             <span
                               className={styles.sourceTag}
-                              title={p.ratingSource === "manual" ? "Manual officer override" : "Automatic rating from AAR scoreboards"}
+                              title={
+                                p.ratingSource === "manual" ? "Manual officer override" : "Automatic rating from AAR scoreboards"
+                              }
                             >
                               {p.ratingSource === "manual" ? "Manual" : "Auto"}
                             </span>
                           )}
                         </td>
                       )}
+                      <td className={styles.num}>
+                        <strong>{p.points.toFixed(2)}</strong>
+                      </td>
                       <td className={styles.num}>{p.battles > 0 ? p.score.toFixed(1) : "—"}</td>
                       <td className={styles.num}>{p.battles}</td>
                       <td className={styles.num}>{p.winRate != null ? `${p.winRate}%` : "—"}</td>
@@ -483,8 +624,18 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
         <div className={styles.top10Sections}>
           {(
             [
-              ["highlights", "Top 10 — Hall of Fame", "Best marks across the selected side and filters", data?.top10?.highlights ?? []],
-              ["lowlights", "Top 10 — Hall of Shame", "Rough numbers, heavy casualties, and tough streaks", data?.top10?.lowlights ?? []],
+              [
+                "highlights",
+                "Top 10 — Hall of Fame",
+                "Best marks across the selected side and filters",
+                data?.top10?.highlights ?? [],
+              ],
+              [
+                "lowlights",
+                "Top 10 — Hall of Shame",
+                "Rough numbers, heavy casualties, and tough streaks",
+                data?.top10?.lowlights ?? [],
+              ],
             ] as const
           ).map(([sectionKey, heading, sub, boards]) => (
             <section key={sectionKey} className={styles.top10Section} aria-label={heading}>
@@ -544,7 +695,6 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                   <th className={styles.num}>PBs Attended</th>
                   <th className={styles.num}>Unique Ports</th>
                   <th className={styles.num}>Unique Timers</th>
-                  <th className={styles.num}>On Time / Late</th>
                   <th>Ports Attended</th>
                   <th>Timers Attended</th>
                   <th>Last Battle</th>
@@ -572,9 +722,6 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
                       </td>
                       <td className={styles.num}>{p.attendance.uniquePorts}</td>
                       <td className={styles.num}>{p.attendance.uniqueTimers}</td>
-                      <td className={styles.num}>
-                        {p.attendance.onTimeCount} / {p.attendance.lateCount}
-                      </td>
                       <td>
                         <div className={styles.chips}>
                           {(p.attendance.portsList ?? []).slice(0, 8).map((pn: string) => (
@@ -649,156 +796,7 @@ export default function RankingsDashboard({ officer }: { officer: boolean }) {
         </section>
       )}
 
-      {linkModalOpen && (
-        <LinkCaptainsModal
-          onClose={() => setLinkModalOpen(false)}
-          onLinked={() => {
-            setNotice("Captain linked and ratings recalculated.");
-            void load();
-          }}
-        />
-      )}
-
-      {selectedPlayerKey && (
-        <PlayerDetailModal playerKey={selectedPlayerKey} onClose={() => setSelectedPlayerKey(null)} />
-      )}
-    </div>
-  );
-}
-
-function LinkCaptainsModal({ onClose, onLinked }: { onClose: () => void; onLinked: () => void }) {
-  const [data, setData] = useState<any>(null);
-  const [error, setError] = useState("");
-  const [busyKey, setBusyKey] = useState("");
-  const [choices, setChoices] = useState<Record<string, { uid: string; tag: string; search: string }>>({});
-
-  const load = useCallback(() => {
-    return api("/rankings/unmatched")
-      .then((d) => {
-        setData(d);
-        setError("");
-      })
-      .catch((e) => setError(e.message));
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  async function saveLink(item: any, discordUserId: string, guildTag: string) {
-    setBusyKey(item.ignKey);
-    setError("");
-    try {
-      await api("/rankings/link", {
-        method: "POST",
-        body: JSON.stringify({
-          ign: item.ign,
-          side: item.side,
-          ...(discordUserId ? { discordUserId } : {}),
-          ...(guildTag ? { guildTag } : {}),
-        }),
-      });
-      await load();
-      onLinked();
-    } catch (e: any) {
-      setError(e.message);
-    } finally {
-      setBusyKey("");
-    }
-  }
-
-  const items: any[] = data?.items ?? [];
-  const members: any[] = data?.members ?? [];
-
-  return (
-    <div className="modalBackdrop">
-      <section className={`panel ${styles.modalCard}`} role="dialog" aria-modal="true" aria-label="Link in-game captains to Discord">
-        <div className={styles.modalHead}>
-          <h2>Link In-Game Captains to Discord</h2>
-          <button type="button" className="outlineButton" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <p className={styles.muted}>
-          Match unmatched in-game scoreboard names to their Discord account so battles count toward their profile and Rating.
-        </p>
-        {error && <p className={styles.error}>{error}</p>}
-        {!data ? (
-          <p className={styles.muted}>Loading unmatched captains…</p>
-        ) : items.length === 0 ? (
-          <p className={styles.muted}>All captains are linked!</p>
-        ) : (
-          items.map((item) => {
-            const st = choices[item.ignKey] ?? { uid: "", tag: "", search: "" };
-            const q = st.search.trim().toLowerCase();
-            const memberOpts = q
-              ? members.filter((m) => `${m.name} ${m.username ?? ""} ${m.captainName ?? ""}`.toLowerCase().includes(q)).slice(0, 30)
-              : members.slice(0, 40);
-            return (
-              <div key={`${item.side}-${item.ignKey}`} className={styles.linkRow}>
-                <div>
-                  <strong>{item.ign}</strong>{" "}
-                  <small className={styles.muted}>
-                    · {item.side === "ALLY" ? "Friendly" : "Enemy"} · {item.battles} {item.battles === 1 ? "battle" : "battles"} · best{" "}
-                    {fmtDmg(item.maxDamage)} dmg
-                  </small>
-                </div>
-                {item.suggestions?.length > 0 && (
-                  <div className={styles.chips}>
-                    {item.suggestions.map((s: any) => (
-                      <button
-                        key={s.userId}
-                        type="button"
-                        className="outlineButton"
-                        disabled={busyKey === item.ignKey}
-                        onClick={() => void saveLink(item, s.userId, st.tag)}
-                      >
-                        Quick link → {s.captainName ? `${s.captainName} (${s.name})` : s.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                <div className={styles.linkControls}>
-                  <input
-                    type="search"
-                    placeholder="Filter Discord members…"
-                    value={st.search}
-                    onChange={(e) => setChoices((c) => ({ ...c, [item.ignKey]: { ...st, search: e.target.value } }))}
-                  />
-                  <select
-                    value={st.uid}
-                    onChange={(e) => setChoices((c) => ({ ...c, [item.ignKey]: { ...st, uid: e.target.value } }))}
-                  >
-                    <option value="">Choose Discord member…</option>
-                    {memberOpts.map((m) => (
-                      <option key={m.userId} value={m.userId}>
-                        {m.captainName ? `${m.captainName} (${m.name})` : m.name}
-                        {m.username ? ` · @${m.username}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    maxLength={12}
-                    placeholder="Guild tag (opt.)"
-                    value={st.tag}
-                    onChange={(e) => setChoices((c) => ({ ...c, [item.ignKey]: { ...st, tag: e.target.value.toUpperCase() } }))}
-                    style={{ width: 120 }}
-                  />
-                  <button
-                    type="button"
-                    className="goldButton"
-                    disabled={busyKey === item.ignKey || (!st.uid && !st.tag)}
-                    onClick={() => void saveLink(item, st.uid, st.tag)}
-                  >
-                    {busyKey === item.ignKey ? "Linking…" : "Save"}
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </section>
+      {selectedPlayerKey && <PlayerDetailModal playerKey={selectedPlayerKey} onClose={() => setSelectedPlayerKey(null)} />}
     </div>
   );
 }

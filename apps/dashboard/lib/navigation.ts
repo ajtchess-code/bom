@@ -61,11 +61,11 @@ export const NAV_SECTIONS: NavSection[] = [
       { href: "/dashboard/battle-prep", label: "Battle Prep", feature: "portBattles", match: ["/dashboard/prep-review"] },
       { href: "/dashboard/battle-review", label: "Video Review", feature: "portBattles" },
       { href: "/dashboard/after-action-reports", label: "Battle Reports", feature: "portBattles" },
-      { href: "/dashboard/rankings", label: "Rankings", feature: "portBattles" },
     ],
   },
   { key: "wiki", label: "WoSB Wiki", icon: "book", group: "World", tabs: [{ href: "/dashboard/wiki", label: "WoSB Wiki", feature: "wiki", match: ["/dashboard/ships"] }] },
   { key: "builds", label: "Build Library", icon: "ship", group: "World", tabs: [{ href: "/dashboard/ship-builder", label: "Build Library" }] },
+  { key: "rankings", label: "Rankings", icon: "star", group: "World", tabs: [{ href: "/dashboard/rankings", label: "Rankings" }] },
   { key: "courier", label: "Courier", icon: "parcel", group: "World", tabs: [{ href: "/dashboard/courier", label: "Courier" }] },
   { key: "map", label: "World Map", icon: "map", group: "World", tabs: [{ href: "/dashboard/map", label: "World Map" }] },
   {
