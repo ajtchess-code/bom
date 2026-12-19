@@ -36,23 +36,31 @@ const VISION_PROMPT = `Extract the Port Battle scoreboard from this screenshot i
   "right": [{ "name": string, "damage": string | number, "kd": string, "highlighted": boolean }]
 }`;
 
-function parseVisionJson(rawText: string): ExtractedScreenshot {
+export function parseVisionJson(rawText: string): ExtractedScreenshot {
   const cleaned = String(rawText ?? '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
     .trim();
   const parsed = JSON.parse(cleaned);
-  const normList = (arr: any) =>
-    Array.isArray(arr)
-      ? arr.map((r: any) => ({
-          name: r?.name ?? '',
-          xp: 0,
-          damage: r?.damage ?? 0,
-          kd: r?.kd ?? '0 / 0',
-          highlighted: Boolean(r?.highlighted),
-        }))
-      : [];
+  if (typeof parsed?.isScoreboard !== 'boolean') throw new Error('Invalid scoreboard classification');
+  if (!parsed.isScoreboard) return { isScoreboard: false, left: [], right: [] };
+  if (!Array.isArray(parsed.left) || !Array.isArray(parsed.right) || !(parsed.left.length + parsed.right.length))
+    throw new Error('Incomplete scoreboard');
+  const normList = (arr: any[]) =>
+    arr.map((r) => {
+      if (typeof r?.name !== 'string' || !r.name.trim()) throw new Error('Missing captain name');
+      const damage = String(r.damage ?? '').trim();
+      const kd = String(r.kd ?? '').trim();
+      return {
+        name: r.name.trim(),
+        xp: 0,
+        damage,
+        kd,
+        highlighted: r.highlighted === true,
+        evidence: { uncertainDamage: !/^\d+(?:[,. ]\d{3})*$/.test(damage), uncertainKd: !/^\d+\s*\/\s*\d+$/.test(kd) },
+      };
+    });
   const wp = parsed?.rewards?.warPoints ?? null;
   return {
     isScoreboard: Boolean(parsed?.isScoreboard),
@@ -68,7 +76,10 @@ function parseVisionJson(rawText: string): ExtractedScreenshot {
   };
 }
 
-export async function extractAarScreenshot(mime: string, bytes: Buffer): Promise<{
+export async function extractAarScreenshot(
+  mime: string,
+  bytes: Buffer,
+): Promise<{
   extracted: ExtractedScreenshot;
   provider: string;
   model: string;
@@ -95,10 +106,16 @@ export async function extractAarScreenshot(mime: string, bytes: Buffer): Promise
       console.warn('[pb-aar-vision] AI vision failed; using built-in OCR', (err as any)?.message ?? err);
     }
     if (engine === 'ai') {
-      throw new Error('AI vision provider is unavailable or rate-limited. Check Admin -> AI Providers (Gemini/OpenAI).');
+      throw new Error(
+        'AI vision provider is unavailable or rate-limited. Check Admin -> AI Providers (Gemini/OpenAI).',
+      );
     }
   }
   // Free, offline fallback that runs on the host itself.
   const { extractAarScreenshotLocalOcr, LOCAL_OCR_MODEL_VERSION } = await import('./pbAarOcr.js');
-  return { extracted: await extractAarScreenshotLocalOcr(bytes), provider: 'local-ocr', model: LOCAL_OCR_MODEL_VERSION };
+  return {
+    extracted: await extractAarScreenshotLocalOcr(bytes),
+    provider: 'local-ocr',
+    model: LOCAL_OCR_MODEL_VERSION,
+  };
 }

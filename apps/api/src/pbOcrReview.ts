@@ -1,13 +1,25 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { normalizeIgn, normalizePlayerGuildTag, type ScoreboardRead } from '@bom/shared';
+import { captainKey, normalizeIgn, normalizePlayerGuildTag, type ScoreboardRead } from '@bom/shared';
 import type { PoolClient } from 'pg';
 
 type Query = Pick<PoolClient, 'query'>;
 type State = { stats: any[]; meta: any[]; cache: any[]; images: string[] };
 export const reviewSchema = `
+CREATE OR REPLACE FUNCTION pb_captain_key(n text) RETURNS text LANGUAGE sql IMMUTABLE STRICT AS $$
+ SELECT 'ign:' || lower(btrim(regexp_replace(regexp_replace(normalize(n,NFKC),
+ '^[[:space:]]*(?:\\[|\\(|【)[A-Za-z0-9_.+-]{2,8}(?:\\]|\\)|】)[[:space:]]*(?=.)','','i'),'[[:space:]]+',' ','g')))
+$$;
 ALTER TABLE pb_aar_player_stats ADD COLUMN IF NOT EXISTS ocr_evidence jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE pb_aar_player_stats ADD COLUMN IF NOT EXISTS ocr_verified jsonb NOT NULL DEFAULT '{}';
 ALTER TABLE pb_aar_scoreboard_meta ADD COLUMN IF NOT EXISTS row_audit jsonb;
+CREATE TABLE IF NOT EXISTS pb_ocr_spot_checks(
+ guild_id text NOT NULL,image_id uuid REFERENCES pb_aar_images(id) ON DELETE CASCADE,actor text NOT NULL,
+ version text NOT NULL,ok boolean NOT NULL,checked_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(guild_id,image_id,version)
+);
+CREATE TABLE IF NOT EXISTS pb_ocr_distinct_names(
+ guild_id text NOT NULL,a text NOT NULL,b text NOT NULL,actor text NOT NULL,PRIMARY KEY(guild_id,a,b)
+);
 CREATE TABLE IF NOT EXISTS pb_ocr_history (
  id uuid PRIMARY KEY, guild_id text NOT NULL, battle_id uuid NOT NULL REFERENCES pb_battles(id) ON DELETE CASCADE,
  actor text NOT NULL, kind text NOT NULL, status text NOT NULL, before_state jsonb NOT NULL, after_state jsonb NOT NULL,
@@ -173,7 +185,7 @@ export async function transition(
 export async function dictionaryVersion(tx: Query, guild: string) {
   return (
     await tx.query(
-      `SELECT md5(COALESCE((SELECT string_agg(to_jsonb(l)::text,',' ORDER BY ign_key) FROM pb_player_ign_links l WHERE guild_id=$1),'')||
+      `SELECT md5(
  COALESCE((SELECT string_agg(to_jsonb(o)::text,',' ORDER BY player_key) FROM pb_player_guild_overrides o WHERE guild_id=$1),'')||
  COALESCE((SELECT string_agg(to_jsonb(a)::text,',' ORDER BY action_id,side,raw_key) FROM pb_ocr_aliases a WHERE guild_id=$1),'')) v`,
       [guild],
@@ -202,7 +214,7 @@ export function buildDictionary(aliases: any[]) {
 
 export function evidence(reads: ScoreboardRead[], images: any[], row: any, sideSize: number) {
   const flags = new Set<string>();
-  const names = new Set(reads.map((r) => normalizeIgn(r.name)));
+  const names = new Set(reads.map((r) => captainKey(r.name)));
   if (names.size > 1) flags.add('Name disagreement');
   if (new Set(reads.map((r) => r.imageIndex)).size < reads.length) flags.add('Duplicate row');
   if (new Set(reads.map((r) => r.damage)).size > 1 || reads.some((r) => r.uncertainDamage)) flags.add('Check damage');
@@ -217,6 +229,7 @@ export function evidence(reads: ScoreboardRead[], images: any[], row: any, sideS
   const img = source ? images[source.imageIndex] : null;
   return {
     raw: row.ign,
+    images: [...new Set(reads.map((r) => images[r.imageIndex]?.img.id).filter(Boolean))],
     flags: [...flags],
     confidence,
     alternatives: [...new Set(reads.flatMap((r) => [r.name, ...(r.alternatives ?? [])]))].slice(0, 12),
@@ -299,9 +312,8 @@ export function suggestRows(rows: any[], known: any[]) {
     }
     const matches = [...possible.values()].sort((a, b) => Number(b.verified) - Number(a.verified) || b.n - a.n);
     const flags: string[] = [...(r.ocr_evidence?.flags ?? [])];
-    if (r.side === 'ALLY' && r.match_method === 'unmatched') flags.push('Unrecognized');
-    if (r.match_method === 'fuzzy' || (r.match_method !== 'unmatched' && +r.match_confidence < 0.9))
-      flags.push('Low identity confidence');
+    if (!r.guild_tag) flags.push('Missing guild');
+    if (r.match_method === 'fuzzy') flags.push('Low identity confidence');
     if (r.repeated || matches.length) flags.push('Possible duplicate');
     if (r.ambiguous) flags.push('Conflicting aliases');
     const suggestion =
@@ -370,11 +382,8 @@ export async function correctRows(
       const name = String(item.name ?? '').trim();
       if (!normalizeIgn(name) || name.length > 120 || typeof item.name !== 'string')
         throw invalid('Enter a valid captain name.');
-      mark('ign', normalizeIgn(old.ign) === normalizeIgn(name));
+      mark('ign', captainKey(old.ign) === captainKey(name));
       row.ign = name;
-      if (name !== old.ign && !old.discord_user_id && old.match_method === 'unmatched') {
-        row.player_key = (old.side === 'ALLY' ? 'unlinked:' : 'enemy:') + normalizeIgn(name);
-      }
     }
     if ('guildTag' in item) {
       row.guild_tag = normalizePlayerGuildTag(item.guildTag);
@@ -383,31 +392,29 @@ export async function correctRows(
     }
     if ('target' in item) {
       const key = String(item.target);
-      const member = (
-        await tx.query(
-          `SELECT user_id FROM member_profiles WHERE guild_id=$1 AND user_id=$2
-      UNION SELECT user_id FROM pb_signups WHERE guild_id=$1 AND user_id=$2`,
-          [guild, key],
-        )
-      ).rows[0];
       const known = (
         await tx.query(
-          'SELECT discord_user_id FROM pb_aar_player_stats WHERE guild_id=$1 AND side=$2 AND player_key=$3 LIMIT 1',
+          'SELECT ign FROM pb_aar_player_stats WHERE guild_id=$1 AND side=$2 AND pb_captain_key(ign)=$3 ORDER BY updated_at DESC LIMIT 1',
           [guild, row.side, key],
         )
       ).rows[0];
-      if (!member && !known) throw invalid('Choose an existing captain.');
-      row.discord_user_id = member?.user_id ?? known?.discord_user_id ?? null;
-      row.player_key = key;
-      row.match_method = 'manual_link';
-      row.match_confidence = 1;
+      if (!known) throw invalid('Choose an existing in-game captain.');
+      row.ign = known.ign;
+      mark('ign', old.ign === row.ign);
       mark('identity', old.player_key === key);
     }
+    if ('target' in item || 'name' in item) {
+      row.player_key = (await tx.query('SELECT pb_captain_key($1) k', [row.ign])).rows[0].k;
+      row.discord_user_id = null;
+      row.match_method = 'manual_link';
+      row.match_confidence = 1;
+    }
     if (
-      row.player_key !== old.player_key &&
+      ('name' in item || 'target' in item) &&
+      row.ign !== old.ign &&
       (
         await tx.query(
-          'SELECT 1 FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2 AND side=$3 AND player_key=$4 AND id<>$5',
+          'SELECT 1 FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2 AND side=$3 AND pb_captain_key(ign)=$4 AND id<>$5',
           [guild, battle, row.side, row.player_key, row.id],
         )
       ).rows.length
@@ -424,7 +431,6 @@ export async function correctRows(
     if (!('name' in item || 'target' in item || 'guildTag' in item || statFields.some((f) => f in item)))
       throw invalid('Choose fields to verify.');
     if ('name' in item || 'target' in item) {
-      const spellingOnly = row.side === 'ALLY' && !verified.identity;
       await tx.query(
         `INSERT INTO pb_ocr_aliases(guild_id,side,raw_key,raw_name,canonical,player_key,discord_user_id,guild_tag,action_id)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -434,8 +440,8 @@ export async function correctRows(
           row.ign_key,
           row.ocr_evidence?.raw ?? old.ign,
           row.ign,
-          spellingOnly ? 'unlinked:' + normalizeIgn(row.ign) : row.player_key,
-          spellingOnly ? null : row.discord_user_id,
+          row.player_key,
+          null,
           row.guild_tag,
           id,
         ],
@@ -492,6 +498,7 @@ export async function correctRows(
 export function needsReview(r: any) {
   const v = r.ocr_verified ?? {};
   return r.flags.some((flag: string) => {
+    if (flag === 'Missing guild') return false;
     if (/damage/i.test(flag)) return !v.damage;
     if (flag.includes('K/D')) return !v.kills || !v.deaths;
     if (/name/i.test(flag)) return !v.ign;
@@ -518,6 +525,69 @@ export function reviewMetrics(actions: any[]) {
     }
   }
   return { fields: totals, counts };
+}
+
+// Suggestions only. Shared prefixes and suffixes narrow the comparisons before
+// counting edits, with a single edit for adjacent transposed letters.
+function distance(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) =>
+    Array.from({ length: b.length + 1 }, (_, j) => (i && j ? 0 : i + j)),
+  );
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + Number(a[i - 1] !== b[j - 1]));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1])
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[a.length][b.length];
+}
+
+export function likelyPairs(rows: any[], ignored: string[][] = []) {
+  const dismissed = new Set(ignored.map((pair) => JSON.stringify([...pair].sort())));
+  const groups = new Map<string, any[]>();
+  const pairs = [];
+  for (const r of rows) {
+    const a = normalizeIgn(r.name);
+    if (a.length < 4 || a.length > 120) continue;
+    const candidates = new Set<any>();
+    for (const k of ['p' + a.slice(0, 2), 's' + a.slice(-2)]) {
+      const group = groups.get(k) ?? [];
+      for (const c of group) candidates.add(c);
+      group.push(r);
+      groups.set(k, group);
+    }
+    for (const c of candidates) {
+      const b = normalizeIgn(c.name);
+      const min = Math.min(a.length, b.length);
+      const limit = min >= 9 && a.slice(-3) === b.slice(-3) && a.slice(0, 2) === b.slice(0, 2) ? 3 : min >= 7 ? 2 : 1;
+      if (Math.abs(a.length - b.length) > limit || c.player_key === r.player_key) continue;
+      if (dismissed.has(JSON.stringify([c.player_key, r.player_key].sort()))) continue;
+      const edits = distance(a, b);
+      if (edits <= limit) pairs.push({ a: c, b: r, edits });
+    }
+  }
+  return pairs.sort((x, y) => x.edits - y.edits || y.a.n - x.a.n);
+}
+
+async function inspectImage(tx: PoolClient, guild: string, id: string) {
+  const image = (
+    await tx.query(
+      `SELECT i.id,i.battle_id,b.port_name,b.starts_at,md5(i.bytes) hash
+ FROM pb_aar_images i JOIN pb_battles b ON b.id=i.battle_id AND b.guild_id=i.guild_id
+ WHERE i.guild_id=$1 AND i.id=$2`,
+      [guild, id],
+    )
+  ).rows[0];
+  if (!image) throw conflict('Screenshot no longer available.');
+  const rows = (
+    await tx.query(
+      `SELECT id,side,ign,guild_tag,damage,kills,deaths,rank_in_side,
+ (ocr_evidence->'images' ? $3 OR ocr_evidence->'crop'->>'image'=$3) exact
+ FROM pb_aar_player_stats WHERE guild_id=$1 AND battle_id=$2 ORDER BY side,rank_in_side,id`,
+      [guild, image.battle_id, id],
+    )
+  ).rows;
+  return { ...image, version: digest([image.hash, rows]), rows };
 }
 
 export function registerOcrReview(app: any, deps: ReviewDeps) {
@@ -548,18 +618,19 @@ export function registerOcrReview(app: any, deps: ReviewDeps) {
     handle(async (tx, req) => {
       const q = req.query ?? {};
       const data = async (sql: string, args: any[] = [guild]) => (await tx.query(sql, args)).rows;
-      const known = await data(`SELECT side, player_key, max(discord_user_id) discord_user_id,
+      const known = await data(`SELECT side,pb_captain_key(ign) player_key,
     (array_agg(ign ORDER BY (match_method='manual_link' OR ocr_verified?'ign') DESC,updated_at DESC))[1] name,
     max(guild_tag) guild_tag,count(distinct battle_id)::int n,
-    bool_or(match_method IN ('manual_link','profile_ign') OR ocr_verified?'ign') verified
-    FROM pb_aar_player_stats WHERE guild_id=$1 GROUP BY side,player_key`);
-      const aliases = await data(`SELECT DISTINCT ON(side,raw_key,player_key,canonical) *
-    FROM pb_ocr_aliases a WHERE guild_id=$1 ORDER BY side,raw_key,player_key,canonical,created_at DESC`);
+    bool_or(ocr_verified?'ign') verified
+    FROM pb_aar_player_stats WHERE guild_id=$1 GROUP BY side,pb_captain_key(ign)`);
+      const aliases =
+        await data(`SELECT side,raw_key,raw_name,canonical,pb_captain_key(canonical) player_key,guild_tag,action_id,created_at
+        FROM pb_ocr_aliases WHERE guild_id=$1 ORDER BY created_at DESC`);
       const dict = buildDictionary(aliases);
       for (const a of aliases) a.ambiguous = dict.get(a.side + ':' + a.raw_key) === null;
-      const rows =
-        await data(`SELECT s.id,s.ign,s.ign_key,s.player_key,s.discord_user_id,s.battle_id,s.side,s.match_method,s.match_confidence,s.guild_tag,s.damage,s.kills,s.deaths,s.ocr_evidence,s.ocr_verified,s.updated_at,b.port_name,b.starts_at,m.row_audit,
-    count(*) OVER (PARTITION BY s.battle_id,s.side,s.player_key)>1 repeated,
+      const rows = await data(`SELECT s.id,pb_captain_key(s.ign) captain_key,
+    ARRAY(SELECT i.id FROM pb_aar_images i WHERE i.guild_id=s.guild_id AND i.battle_id=s.battle_id ORDER BY i.position) image_ids,s.ign,s.ign_key,s.player_key,s.discord_user_id,s.battle_id,s.side,s.match_method,s.match_confidence,s.guild_tag,s.damage,s.kills,s.deaths,s.ocr_evidence,s.ocr_verified,s.updated_at,b.port_name,b.starts_at,m.row_audit,
+    count(*) OVER (PARTITION BY s.battle_id,s.side,pb_captain_key(s.ign))>1 repeated,
     count(*) OVER (PARTITION BY s.battle_id)::int detected
     FROM pb_aar_player_stats s JOIN pb_battles b ON b.id=s.battle_id LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=s.battle_id
     WHERE s.guild_id=$1 ORDER BY b.starts_at DESC,s.battle_id,s.side,s.rank_in_side`);
@@ -569,16 +640,18 @@ export function registerOcrReview(app: any, deps: ReviewDeps) {
       const filtered = rows.filter(
         (r) =>
           !query ||
-          [r.ign, r.port_name, r.guild_tag, r.player_key, r.battle_id].join(' ').toLowerCase().includes(query),
+          [r.ign, r.port_name, r.guild_tag, r.captain_key, r.battle_id].join(' ').toLowerCase().includes(query),
       );
       for (const r of filtered) {
         r.version = version(r);
+        r.player_key = r.captain_key;
+        delete r.discord_user_id;
         r.ambiguous = dict.get(r.side + ':' + r.ign_key) === null;
       }
       const all = suggestRows(filtered, known);
       const modes: Record<string, (r: any) => boolean> = {
         pending: needsReview,
-        unknown: (r) => r.flags.includes('Unrecognized'),
+        unknown: (r) => r.flags.includes('Missing guild'),
         low: (r) => r.flags.some((f: string) => /agreement|confidence|disagreement/.test(f)),
         duplicates: (r) => r.flags.some((f: string) => /duplicate/i.test(f)),
         suggestions: (r) => !!r.suggestion,
@@ -590,19 +663,136 @@ export function registerOcrReview(app: any, deps: ReviewDeps) {
       const actions =
         await data(`SELECT h.id,h.battle_id,h.kind,h.status,h.actor,h.created_at,h.summary,b.port_name FROM pb_ocr_history h
    JOIN pb_battles b ON b.id=h.battle_id WHERE h.guild_id=$1 AND h.status IN ('applied','preview') ORDER BY h.created_at DESC`);
-      const members = await data(
-        `SELECT user_id,coalesce(nullif(captain_name,''),display_name,username,user_id) name FROM member_profiles WHERE guild_id=$1 ORDER BY 2`,
-      );
+      const checks = (
+        await data(
+          `SELECT count(*)::int total,count(*) FILTER (WHERE ok)::int passed FROM pb_ocr_spot_checks WHERE guild_id=$1`,
+        )
+      )[0];
       return {
+        checks,
         items: items.slice(offset, offset + 40),
         total: items.length,
         aliases,
         known,
-        members,
         metrics: reviewMetrics(actions.filter((a) => a.status === 'applied')),
         actions,
       };
     }),
+  );
+
+  app.get(
+    base + '/matches',
+    handle(async (tx, req) => {
+      const rows = (
+        await tx.query(
+          `SELECT DISTINCT ON (s.player_key) s.player_key,s.ign name,s.raw_ign,s.id,s.battle_id,
+      b.port_name,b.starts_at,coalesce(o.guild_tag,s.guild_tag) guild_tag,count(*) OVER(PARTITION BY s.player_key)::int n,
+      t.ocr_evidence->'crop' crop,t.ocr_evidence->'images' images,
+      ARRAY(SELECT i.id FROM pb_aar_images i WHERE i.guild_id=s.guild_id AND i.battle_id=s.battle_id ORDER BY i.position) image_ids
+      FROM pb_ranked_stats s JOIN pb_aar_player_stats t ON t.id=s.id JOIN pb_battles b ON b.id=s.battle_id
+      LEFT JOIN pb_player_guild_overrides o ON o.guild_id=s.guild_id AND o.player_key=s.player_key
+      WHERE s.guild_id=$1 ORDER BY s.player_key,(s.ign=s.raw_ign) DESC,(t.ocr_evidence?'crop' AND t.ocr_evidence->>'crop' IS NOT NULL) DESC,b.starts_at DESC,s.id`,
+          [guild],
+        )
+      ).rows;
+      const ignored = (await tx.query('SELECT a,b FROM pb_ocr_distinct_names WHERE guild_id=$1', [guild])).rows;
+      const pairs = likelyPairs(
+        rows,
+        ignored.map((r) => [r.a, r.b]),
+      );
+      const offset = Math.max(0, Number(req.query.offset) || 0);
+      return { total: pairs.length, pairs: pairs.slice(offset, offset + 10) };
+    }),
+  );
+  app.post(
+    base + '/distinct',
+    handle(async (tx, req) => {
+      const { a, b } = req.body ?? {};
+      if (![a, b].every((k) => typeof k === 'string' && k.startsWith('ign:') && k.length <= 256) || a === b)
+        throw invalid('Choose two names.');
+      await tx.query('INSERT INTO pb_ocr_distinct_names VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING', [
+        guild,
+        ...[a, b].sort(),
+        actor(req),
+      ]);
+      return { ok: true };
+    }, true),
+  );
+  app.get(
+    base + '/flagged',
+    handle(async (tx) => {
+      const items = (
+        await tx.query(
+          `SELECT i.id,i.battle_id,b.port_name,b.starts_at,e.status,e.is_scoreboard,
+      s.id row_id,s.ign,s.ocr_evidence,s.ocr_verified,m.row_audit,
+      CASE WHEN audit.checked_at>=max(s.updated_at) OVER(PARTITION BY i.id) THEN audit.ok END checked
+      FROM pb_aar_images i JOIN pb_battles b ON b.id=i.battle_id AND b.guild_id=i.guild_id
+      LEFT JOIN LATERAL (SELECT ok,checked_at FROM pb_ocr_spot_checks WHERE image_id=i.id AND guild_id=i.guild_id ORDER BY checked_at DESC LIMIT 1) audit ON true
+      LEFT JOIN pb_aar_image_extractions e ON e.image_id=i.id
+      LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=i.battle_id
+      LEFT JOIN pb_aar_player_stats s ON s.battle_id=i.battle_id AND s.guild_id=i.guild_id
+      WHERE i.guild_id=$1 AND (e.image_id IS NOT NULL OR s.id IS NOT NULL OR m.status IN ('error','no_scoreboard'))
+      ORDER BY b.starts_at DESC,i.position`,
+          [guild],
+        )
+      ).rows;
+      const flagged = new Map<string, any>();
+      for (const r of items) {
+        const proof = r.ocr_evidence ?? {};
+        const sources = proof.images?.length ? proof.images : proof.crop ? [proof.crop.image] : [];
+        if (r.checked === true) continue;
+        const reasons: string[] = r.checked === false ? ['Officer requested corrections'] : [];
+        if (!r.row_id) reasons.push('No rows detected');
+        if (r.status === 'error' || r.is_scoreboard === false) reasons.push('Scoreboard detection failed');
+        if (r.row_audit?.missing) reasons.push('Missing rows');
+        if (!sources.length || sources.includes(r.id)) {
+          for (const flag of proof.flags ?? [])
+            if (needsReview({ ...r, flags: [flag] })) reasons.push(r.ign + ' · ' + flag);
+        }
+        if (!reasons.length) continue;
+        const entry = flagged.get(r.id) ?? {
+          id: r.id,
+          battle_id: r.battle_id,
+          port_name: r.port_name,
+          starts_at: r.starts_at,
+          reasons: [],
+        };
+        entry.reasons = [...new Set([...entry.reasons, ...reasons])];
+        flagged.set(r.id, entry);
+      }
+      return { items: [...flagged.values()] };
+    }),
+  );
+  app.get(
+    base + '/sample',
+    handle(async (tx, req) => {
+      if (req.query.id && uuid.test(req.query.id)) return { sample: await inspectImage(tx, guild, req.query.id) };
+      const pick = (
+        await tx.query(
+          `SELECT i.id FROM pb_aar_images i
+      LEFT JOIN (SELECT image_id,max(checked_at) checked FROM pb_ocr_spot_checks WHERE guild_id=$1 GROUP BY image_id) a ON a.image_id=i.id
+      WHERE i.guild_id=$1 AND EXISTS(SELECT 1 FROM pb_aar_player_stats s WHERE s.guild_id=i.guild_id AND s.battle_id=i.battle_id)
+      ORDER BY (i.id::text=$2),a.checked IS NOT NULL,random() LIMIT 1`,
+          [guild, String(req.query.skip ?? '')],
+        )
+      ).rows[0];
+      return { sample: pick ? await inspectImage(tx, guild, pick.id) : null };
+    }),
+  );
+  app.post(
+    base + '/sample',
+    handle(async (tx, req) => {
+      const { id, version, ok } = req.body ?? {};
+      if (!uuid.test(id) || typeof ok !== 'boolean') throw invalid('Choose an audit result.');
+      const sample = await inspectImage(tx, guild, id);
+      if (sample.version !== version) throw conflict('The screenshot or its rows changed. Review again.');
+      await tx.query(
+        `INSERT INTO pb_ocr_spot_checks(guild_id,image_id,actor,version,ok) VALUES($1,$2,$3,$4,$5)
+    ON CONFLICT(guild_id,image_id,version) DO UPDATE SET actor=excluded.actor,ok=excluded.ok,checked_at=now()`,
+        [guild, id, actor(req), version, ok],
+      );
+      return { ok: true };
+    }, true),
   );
   app.get(
     base + '/crop/:id',

@@ -72,6 +72,10 @@ export type MergedScoreboard = {
 
 const TAG_PREFIX = /^\s*[\[(【]\s*([A-Za-z0-9_.+-]{2,8})\s*[\])】]\s*/;
 
+export function captainKey(name:string){
+  return 'ign:'+name.normalize('NFKC').trim().replace(/^(?:\[|\(|【)[A-Za-z0-9_.+-]{2,8}(?:\]|\)|】)\s*(?=.)/u,'').replace(/\s+/gu,' ').toLowerCase();
+}
+
 export function cleanIgnDisplay(name: unknown): string {
   return String(name ?? '')
     .trim()
@@ -308,7 +312,7 @@ function mergeColumn(
     // A fuzzy overlap must come from another screenshot. Reserve exact
     // rows up front so an earlier near-match cannot steal a later one.
     const priorCount = merged.length;
-    const reserved = new Set(list.map(row => byKey.get(normalizeIgn(row?.name))));
+    const reserved = new Set(list.map(row => byKey.get(captainKey(row?.name??""))));
     for (const raw of list) {
       const ign = cleanIgnDisplay(raw?.name);
       const ignKey = normalizeIgn(ign);
@@ -320,7 +324,7 @@ function mergeColumn(
       const highlighted = Boolean(raw.highlighted) || (reporterNameKey !== null && ignKey === reporterNameKey);
 
       const read = { ...raw.evidence, imageIndex, name: ign, damage, kills, deaths };
-      let existingIdx = byKey.get(ignKey);
+      let existingIdx = byKey.get(captainKey(ign));
       if (existingIdx === undefined && ignKey.length >= 4) {
         // Near-match overlap reconciliation across screenshots when stats strongly agree.
         const confusable = ocrConfusableKey(ignKey);
@@ -353,8 +357,7 @@ function mergeColumn(
         const keepNewName = pickBetterDisplayName(prev.ign, ign, prev.xp, xp, nextXp);
         const chosenIgn = keepNewName ? ign : prev.ign;
         const chosenKey = keepNewName ? ignKey : prev.ignKey;
-        if (chosenKey !== prev.ignKey) byKey.set(chosenKey, existingIdx);
-        byKey.set(ignKey, existingIdx);
+        byKey.set(captainKey(ign), existingIdx);
         prev.dmgSightings.push(damage);
         prev.kdSightings.push({ kills, deaths });
         const bestKd = reconcileKdList(prev.kdSightings);
@@ -372,7 +375,7 @@ function mergeColumn(
           kdSightings: prev.kdSightings,
         };
       } else {
-        byKey.set(ignKey, merged.length);
+        byKey.set(captainKey(ign), merged.length);
         merged.push({
           reads: [read],
           ign,
@@ -389,6 +392,9 @@ function mergeColumn(
       }
     }
   }
+  // The storage key must also distinguish names that differ by punctuation.
+  const counts = new Map<string, number>();
+  for (const row of merged) counts.set(row.ignKey, (counts.get(row.ignKey) ?? 0) + 1);
   return merged.map(({ dmgSightings: _d, kdSightings: _k, ...row }) => {
     // One vote per screenshot. Never let a doubled row create its own majority.
     const seen = new Set<number>();
@@ -405,6 +411,7 @@ function mergeColumn(
         row.ignKey = key;
       }
     }
+    if ((counts.get(row.ignKey) ?? 0) > 1) row.ignKey = captainKey(row.ign);
     return row;
   });
 }
@@ -700,10 +707,15 @@ export type Top10Leaderboards = {
 const fmtCompactDmg = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
 const fmtCount = (n: number) => Math.round(n).toLocaleString('en-US');
 
+// Ten battles give half weight, fifty give five sixths. Grades never set leaderboard position.
+export function rankingPoints(scores: number[]) {
+  const total = scores.reduce((sum, score) => sum + Math.min(100, Math.max(0, score)), 0);
+  return Math.round(100 * total / (scores.length + 10)) / 100;
+}
+
 export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
   const scored = players.filter((p) => Number(p?.battles ?? 0) > 0);
-  const regular = scored.filter((p) => Number(p.battles) >= 2);
-  const ratePool = regular.length >= 3 ? regular : scored;
+  const ratePool = scored.filter((p) => Number(p.battles) >= 5);
 
   const toEntry = (
     p: any,
@@ -772,7 +784,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
     makeBoard(
       'highestAvgDamage',
       'Highest Avg Damage',
-      ratePool === regular ? 'Average damage per battle (2+ PBs)' : 'Average damage per battle',
+      'Average damage per battle (5+ PBs)',
       'positive',
       ratePool
         .filter((p) => Number(p.avgDamage ?? 0) > 0)
@@ -786,7 +798,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
     makeBoard(
       'bestKd',
       'Best K / D Ratio',
-      ratePool === regular ? 'Kills per death (2+ PBs)' : 'Kills per death',
+      'Kills per death (5+ PBs)',
       'positive',
       ratePool
         .filter((p) => Number(p.totalKills ?? 0) > 0)
@@ -849,7 +861,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
     makeBoard(
       'highestAvgDeaths',
       'Most Deaths / Battle',
-      ratePool === regular ? 'Average deaths per battle (2+ PBs)' : 'Average deaths per battle',
+      'Average deaths per battle (5+ PBs)',
       'negative',
       ratePool
         .filter((p) => Number(p.totalDeaths ?? 0) > 0)
@@ -877,7 +889,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
     makeBoard(
       'worstKd',
       'Lowest K / D Ratio',
-      ratePool === regular ? 'Lowest kills per death (2+ PBs)' : 'Lowest kills per death',
+      'Lowest kills per death (5+ PBs)',
       'negative',
       ratePool
         .filter((p) => Number(p.totalDeaths ?? 0) > 0)
@@ -891,7 +903,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
     makeBoard(
       'lowestAvgDamage',
       'Lowest Avg Damage',
-      ratePool === regular ? 'Lowest damage per battle (2+ PBs)' : 'Lowest damage per battle',
+      'Lowest damage per battle (5+ PBs)',
       'negative',
       ratePool
         .filter((p) => Number(p.battles ?? 0) > 0)
@@ -905,7 +917,7 @@ export function buildTop10Leaderboards(players: any[]): Top10Leaderboards {
     makeBoard(
       'lowestWinRate',
       'Lowest Win Rate',
-      ratePool === regular ? 'Lowest decided win % (2+ PBs)' : 'Lowest decided win %',
+      'Lowest decided win % (5+ PBs)',
       'negative',
       ratePool
         .filter((p) => Number(p.wins ?? 0) + Number(p.losses ?? 0) > 0 && p.winRate != null && (Number(p.losses ?? 0) > 0 || Number(p.winRate) < 100))

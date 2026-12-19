@@ -14,7 +14,7 @@ import {checkedAssignment} from './pbAssignmentValidation.js';
 import {bomReserveBlock} from './pbBomReserve.js';
 import {allyCanRead,allyCanManage,cleanGuildConfig,pbTagKey,schedulerTags,signupGuildAllowed} from './pbAllies.js';
 import {pbFairness} from './pbFairness.js';
-import {registerPBInvitations,guildMembers} from './pbInvitations.js';
+import {registerPBInvitations} from './pbInvitations.js';
 import {applyWikiOverrides,mergeWikiRecordData} from '@bom/shared';
 import {randomUUID,createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
@@ -24,6 +24,7 @@ import {db,many,oneOrNone,pool,cancelPortBattle} from "@bom/db";
 import {redis} from "@bom/redis";
 import {PB_PORTS,registerPortTimers} from './pbPortTimers.js';
 import {registerAar} from './pbAar.js';
+import {ratingTransaction} from './pbRankingPeriod.js';
 import {registerRankings,recomputeAutoRatings,ensureRankingsSchema} from './pbRankings.js';
 import {discordContext,hasDashboardAdminAccess} from "./authz.js";
 
@@ -190,9 +191,6 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
   const savedGuildCatalogue=async()=>{const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return {saved:json(cfg?.guild_catalog,[]),defaults:DEFAULT_PB_GUILDS};};
   const webhooks=registerAllianceWebhooks(app,{guildId,requireMember,userId,allyTags,alliedTags,alliedGuilds,catalogue:savedGuildCatalogue,isOfficer:async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid)});
   registerPBInvitations(app,{guildId,userId,pbManager});
-  // The member list for Ratings, cached for 5 minutes (it's a paged Discord request).
-  let ratingMembers:{at:number,list:any[]}|null=null;
-  const guildMembersForRatings=async()=>{if(ratingMembers&&Date.now()-ratingMembers.at<300_000)return ratingMembers.list;const list=await guildMembers(guildId);ratingMembers={at:Date.now(),list};return list;};
   registerMisfitBattleActions(app,{guildId,requireMember,userId,pbManager,catalogue,ensure:ensureMisfitActions,signupConfig:()=>oneOrNone('SELECT signup_role_id,preferred_ship_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId])});
   app.get('/v1/wosb/catalogue',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;return catalogue();});
   app.get('/v1/wosb/ships',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const [rows,cat]=await Promise.all([wikiRows(['ship','ship_history']),catalogue()]);const history=new Map(rows.filter(r=>r.kind==='ship_history').map(r=>[r.entity_key,json(r.data,{}).historicalInspiration]));const nameKey=shipCanonicalKey;const images=new Map<string,string>((cat.ships??[]).filter((x:any)=>x.image).map((x:any)=>[nameKey(x.name),String(x.image)]));const raw=currentRows(rows.filter(r=>r.kind==='ship')).map(r=>({entityKey:r.entity_key,name:r.name,...json(r.data,{}),image:images.get(nameKey(r.name))??shipImageOverride(r.name),historicalInspiration:history.get(r.entity_key)??null,qualifiers:r.qualifiers}));const byName=new Map<string,any>();for(const ship of raw){const k=nameKey(ship.name),old=byName.get(k);if(!old){byName.set(k,ship);continue;}const score=(x:any)=>Number(Boolean(x.qualifiers?.current))*20+Object.values(x.stats??{}).filter(v=>v!=null).length+(x.image?3:0)+(x.rate?1:0)+(x.class?1:0);const best=score(ship)>score(old)?ship:old,other=best===ship?old:ship;byName.set(k,{...other,...best,stats:{...(other.stats??{}),...(best.stats??{})},image:best.image??other.image,historicalInspiration:best.historicalInspiration??other.historicalInspiration});}return [...byName.values()];});
@@ -205,7 +203,7 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
   registerPBExperience(app,{guildId,requireMember,requireAdmin,pbManager,userId,catalogue});
   registerPortTimers(app,{guildId,requireMember,pbManager,userId});
   const isOfficerFn=async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid);
-  const rankings=registerRankings(app,{guildId,requireMember,pbManager,userId,isOfficer:isOfficerFn,catalogue,pbGuildCatalogue,guildMembersForRatings});
+  const rankings=registerRankings(app,{guildId,requireMember,pbManager,userId,isOfficer:isOfficerFn,catalogue,pbGuildCatalogue,requireAdmin,canReset:hasDashboardAdminAccess});
   registerAar(app,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer:isOfficerFn,onImagesChanged:rankings.scheduleBattleParse});
   registerCasino(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess,ports:PB_PORTS.map(p=>p.name)});
 
@@ -260,22 +258,39 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
   // Ratings belong to the officers who build fleets: Port Battle Officers (the role set in Port Battle settings) and
   // dashboard admins. Allied managers don't see them.
   async function ratingOfficer(req:any,reply:any){const access=await requireMember(req,reply);if(!access?.member)return false;if(!access.pbOnly&&!access.allianceOnly&&await pbManagerAccess(access,userId(req)))return true;reply.code(403).send({error:'pb_officer_required',message:'Only Port Battle Officers can see and set Ratings.'});return false;}
-  // Everyone who can be rated: Discord members with a BOM or Alliance role, plus guests who already have a Rating.
+  // The fleet roster uses friendly in-game names from current North American AARs.
   app.get('/v1/wosb/player-ratings/roster',async(req:any,reply:any)=>{if(!await ratingOfficer(req,reply))return;
-    await ensureRankingsSchema().catch(()=>{});
-    const [settings,rated,guildOverrides]=await Promise.all([oneOrNone<any>('SELECT member_role_id,bom2_member_role_id,afk_role_id,bom2_afk_role_id,alliance_role_id FROM membership_settings WHERE guild_id=$1',[guildId]),many<any>('SELECT player_key,rating,source,auto_score,auto_battles,manual_anchor_score,updated_at FROM pb_player_ratings WHERE guild_id=$1',[guildId]),many<any>('SELECT player_key,guild_tag FROM pb_player_guild_overrides WHERE guild_id=$1',[guildId])]);
-    const bomRoles=new Set([settings?.member_role_id,settings?.bom2_member_role_id,settings?.afk_role_id,settings?.bom2_afk_role_id].filter(Boolean).map(String)),allyRole=settings?.alliance_role_id?String(settings.alliance_role_id):null;
-    let list:any[];try{list=await guildMembersForRatings();}catch{return reply.code(503).send({error:'members_unavailable',message:'Cannot load server members right now. Check the bot\'s Server Members intent.'});}
-    const ratings=new Map(rated.map(r=>[String(r.player_key),r]));
-    const overrideGuilds=new Map(guildOverrides.map(o=>[String(o.player_key),String(o.guild_tag)]));
-    const players=list.filter(m=>!m.user?.bot).map(m=>{const roles=(m.roles??[]).map(String),bom=roles.some((r:string)=>bomRoles.has(r)),ally=allyRole?roles.includes(allyRole):false;if(!bom&&!ally)return null;
-      const uid=String(m.user.id),name=m.nick??m.user.global_name??m.user.username,tag=overrideGuilds.get(uid)??String(name).match(/^\s*[\[(【]\s*([A-Za-z0-9]{2,6})\s*[\])】]/)?.[1]?.toUpperCase()??(bom?'BOM':'ALLY');
-      const r=ratings.get(uid);
-      return {playerKey:uid,name,username:m.user.username,guild:tag,side:bom?'BOM':'ALLY',rating:r?.rating??null,source:r?.source??null,manualAnchored:r?.manual_anchor_score!=null,autoScore:r?.auto_score!=null?Number(r.auto_score):null,autoBattles:Number(r?.auto_battles??0)};}).filter(Boolean);
-    for(const [key,r] of ratings)if(key.startsWith('guest:'))players.push({playerKey:key,name:key.slice(6),username:null,guild:overrideGuilds.get(key)??'GUEST',side:'GUEST',rating:r.rating,source:r.source??null,manualAnchored:r.manual_anchor_score!=null,autoScore:r?.auto_score!=null?Number(r.auto_score):null,autoBattles:Number(r?.auto_battles??0)});
+    await ensureRankingsSchema();
+    const rows=await many<any>(`SELECT s.player_key,max(s.ign) name,coalesce(max(o.guild_tag),max(s.guild_tag)) tag,
+      r.rating,r.source,r.manual_anchor_score,r.auto_score,count(*)::int battles
+      FROM pb_ranked_stats s LEFT JOIN pb_player_ratings r USING(guild_id,player_key)
+      LEFT JOIN pb_player_guild_overrides o USING(guild_id,player_key)
+      WHERE s.guild_id=$1 AND s.side='ALLY' AND NOT s.external_battle GROUP BY s.player_key,r.rating,r.source,r.manual_anchor_score,r.auto_score`,[guildId]);
+    const players=rows.map(r=>({playerKey:r.player_key,name:r.name,guild:r.tag??'ALLY',side:r.tag==='BOM'?'BOM':'ALLY',
+      rating:r.rating,source:r.source,manualAnchored:r.manual_anchor_score!=null,
+      autoScore:r.auto_score==null?null:Number(r.auto_score),autoBattles:r.battles}));
     return {players:players.sort((a:any,b:any)=>a.name.localeCompare(b.name))};});
-  app.get('/v1/wosb/player-ratings',async(req:any,reply:any)=>{if(!await ratingOfficer(req,reply))return;await ensure();await ensureRankingsSchema().catch(()=>{});const rows=await many<any>('SELECT player_key,rating FROM pb_player_ratings WHERE guild_id=$1',[guildId]);return Object.fromEntries(rows.map(r=>[r.player_key,r.rating]));});
-  app.put('/v1/wosb/player-ratings',async(req:any,reply:any)=>{if(!await ratingOfficer(req,reply))return;await ensure();await ensureRankingsSchema().catch(()=>{});const key=String(req.body?.playerKey??'').trim().slice(0,120),rating=req.body?.rating==null||req.body.rating===''?null:String(req.body.rating),resetToAuto=Boolean(req.body?.resetToAuto);if(!/^(\d{15,22}|guest:.+)$/.test(key))return reply.code(400).send({error:'invalid_player',message:'Choose a player.'});if(rating&&!RATINGS.includes(rating))return reply.code(400).send({error:'invalid_rating',message:'Choose a rating from S+ to F-.'});if(resetToAuto){await db.query('DELETE FROM pb_player_ratings WHERE guild_id=$1 AND player_key=$2',[guildId,key]);await recomputeAutoRatings(guildId,{onlyPlayerKeys:[key],forceManual:true});void redis.publish('pb:live',JSON.stringify({battleId:null,kind:'ratings',at:Date.now()})).catch(()=>{});return {ok:true};}if(!rating){await db.query('DELETE FROM pb_player_ratings WHERE guild_id=$1 AND player_key=$2',[guildId,key]);void redis.publish('pb:live',JSON.stringify({battleId:null,kind:'ratings',at:Date.now()})).catch(()=>{});}else{const cntRow=await oneOrNone<any>(`SELECT COUNT(*)::int AS n FROM pb_aar_player_stats WHERE guild_id=$1 AND side='ALLY' AND (discord_user_id=$2 OR player_key=$2)`,[guildId,key]).catch(()=>null);const anchor=ratingToAnchorScore(rating),battlesAtSet=Number(cntRow?.n??0);await db.query(`INSERT INTO pb_player_ratings(guild_id,player_key,rating,source,manual_anchor_score,manual_battles_at_set,manual_set_at,updated_by) VALUES($1,$2,$3,'manual',$5,$6,now(),$4) ON CONFLICT(guild_id,player_key) DO UPDATE SET rating=EXCLUDED.rating,source='manual',manual_anchor_score=EXCLUDED.manual_anchor_score,manual_battles_at_set=EXCLUDED.manual_battles_at_set,manual_set_at=now(),updated_by=EXCLUDED.updated_by,updated_at=now()`,[guildId,key,rating,userId(req),anchor,battlesAtSet]);void redis.publish('pb:live',JSON.stringify({battleId:null,kind:'ratings',at:Date.now()})).catch(()=>{});}return {ok:true};});
+  app.get('/v1/wosb/player-ratings',async(req:any,reply:any)=>{if(!await ratingOfficer(req,reply))return;await ensure();await ensureRankingsSchema().catch(()=>{});const rows=await many<any>('SELECT DISTINCT r.player_key,r.rating FROM pb_player_ratings r JOIN pb_ranked_stats s USING(guild_id,player_key) WHERE r.guild_id=$1',[guildId]);return Object.fromEntries(rows.map(r=>[r.player_key,r.rating]));});
+  app.put('/v1/wosb/player-ratings',async(req:any,reply:any)=>{
+    if(!await ratingOfficer(req,reply))return;
+    await ensureRankingsSchema();
+    const key=String(req.body?.playerKey??''),rating=req.body?.rating?String(req.body.rating):null;
+    if(rating&&!RATINGS.includes(rating))return reply.code(400).send({error:'invalid_rating'});
+    const ok=await ratingTransaction(pool,guildId,async tx=>{
+      const battlesAtSet=(await tx.query(`SELECT count(*)::int n FROM pb_ranked_stats WHERE guild_id=$1 AND side='ALLY' AND NOT external_battle AND player_key=$2`,[guildId,key])).rows[0].n;
+      if(!battlesAtSet)return false;
+      if(!rating||req.body?.resetToAuto)await tx.query('DELETE FROM pb_player_ratings WHERE guild_id=$1 AND player_key=$2',[guildId,key]);
+      else{
+        const anchor=ratingToAnchorScore(rating);
+        await tx.query(`INSERT INTO pb_player_ratings(guild_id,player_key,rating,source,manual_anchor_score,manual_battles_at_set,manual_set_at,updated_by) VALUES($1,$2,$3,'manual',$5,$6,now(),$4) ON CONFLICT(guild_id,player_key) DO UPDATE SET rating=EXCLUDED.rating,source='manual',manual_anchor_score=EXCLUDED.manual_anchor_score,manual_battles_at_set=EXCLUDED.manual_battles_at_set,manual_set_at=now(),updated_by=EXCLUDED.updated_by,updated_at=now()`,[guildId,key,rating,userId(req),anchor,battlesAtSet]);
+      }
+      return true;
+    });
+    if(!ok)return reply.code(400).send({error:'invalid_player',message:'Choose a current captain.'});
+    if(req.body?.resetToAuto)await recomputeAutoRatings(guildId,{onlyPlayerKeys:[key],forceManual:true});
+    void redis.publish('pb:live',JSON.stringify({battleId:null,kind:'ratings',at:Date.now()})).catch(()=>{});
+    return {ok:true};
+  });
   app.get('/v1/wosb/port-battles/:id',async(req:any,reply:any)=>{
     const access=await requireMember(req,reply);if(!access?.member)return;await ensure();
     const uid=userId(req),officer=!access.pbOnly&&await pbManagerAccess(access,uid);

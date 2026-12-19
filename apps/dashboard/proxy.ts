@@ -3,7 +3,7 @@ import {NextRequest,NextResponse} from 'next/server';
 import {decodeSession} from './lib/session';
 import {configuredPublicHosts,requestHost} from './lib/publicHost';
 /** Paths on the public hosts that are not Compendium pages. */
-const COMPENDIUM_EXACT=['/wiki','/wiki/prep'];
+const COMPENDIUM_EXACT=['/wiki','/wiki/prep','/rankings'];
 /** Once the WoSB Wiki is live on its own domain, set PUBLIC_WIKI_REDIRECT=https://wosbwiki.org and wiki pages here redirect there. */
 const wikiRedirect=(process.env.PUBLIC_WIKI_REDIRECT??'').trim().replace(/\/$/,'');
 const COMPENDIUM_PASSTHROUGH=['/compendium','/api','/_next','/fonts','/branding','/wosb','/ads.txt','/robots.txt','/pb-art','/casino','/music','/event-guide','/prep-review','/map-update'];
@@ -40,7 +40,7 @@ export async function proxy(req:NextRequest){
   return new NextResponse('Service temporarily unavailable. Please refresh in a moment.',{status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
  }
  if(!r.ok)return NextResponse.redirect(new URL('/?auth=member',req.url));
- const access=await r.json();if(access.guestOnly&&req.nextUrl.pathname!=='/dashboard/recruitment'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/recruitment',req.url));if(access.allianceOnly&&!allianceDashboardPath(req.nextUrl.pathname))return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));if(access.pbOnly&&req.nextUrl.pathname!=='/dashboard/port-battles'&&req.nextUrl.pathname!=='/dashboard/port-battles/alliance'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));
+ const access=await r.json();if(access.guestOnly&&req.nextUrl.pathname!=='/dashboard/recruitment'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/recruitment',req.url));if(access.allianceOnly&&!allianceDashboardPath(req.nextUrl.pathname))return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));if(access.pbOnly&&req.nextUrl.pathname!=='/dashboard/rankings'&&req.nextUrl.pathname!=='/dashboard/port-battles'&&req.nextUrl.pathname!=='/dashboard/port-battles/alliance'&&req.nextUrl.pathname!=='/dashboard/secret-santa')return NextResponse.redirect(new URL('/dashboard/port-battles',req.url));
  return NextResponse.next();
 }
 export const config={matcher:['/((?!_next/static|_next/image|api/).*)']};

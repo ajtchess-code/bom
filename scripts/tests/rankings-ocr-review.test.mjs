@@ -109,6 +109,7 @@ test('review, crop, rollback, row audits, stale writes and authorization on Post
     .toBuffer();
   const proof = {
     raw: 'J0nes',
+    flags: ['Low name agreement'],
     crop: {
       image,
       rect: { left: 3, top: 4, width: 60, height: 12 },
@@ -144,7 +145,16 @@ test('review, crop, rollback, row audits, stale writes and authorization on Post
   const crop = await call('/crop/' + id);
   assert.equal(crop.statusCode, 200, crop.body.slice(0, 100));
   assert.equal(crop.headers['content-type'], 'image/png');
-  const list = await call();
+  assert.match((await call('/flagged')).json().items[0].reasons.join(' '), /Low name agreement/);
+  const { sample } = (await call('/sample')).json();
+  assert.equal(sample.id, image);
+  assert.equal(sample.rows[0].ign, 'J0nes');
+  assert.equal((await call('/sample', { id: image, version: 'stale', ok: true })).statusCode, 409);
+  assert.equal((await call('/sample', { id: image, version: sample.version, ok: false })).statusCode, 200);
+  assert.match((await call('/flagged')).json().items[0].reasons.join(' '), /Officer requested/);
+  assert.equal((await call('/sample', { id: image, version: sample.version, ok: true })).statusCode, 200);
+  assert.equal((await call('/flagged')).json().items.length, 0);
+  const list = await call('?filter=all');
   assert.equal(list.statusCode, 200, list.body);
   const initial = list.json().items[0];
   const item = {
@@ -152,11 +162,12 @@ test('review, crop, rollback, row audits, stale writes and authorization on Post
     id,
     version: initial.version,
     name: 'Jones',
-    target: '123',
+
     damage: 42000,
     kills: 0,
     guildTag: 'BOM',
   };
+  assert.ok((await call('/correct', { items: [{ ...item, target: '123' }] })).statusCode >= 400);
   const bad = await call('/correct', { items: [item, item] });
   assert.equal(bad.statusCode, 409, bad.body);
   assert.equal((await call()).json().aliases.length, 0);

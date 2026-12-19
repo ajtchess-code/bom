@@ -1,6 +1,7 @@
 /** Default-deny API and page surface for a dashboard alliance-role account. */
-export function allianceDashboardPath(path:string){return ['/dashboard/courier','/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
+export function allianceDashboardPath(path:string){return ['/dashboard/rankings','/dashboard/courier','/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
 export function allianceApiAllowed(path:string,method:string){
+ if(method==='GET'&&(path==='/v1/wosb/rankings'||/^\/v1\/wosb\/rankings\/player\/[^/]+$/.test(path)))return true;
  if(path==='/v1/wosb/courier')return method==='GET'||method==='POST';
  if(path==='/v1/wosb/courier/catalogue')return method==='GET';
  if(/^\/v1\/wosb\/courier\/[a-f0-9-]{36}\/(claim|release|cancel|complete)$/i.test(path))return method==='POST';
