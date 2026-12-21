@@ -65,6 +65,8 @@ async function experienceApi(path: string, init: RequestInit = {}) {
 function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/secret-santa"))
     return { title: "Secret Santa", subtitle: "Christmas gift exchange, wishlists and anonymous matches" };
+  if (pathname.startsWith("/dashboard/winter-event"))
+    return { title: "Winter Event", subtitle: "Fort Heavy & Saxon Shot donations, Sea Goat shop calculator and farming planner" };
   if (pathname.startsWith("/dashboard/recruitment"))
     return { title: "Recruitment", subtitle: "Applications, interviews, trials and final review" };
   if (pathname.startsWith("/dashboard/diplomacy"))
@@ -594,6 +596,13 @@ export default function DashboardShell({
           },
         ]
       : []),
+    {
+      kind: "Action",
+      label: "Open Winter Event",
+      detail: "Winter Event Calculator, Sea Goat best value & fort shot donations",
+      href: "/dashboard/winter-event",
+      key: "winter-event",
+    },
     {
       kind: "Action",
       label: "Find Or Add A Ship Build",

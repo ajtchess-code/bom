@@ -35,6 +35,7 @@ import {registerMembershipRoutes} from "./membership.js";
 import {registerRecruitmentRoutes} from "./recruitment.js";
 import {registerPlatformOpsRoutes,startPlatformJobRunner,emitPlatformEvent} from "./platformOps.js";
 import {registerSecretSantaRoutes} from "./secretSanta.js";
+import {registerWinterEventRoutes} from "./winterEvent.js";
 // A rejected background promise (Discord event handler, timer, cache refresh) must not take
 // the whole service down; the supervisor restart would drop every in-flight request.
 process.on("unhandledRejection",reason=>{console.error("[api] unhandled promise rejection",reason);});
@@ -153,6 +154,7 @@ app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!ui
 registerCourier(app,{pool,guildId,itemNames:courierItemNames,requireMember,userId,ports:PB_PORTS.map(p=>p.name)});
 registerBrandingRoutes(app,{guildId,requireAdmin,userId});
 registerSecretSantaRoutes(app,{guildId,requireAdmin,userId});
+registerWinterEventRoutes(app,{guildId,requireMember,requireAdmin,userId,ports:PB_PORTS});
 registerFeatureRoutes(app,{guildId,requireMember,requireAdmin,requirePermission,userId});
 registerMusicDiscoveryRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerBanterRoutes(app,{guildId,requireAdmin,userId});

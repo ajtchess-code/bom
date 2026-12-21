@@ -43,6 +43,13 @@ export const NAV_SECTIONS: NavSection[] = [
     tabs: [{ href: "/dashboard/secret-santa", label: "Secret Santa" }],
   },
   {
+    key: "winterEvent",
+    label: "Winter Event",
+    icon: "snowflake",
+    group: "",
+    tabs: [{ href: "/dashboard/winter-event", label: "Winter Event" }],
+  },
+  {
     key: "battles",
     label: "Port Battles",
     icon: "battle",

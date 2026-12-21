@@ -38,7 +38,8 @@ export type IconName =
   | "menu"
   | "close"
   | "chevronDown"
-  | "gift";
+  | "gift"
+  | "snowflake";
 
 const paths: Record<IconName, ReactNode> = {
   image: (
@@ -237,6 +238,12 @@ const paths: Record<IconName, ReactNode> = {
       <path d="M12 8v13" />
       <path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7" />
       <path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5" />
+    </>
+  ),
+  snowflake: (
+    <>
+      <path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1" />
+      <path d="m9 4 3 2 3-2M9 20l3-2 3 2M4 9l2 3-2 3M20 9l-2 3 2 3" />
     </>
   ),
 };

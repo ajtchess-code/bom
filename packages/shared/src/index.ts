@@ -203,3 +203,4 @@ export * from './banterTone.js';
 export * from './season.js';
 export * from './musicPresets.js';
 export * from './wikiCopy.js';
+export * from './winterEvent.js';

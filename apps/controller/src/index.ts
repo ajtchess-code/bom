@@ -4,6 +4,7 @@ import {wikiQuestionish,wikiTopic} from './wikiFacts.js';
 import {handleEventDonationRequests} from './eventDonationRequests.js';
 import {compendiumCommands,compendiumCommandNames,handleCompendiumAutocomplete,handleCompendiumCommand} from "./compendium.js";
 import {secretSantaCommands,installSecretSanta,handleSecretSantaInteraction} from "./secretSanta.js";
+import {installWinterEvent,handleWinterEventInteraction} from "./winterEvent.js";
 import {ensureEventTrophyEmojis} from './eventEmojis.js';
 import {handleEventDonations} from './eventDonations.js';
 import {installDashboardRoleAudit} from './dashboardRoleAudit.js';
@@ -87,6 +88,7 @@ installPBInvitations(client,async(interaction,battleId)=>pbOpenForm(interaction,
 installRecruitment(client);
 installBanter(client);
 installSecretSanta(client);
+installWinterEvent(client,guildId!);
 installMisfitAssistant(client,wosbApi,()=>syncPortBattleDiscord(true));
 const commands=[
   new SlashCommandBuilder().setName("wiki").setDescription("Ask the World of Sea Battles Wiki or publish a correction")
@@ -1083,6 +1085,7 @@ client.on("interactionCreate",async interaction=>{
     if(await handleEventDonationRequests(interaction))return;
     if(await handleEventDonations(interaction,redis))return;
     if(await handleSecretSantaInteraction(interaction,client))return;
+    if(await handleWinterEventInteraction(interaction,async(path:string,uid:string,init?:RequestInit)=>{const base=(process.env.INTERNAL_API_URL??"http://127.0.0.1:4100").replace(/\/$/,"");const headers=new Headers(init?.headers);headers.set("x-internal-token",process.env.INTERNAL_API_TOKEN??"");headers.set("x-discord-user-id",uid);if(init?.body&&!headers.has("content-type"))headers.set("content-type","application/json");const r=await fetch(`${base}/v1${path}`,{...init,headers,signal:AbortSignal.timeout(15000)});const b:any=await r.json().catch(()=>({}));if(!r.ok)throw Object.assign(new Error(b?.message??b?.error??`Request failed (${r.status})`),{status:r.status,body:b});return b;}))return;
     if(interaction.isAutocomplete()&&compendiumCommandNames.has(interaction.commandName))return void await handleCompendiumAutocomplete(interaction);
     if(interaction.isChatInputCommand()){
       if(compendiumCommandNames.has(interaction.commandName))return void await handleCompendiumCommand(interaction);
