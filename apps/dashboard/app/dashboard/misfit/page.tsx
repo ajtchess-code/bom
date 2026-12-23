@@ -28,9 +28,9 @@ export default function Misfit(){
     const v=res.ok?await res.json():null;if(!stopped)report(v);
    }catch{if(!stopped)report(null);}
   }
-  void poll();const timer=setInterval(poll,8000);
+  void poll();const timer=setInterval(poll,health?.testing?1000:8000);
   return ()=>{stopped=true;clearInterval(timer)};
- },[]);
+ },[health?.testing]);
  const [diagnostic,notice]=useState('');
  async function diagnose(action:'test'|'provider'){
   const start=!health?.testing;
@@ -40,7 +40,7 @@ export default function Misfit(){
    const body=await result.json();
    if(!result.ok){notice(body.error||'Check unavailable');return;}
    if(action==='test')report(old=>old?{...old,testing:start}:old);
-   notice(body.message||(start?'Speak in Discord now. Look for your caption in Misfit.':'Voice test stopped.'));
+   notice(body.message||(start?'':'Voice test stopped.'));
   }catch{notice('Unable to reach the dashboard.');}
  }
  const started=useRef(false);
@@ -93,14 +93,13 @@ export default function Misfit(){
  {health&&<div style={{background:'#172638',padding:14,borderRadius:10}}>
  <strong>{health.desktop?'Desktop online':health.connected?'Desktop paused or offline':'No paired desktop'}</strong>
  <div>{health.channel?'Discord voice channel detected':'No Discord voice channel detected'}</div>
- <div style={{color:health.active?'#a4e8c7':'#ffcf79'}}>{health.reason}</div>
+ <div aria-live="polite" style={{color:health.active?'#a4e8c7':'#ffcf79'}}>{health.reason}</div>
  </div>}
- <details style={{marginTop:16}}>
- <summary style={{cursor:'pointer',color:'#efbd63'}}>Troubleshoot captions</summary>
- <p>Check the server key without sending audio. To test alone, start a 30-second test. Misfit sends your Discord speech to Soniox and shows your own captions using your saved language. This does not change sharing permissions.</p>
+ <h3>Troubleshoot captions</h3>
+ <p>Normally you see other speakers who enabled voice sharing and match your selected roles. To check your own microphone, start the 30-second test and speak in Discord. Misfit sends your speech to Soniox for your own captions. Your sharing setting stays unchanged.</p>
  <button onClick={()=>diagnose('provider')}>Check Soniox</button>
  <button disabled={!health?.desktop||!health?.channel} onClick={()=>diagnose('test')}>{health?.testing?'Stop voice test':'Test my voice for 30 seconds'}</button>
- <p role="status">{diagnostic}</p></details>
+ <p role="status">{diagnostic}</p>
  {handoff&&<p>Allow your browser to open the installed app. <a href={handoff} style={{color:'#efbd63'}}>Open Misfit</a></p>}
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
  {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}

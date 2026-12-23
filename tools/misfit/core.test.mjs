@@ -86,7 +86,7 @@ test('a temporary solo test cannot grant voice sharing to other listeners',()=>{
 test('speech authentication happens at the handshake, without a key in the audio configuration',()=>{
  let socket;
  class WS{
-  constructor(url,protocols){socket=this;this.protocols=protocols;}
+  constructor(url,options){socket=this;this.options=options;}
   send(v){this.config=JSON.parse(v);}
   close(){}
  }
@@ -95,7 +95,8 @@ test('speech authentication happens at the handshake, without a key in the audio
   process.env.SONIOX_API_KEY='test-token';
   const stream=speech('es',()=>{},assert.fail,WS);
   socket.onopen();
-  assert.deepEqual(socket.protocols,['soniox-api-key','test-token']);
+  assert.equal(socket.options.headers.Authorization,'Bearer test-token');
+  assert.equal(socket.options.followRedirects,false);
   assert(!('api_key' in socket.config));
   stream.stop();
  }finally{if(prev===undefined)delete process.env.SONIOX_API_KEY;else process.env.SONIOX_API_KEY=prev;}

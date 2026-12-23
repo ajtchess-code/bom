@@ -1,7 +1,9 @@
+import {createRequire} from 'node:module';
+const load=createRequire(import.meta.url);
 import {tokens} from './core.mjs';
 // One short-lived provider stream per speaking Discord identity and requested language.
-export function speech(lang,onText,onError,Socket=WebSocket){
- const socket=new Socket('wss://stt-rt.soniox.com/transcribe-websocket',['soniox-api-key',process.env.SONIOX_API_KEY]);
+export function speech(lang,onText,onError,Socket=load('ws')){
+ const socket=new Socket('wss://stt-rt.soniox.com/transcribe-websocket',{headers:{Authorization:'Bearer '+(process.env.SONIOX_API_KEY||'').trim()},handshakeTimeout:6500,followRedirects:false,perMessageDeflate:false});
  const state={final:''},pending=[];
  let ended=false,closed=false,timer;
  function stop(){
@@ -11,11 +13,12 @@ export function speech(lang,onText,onError,Socket=WebSocket){
  }
  function fail(code){if(!closed)onError(Number.isInteger(code)?code:null);stop();}
  function timeout(ms,fn){clearTimeout(timer);timer=setTimeout(fn,ms);timer.unref();}
- timeout(5000,fail);
+ socket.on?.('unexpected-response',(_req,res)=>{res.resume();fail(res.statusCode);});
+ timeout(7000,fail);
  socket.onopen=()=>{
   if(closed)return;
   clearTimeout(timer);
-  socket.send(JSON.stringify({model:process.env.MISFIT_MODEL||'stt-rt-v6',
+  socket.send(JSON.stringify({model:process.env.MISFIT_MODEL?.trim()||'stt-rt-v6',
    audio_format:'pcm_s16le',sample_rate:48000,num_channels:1,enable_language_identification:true,
    enable_endpoint_detection:true,context:{terms:['Hounnd','Huracan','Saxon Shot','Heavy Shot','BOM','Trinidad','Navidad']},
    translation:{type:'one_way',target_language:lang}}));
@@ -32,10 +35,10 @@ export function speech(lang,onText,onError,Socket=WebSocket){
   }catch{fail();}
  };
  socket.onerror=fail;
- socket.onclose=()=>{if(!closed&&!ended)fail();else stop();};
+ socket.onclose=()=>{if(!closed)fail();};
  function finish(){
   ended=true;
-  if(socket.readyState===1&&!closed){socket.send('');timeout(5500,stop);}
+  if(socket.readyState===1&&!closed){socket.send('');timeout(8000,fail);}
  }
  return {stop,finish,get closed(){return closed;},send(pcm){
   if(closed||ended)return;

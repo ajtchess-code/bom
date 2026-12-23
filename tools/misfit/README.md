@@ -11,7 +11,7 @@ This is an unsigned development build. Deploy the host update to a staging copy 
        node --test tools/misfit/*.test.mjs
        yarn build
 
-   Use a supported Node 24 runtime (24.17+ recommended), the repository's normal Yarn workspace dependencies, Redis 6.2+ with GETDEL, and an OS supported by the native Opus and DAVE modules. Keep the generated npm lockfile for subsequent installs. If the Opus native module has no prebuilt package for your host, install the node-gyp build prerequisites on the server. Check the build output before restarting the dashboard, controller and workers.
+   Use a supported Node 24 runtime (24.17+ recommended), the repository's normal Yarn workspace dependencies, Redis 6.2+ with GETDEL, and an OS supported by DAVE. The worker tests a 20 ms silence packet and uses opusscript when the native Opus binding is unavailable. Keep the generated npm lockfile for subsequent installs. If the Opus native module has no prebuilt package for your host, install the node-gyp build prerequisites on the server. Check the build output before restarting the dashboard, controller and workers.
 3. Configure the existing service environments. Keep all secrets on the server.
 
 | Service | Settings |
@@ -24,6 +24,16 @@ This is an unsigned development build. Deploy the host update to a staging copy 
 4. Permit View Channel, Connect and Send Messages in enabled voice channels. The music worker must post the disclosure before listening. Grant the controller View Channel, Read Message History, Send Messages, Create Public Threads and Send Messages in Threads on all PB parent channels. Respect locked threads. Test on a small, consenting group before opening more channels. Configure account usage limits with Soniox before enabling voice.
 5. Open Misfit Companion under Off duty at /dashboard/misfit. Each person who wants their speech translated must enable voice sharing and save. Each listener selects a language and optionally clicks roles in priority order. An empty list includes all consenting speakers except the listener. A microphone source is identified by Discord user ID. Two people sharing a microphone remain one source. Voice support requires ordinary guild voice channels. Guest, PB-only and alliance-only dashboard accounts are excluded in this build.
 6. For rollback set MISFIT_ENABLED=0 and PB_LANGUAGE_THREADS=0, restart services and revert the update branch. Previously posted Discord messages and threads are not automatically deleted. No schema migration is needed.
+
+## Diagnosing missing captions
+
+Use a paired, unpaused desktop in a regular voice channel. In Misfit Companion, start the 30-second voice test and speak a complete sentence. A normal session intentionally excludes your own speech. The test only adds you to your own output without changing sharing settings.
+
+- No workers online or startup failure. Check that workers 1–7 have a token, Redis access and a Soniox key. Check the worker startup log for the selected decoder. If needed rerun the isolated dependency install above and restart the workers.
+- No Discord channel detected. Check that the controller sees the same guild and uses the same Redis instance. Leave and rejoin voice.
+- No audio yet. Check Discord microphone activity, push-to-talk, server mute and whether the bot is deafened. A bot must join and post its disclosure.
+- Voice detected. Decoded audio reached the translation stream. Check the Soniox status, project access and outbound WebSocket connectivity if no text returns. The model check alone does not exercise speech.
+- Test caption received. For normal sessions have a second member enable voice sharing and save. Temporarily clear role filters to include every consenting speaker.
 
 ## Windows setup
 

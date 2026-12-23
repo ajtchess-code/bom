@@ -16,7 +16,7 @@ test('worker without channel IDs skips denied rooms, joins a listener and releas
  const db={on(){},async set(){},async zremrangebyscore(){},async zrangebyscore(){return ['1','2'];},async eval(){return 1;}};
  const source=readFileSync(new URL('./worker.mjs',import.meta.url),'utf8').replace(/^import .*$/gm,'').replace('export function start','function start');
  const start=runInNewContext(source+'\nstart',{
-  ...core,console,process:{env:{REDIS_URL:'mock',SONIOX_API_KEY:'mock'}},
+  ...core,opus:{name:'mock'},console,process:{env:{REDIS_URL:'mock',SONIOX_API_KEY:'mock'}},
   randomUUID:()=> 'test',VoiceConnectionStatus:{},entersState:async()=>{},
   setTimeout(fn){timers.push(fn);return {unref(){}};},
   joinVoiceChannel({channelId}){

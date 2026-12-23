@@ -79,6 +79,10 @@ test('health distinguishes desktop, worker, permission and speaker state without
  values.set(prefix+'listeners29',Date.now()+7500);
  assert.equal((await status()).desktop,true);
  assert.match((await status()).reason,/No Misfit workers/);
+ values.set(prefix+'worker:1','decoder-error');
+ assert.match((await status()).reason,/Opus self-test/);
+ values.set(prefix+'worker:1','startup-error');
+ assert.match((await status()).reason,/startup failed/);
  values.set(prefix+'worker:1','idle');
  values.set(prefix+'reason:29',JSON.stringify({channel:'100',reason:'Bot needs Connect'}));
  assert.equal((await status()).reason,'Bot needs Connect');
