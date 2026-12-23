@@ -5,6 +5,7 @@ type Pref={lang:string,roles:string[],speak:boolean};
 const langs={en:'English',es:'Español',ko:'한국어',zh:'中文',pt:'Português',de:'Deutsch',fr:'Français',ru:'Русский',ja:'日本語',tr:'Türkçe',uk:'Українська',it:'Italiano'};
 export default function Misfit(){
  const [p,set]=useState<Pref>({lang:'en',roles:[],speak:false});
+ const [textEmoji,setEmoji]=useState<string|null>(null);
  const [catalog,roles]=useState<{id:string,name:string}[]>([]);
  const [msg,status]=useState('Connecting…'),[code,pair]=useState(''),[ready,enable]=useState(false);
  const [query,search]=useState('');
@@ -13,9 +14,9 @@ export default function Misfit(){
   try{
    const res=await fetch('/api/misfit/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,code})});
    const v=await res.json();if(!res.ok)throw Error(v.error||'Misfit unavailable. Check your membership and server settings.');
-   set(v.pref);roles(v.catalog);
+   set(v.pref);roles(v.catalog);setEmoji(v.textEmoji||null);
    if(action==='save'){pair('');history.replaceState(null,'','/dashboard/misfit');}
-   status(action==='save'?'Settings saved':action==='disconnect'?'Device disconnected':v.connected?'Device paired':'Open Misfit on your PC to connect');enable(true);
+   status(action==='save'?'Settings saved':action==='disconnect'?'Device disconnected':v.connected?'Device paired':'Open Misfit on your PC for voice captions');enable(true);
   }catch(e){status(String(e));}
  }
  const [health,report]=useState<{testing:boolean,connected:boolean,channel:string|null,desktop:boolean,active:boolean,reason:string}|null>(null);
@@ -104,7 +105,9 @@ export default function Misfit(){
  {handoff&&<p>Allow your browser to open the installed app. <a href={handoff} style={{color:'#efbd63'}}>Open Misfit</a></p>}
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
  {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
- <h3>Caption language</h3><select aria-label="Caption language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
+ <h3>Translation language</h3>
+ {textEmoji&&<p>Save a language below, then react with <strong>{textEmoji}</strong> on a member’s text message in an approved channel. Misfit sends that message to Microsoft Translator and replies publicly in this language. It removes your reaction and tries to delete the reply after 10 minutes. No desktop app is needed for text.</p>}
+ <select aria-label="Translation language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
  <h3>Speaker priority</h3><p>Bot accounts are always excluded. Only selected roles appear, highest priority first. Choose none to see captions from all consenting speakers. Click a role again to remove it.</p>
  {p.roles.map((id,i)=><button key={id} onClick={()=>toggle(id)}>{i+1} · {catalog.find(x=>x.id===id)?.name||id} ×</button>)}
  <div><input type="search" placeholder="Find a Discord role" value={query} onChange={e=>search(e.target.value)}/></div>

@@ -82,3 +82,23 @@ To rebuild on Linux x86-64, install GNU GCC with Microsoft ABI support, binutils
 ## Dashboard releases
 
 Keep apps/dashboard/downloads/MisfitSetup.exe outside public and ship it with the dashboard. Run the dashboard from apps/dashboard as with the workspace start script. Keep the X-Misfit-Version client header and setup version consistent with lib/misfitRelease.ts. After rebuilding, copy the new setup file there and update apps/dashboard/lib/misfitRelease.ts with its byte count, SHA-256 and version. The member download fails closed if the packaged file differs. The download works independently of the optional voice provider.
+
+## Reaction translation in Discord
+
+Text translation runs in the controller with existing Redis and the Misfit Companion language preference. It is independent of the Windows client, voice consent, music workers and Soniox. It is off by default. Use a dedicated [Azure Translator F0 resource](https://azure.microsoft.com/en-us/pricing/details/translator/) and verify its tier in Azure. The controller cannot determine a key’s actual billing tier. Never supply a paid key.
+
+Configure the controller environment and restart it.
+
+| Variable | Value |
+| --- | --- |
+| MISFIT_TEXT_CHANNEL_IDS | Comma-separated Discord channel IDs. Only explicitly listed standard guild text channels qualify. Threads, DMs, forums and voice chats are excluded. |
+| MISFIT_TEXT_EMOJI | Optional Unicode reaction, defaults to 🌐 |
+| MISFIT_TEXT_TIER | F0 to acknowledge free-tier setup |
+| MISFIT_AZURE_TRANSLATOR_KEY | Dedicated server-side secret for the free resource |
+| MISFIT_AZURE_TRANSLATOR_REGION | Resource region if required by Azure, omit for a global single-service resource |
+
+Enable Message Content Intent. Grant the controller View Channel, Read Message History, Send Messages and Manage Messages in approved channels. Members need permission to add reactions. Tell members that reacting sends the selected message text, including any links, to Microsoft and posts a public reply. Only allow channels appropriate for this disclosure. The bot ignores bot and webhook messages. It does not send attachments, embeds, surrounding messages or member profiles.
+
+Save a language in Misfit Companion and react to a member message. Only the requester's reaction is removed. Replies suppress mentions and previews. Replies longer than Discord's limit are truncated. The controller schedules deletion after ten minutes. Restarts or permission changes can leave replies in Discord. It writes no message text or translations to Redis. It uses a five-second per-user cooldown, thirty-second duplicate suppression per message revision and language, four simultaneous requests and a conservative budget of 30,000 UTF-16 units per UTC minute and 1.8 million per UTC calendar month. Failed attempts also count. Redis resets can reset counters. Azure enforces its own F0 limits. There is no paid fallback.
+
+For staging, react from two accounts with different saved languages, repeat on an older message, then verify the same emoji remains untouched in an unlisted channel.
