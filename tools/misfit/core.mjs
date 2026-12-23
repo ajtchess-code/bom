@@ -3,14 +3,16 @@ export function rank(roles,member){
  const index=roles.findIndex(id=>member.roles.cache.has(id));
  return index<0?Infinity:index;
 }
-export function plan(members,prefs,listeners){
+export function plan(members,prefs,listeners,tests=new Set()){
  const jobs=new Map();
  for(const speaker of members.values()){
-  if(speaker.user.bot||!prefs.get(speaker.id)?.speak)continue;
+  if(speaker.user.bot||(!prefs.get(speaker.id)?.speak&&!tests.has(speaker.id)))continue;
   for(const id of listeners){
    const p=prefs.get(id);
-   if(!members.has(id)||id===speaker.id||!p)continue;
-   const priority=rank(p.roles,speaker);
+   if(!members.has(id)||!p)continue;
+   const self=id===speaker.id;
+   if(self?!tests.has(id):!prefs.get(speaker.id)?.speak)continue;
+   const priority=self?-1:rank(p.roles,speaker);
    if(!Number.isFinite(priority))continue;
    const key=speaker.id+'/'+p.lang;
    if(!jobs.has(key))jobs.set(key,{key,speaker,lang:p.lang,targets:new Map(),priority});

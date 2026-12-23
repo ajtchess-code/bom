@@ -11,13 +11,15 @@ export function start({client,redis,keys,guildId,workerId,busy}){
  db.on('error',()=>{});
  const prefix='misfit:'+guildId+':',lease=keys.workerLease(workerId),limit=Math.min(32,Math.max(1,Number(env.MISFIT_STREAM_LIMIT)||12));
  const listeners=prefix+'listeners';
- let room=null,roleTime=0,retry=0;
+ let room=null,roleTime=0,retry=0,heartbeat=0;
  const guild=client.guilds.cache.get(guildId);if(!guild)return;
+ console.info('[misfit] Worker '+workerId+' ready for voice discovery');
  function close(r){
   if(room!==r)return;
   room=null;
   for(const s of r.inputs.values())s.destroy();
   for(const s of r.streams.values())s.stop();
+  r.lines.clear();r.streams.clear();r.jobs.clear();r.byId.clear();
   try{r.voice?.destroy();}catch{}
   void db.eval(releaseScript,2,lease,r.key,r.owner).catch(()=>{});
  }
@@ -26,7 +28,9 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   if(![...r.jobs.values()].some(j=>j.speaker.id===id))return;
   const input=r.voice.receiver.subscribe(id,{end:{behavior:EndBehaviorType.AfterInactivity,duration:780}});
   r.inputs.set(id,input);
-  const decoder=new opus.OpusEncoder(48000,1);
+  let decoder;
+  try{decoder=new opus.OpusEncoder(48000,1);}
+  catch{r.inputs.delete(id);input.destroy();r.warning='Audio decoder unavailable';r.warnUntil=Date.now()+8000;return;}
   function end(){
    if(r.inputs.get(id)!==input)return;
    r.inputs.delete(id);
@@ -53,9 +57,9 @@ export function start({client,redis,keys,guildId,workerId,busy}){
      try{
       stream=speech(j.lang,text=>{
        if(room===r&&r.streams.get(j.key)===stream&&r.jobs.has(j.key))r.lines.set(j.key,{text,at:Date.now()});
-      },()=>{r.warning='Translation unavailable';r.warnUntil=r.backoff=Date.now()+7000;});
+      },(code)=>{r.warning=code?'Soniox error '+code:'Translation service unavailable';r.warnUntil=r.backoff=Date.now()+7000;});
       stream.priority=j.priority;r.streams.set(j.key,stream);
-     }catch{r.backoff=Date.now()+5000;continue;}
+     }catch{r.warning='Unable to open translation stream';r.warnUntil=r.backoff=Date.now()+5000;continue;}
     }
     try{pcm??=decoder.decode(packet);stream.send(pcm);}catch{r.warning='Voice packet lost';r.warnUntil=Date.now()+2000;}
    }
@@ -80,13 +84,19 @@ export function start({client,redis,keys,guildId,workerId,busy}){
    return true;
   }catch{
    close(r);retry=Date.now()+15000;
+   for(const id of viewers)await db.set(prefix+'reason:'+id,JSON.stringify({channel:channel.id,reason:'Voice connection failed. Check permissions and DAVE.'}),'EX',12);
    console.warn('[misfit] Check voice permissions, channel notices, DAVE and connectivity for worker',workerId);
    return false;
   }
  }
  async function tick(){
   const now=Date.now();
-  if(!client.isReady()||busy()){if(room)close(room);return;}
+  if(!client.isReady()){if(room)close(room);return;}
+  if(now>=heartbeat){
+   heartbeat=now+5000;
+   await db.set(prefix+'worker:'+workerId,busy()?'music':room?'captions':'idle','EX',16);
+  }
+  if(busy()){if(room)close(room);return;}
   if(now>roleTime){
    roleTime=now+60000;
    const roles=[...guild.roles.cache.values()].filter(x=>x.id!==guildId&&!x.managed).map(x=>({id:x.id,name:x.name}));
@@ -95,10 +105,22 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   await db.zremrangebyscore(listeners,'-inf',now);
   const ids=await db.zrangebyscore(listeners,now,'+inf');
   const channels=rooms(guild,ids,allow);
+  if(!room&&ids.length){
+   // Short-lived reasons are per listener and never contain voice data.
+   for(const id of ids){
+    const c=guild.voiceStates.cache.get(id)?.channel;
+    if(!c)continue;
+    const reason=c.type!==2?'Join a regular voice channel':
+     allow.size&&!allow.has(c.id)?'Channel excluded by server settings':
+     !c.permissionsFor(client.user)?.has(['ViewChannel','Connect','SendMessages'])?'Bot needs View Channel, Connect and Send Messages':
+     !c.joinable?'Channel full or bot cannot join':'';
+    if(reason)await db.set(prefix+'reason:'+id,JSON.stringify({channel:c.id,reason}),'EX',5);
+   }
+  }
   if(!room){
    if(now<retry||guild.members.me?.voice.channelId)return;
    for(const [cid,viewers] of channels){
-    if(await join(guild.channels.cache.get(cid),viewers))break;
+    if(await join(guild.channels.cache.get(cid),viewers)||Date.now()<retry)break;
    }
    return;
   }
@@ -106,10 +128,12 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   if(!viewers||guild.members.me?.voice.channelId!==cid||!await db.eval(renewScript,2,lease,r.key,r.owner)){close(r);return;}
   const members=r.channel.members,users=[...members.keys()];
   if(!users.length){close(r);return;}
-  const values=await db.mget(...users.map(id=>prefix+'pref:'+id));
+  const live=[...viewers];
+  const values=await db.mget(...users.map(id=>prefix+'pref:'+id),...live.map(id=>prefix+'test:'+id));
+  const tests=new Set(live.filter((id,i)=>values[users.length+i]===cid));
   if(room!==r)return;
   const prefs=new Map(users.map((id,i)=>[id,JSON.parse(values[i]||'null')]));
-  r.jobs=plan(members,prefs,viewers);r.byId.clear();r.valid=now+2200;
+  r.jobs=plan(members,prefs,viewers,tests);r.byId.clear();r.valid=now+2200;
   for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed){s.stop();r.streams.delete(key);}
   for(const [key,l] of r.lines)if(!r.jobs.has(key)||l.at<now-6500)r.lines.delete(key);
   for(const j of r.jobs.values()){
@@ -122,9 +146,13 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   for(const id of viewers){
    if(!members.has(id)||!prefs.get(id))continue;
    const count=[...r.jobs.values()].filter(j=>j.targets.has(id)).length;
-   const note=r.warnUntil>now?r.warning:count?count+' eligible':'No matching opted-in speakers';
+   const other=[...members.values()].filter(m=>!m.user.bot&&m.id!==id);
+   const own=id+'/'+prefs.get(id).lang;
+   const note=r.warnUntil>now?r.warning:tests.has(id)?
+    (r.lines.has(own)?'Test caption received':r.inputs.has(id)?'Voice detected · Translating':'Test active · Speak in Discord'):count?count+' eligible':!other.length?'Waiting for another speaker':
+    other.some(m=>prefs.get(m.id)?.speak)?'No speakers match your roles':'Other speakers must opt in';
    const text=['# '+clean(r.channel.name).slice(0,27)+'   /   '+prefs.get(id).lang.toUpperCase()+'   /   '+note,...frame(r.jobs,r.lines,id,now)].join('\n');
-   pipe.set(prefix+'view:'+id,JSON.stringify({channel:cid,time:now,text}),'EX',3);
+   pipe.publish(prefix+'live',JSON.stringify({id,channel:cid,time:now,text,note}));
   }
   await pipe.exec();
  }

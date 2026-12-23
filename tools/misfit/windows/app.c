@@ -15,10 +15,16 @@ PTR(GetModuleHandleW);PTR(CreateFileW);PTR(CreateThread);PTR(CreateMutexW);PTR(G
 SYS(ExitProcess);SYS(GetModuleFileNameW);SYS(CloseHandle);SYS(WriteFile);SYS(DeleteFileW);SYS(CreateDirectoryW);SYS(RemoveDirectoryW);SYS(GetLastError);SYS(Sleep);SYS(MultiByteToWideChar);SYS(lstrcpyW);SYS(lstrcatW);SYS(lstrlenW);SYS(lstrcmpiW);SYS(Process32FirstW);SYS(Process32NextW);SYS(WaitForSingleObject);SYS(GetFileAttributesW);SYS(GetTickCount);SYS(MoveFileExW);SYS(CopyFileW);
 PTR(CreateWindowExW);PTR(BeginPaint);PTR(LoadImageW);PTR(LoadCursorW);PTR(CreateSolidBrush);PTR(SelectObject);PTR(CreateFontW);PTR(CreateCompatibleDC);PTR(CreateCompatibleBitmap);PTR(GetStockObject);
 extern I DefWindowProcW(H,D,I,I);SYS(RegisterClassW);SYS(ShowWindow);SYS(GetMessageW);SYS(TranslateMessage);SYS(DispatchMessageW);SYS(EndPaint);SYS(FillRect);SYS(DrawTextW);SYS(DrawIconEx);SYS(InvalidateRect);SYS(MessageBoxW);SYS(PostMessageW);SYS(PostQuitMessage);SYS(SetLayeredWindowAttributes);SYS(RegisterHotKey);SYS(GetSystemMetrics);SYS(SetWindowPos);SYS(SetTextColor);SYS(SetBkMode);SYS(DeleteObject);SYS(BitBlt);SYS(DeleteDC);SYS(RoundRect);SYS(GetClientRect);
-SYS(ShellExecuteW);SYS(SHGetFolderPathW);PTR(CommandLineToArgvW);SYS(RegSetKeyValueW);SYS(RegDeleteTreeW);SYS(RegDeleteKeyValueW);SYS(RegGetValueW);SYS(CoInitialize);SYS(CoCreateInstance);
+extern I ShellExecuteW(H,W*,W*,W*,W*,D);SYS(SHGetFolderPathW);PTR(CommandLineToArgvW);SYS(RegSetKeyValueW);SYS(RegDeleteTreeW);SYS(RegDeleteKeyValueW);SYS(RegGetValueW);SYS(CoInitialize);SYS(CoCreateInstance);
 PTR(WinHttpOpen);PTR(WinHttpConnect);PTR(WinHttpOpenRequest);SYS(WinHttpSendRequest);SYS(WinHttpReceiveResponse);SYS(WinHttpReadData);SYS(WinHttpCloseHandle);SYS(WinHttpSetTimeouts);SYS(WinHttpSetOption);SYS(WinHttpQueryHeaders);SYS(BCryptGenRandom);SYS(GetOpenFileNameW);
 #include "abi.h"
 #define title L"Misfit"
+#define protocol L"Software\\Classes\\org.bandofmisfits.misfit"
+extern H FindWindowW(W*,W*);
+static void requestClose(){
+ H prior=FindWindowW(title,title);
+ if(prior)PostMessageW(prior,16,0,0);
+}
 #define root L"https://dashboard.bandofmisfits.org"
 #define runKey L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 #define prefs L"Software\\Band of Misfits\\Misfit"
@@ -69,10 +75,22 @@ static void paths(){
  lstrcpyW(un,dir);lstrcatW(un,L"\\Uninstall.exe");
  lstrcatW(desk,L"\\Misfit.lnk");lstrcatW(start,L"\\Misfit.lnk");
 }
+static W retired[560];
+// A game watcher may still map the old executable until the next Windows sign-in.
+static int retire(){
+ unsigned char suffix[8];if(BCryptGenRandom(0,suffix,8,2))return 0;
+ lstrcpyW(retired,exe);lstrcatW(retired,L".old-");
+ int n=lstrlenW(retired);
+ for(int i=0;i<8;i++)retired[n+i]='a'+(suffix[i]&15);
+ retired[n+8]=0;
+ return MoveFileExW(exe,retired,8);
+}
 static void removeApp(){
  if(MessageBoxW(0,L"Remove Misfit and its shortcuts? Close the overlay first.",title,36)!=6)return;
  watch(0);RegDeleteTreeW(HKCU,prefs);
- if(!DeleteFileW(exe)&&GetLastError()!=2){MessageBoxW(0,L"Close Misfit and try again.",title,48);return;}
+ if(!DeleteFileW(exe)&&GetLastError()!=2&&!retire()){MessageBoxW(0,L"Close Misfit and try again.",title,48);return;}
+ if(retired[0])MoveFileExW(retired,0,4);
+ RegDeleteTreeW(HKLM,protocol);
  DeleteFileW(desk);DeleteFileW(start);RegDeleteTreeW(HKLM,uninstall);
  if(!DeleteFileW(un))MoveFileExW(un,0,4);
  if(!RemoveDirectoryW(dir))MoveFileExW(dir,0,4);
@@ -86,10 +104,20 @@ static void install(){
  H f=CreateFileW(tmp,0x40000000,0,0,1,128,0);
  if(f==(H)-1)goto fail;
  int ok=WriteFile(f,payload,len,&wrote,0);CloseHandle(f);
- if(!ok||wrote!=len||!MoveFileExW(tmp,exe,9)){DeleteFileW(tmp);goto fail;}
+ if(!ok||wrote!=len){DeleteFileW(tmp);goto fail;}
+ requestClose();
+ if(!MoveFileExW(tmp,exe,9)){
+  if(!retire()){DeleteFileW(tmp);goto fail;}
+  if(!MoveFileExW(tmp,exe,8)){MoveFileExW(retired,exe,8);DeleteFileW(tmp);goto fail;}
+  MoveFileExW(retired,0,4);
+ }
  if(!CopyFileW(self,un,0))goto fail;
+ reg(HKLM,protocol,0,L"URL:Misfit sign-in");
+ reg(HKLM,protocol,L"URL Protocol",L"");
+ lstrcpyW(cmd,L"\"");lstrcatW(cmd,exe);lstrcatW(cmd,L"\" /connect \"%1\"");
+ reg(HKLM,protocol L"\\shell\\open\\command",0,cmd);
  reg(HKLM,uninstall,L"DisplayName",title);reg(HKLM,uninstall,L"DisplayIcon",exe);
- reg(HKLM,uninstall,L"Publisher",L"Band of Misfits");reg(HKLM,uninstall,L"DisplayVersion",L"0.1.0");
+ reg(HKLM,uninstall,L"Publisher",L"Band of Misfits");reg(HKLM,uninstall,L"DisplayVersion",L"0.2.0");
  lstrcpyW(cmd,L"\"");lstrcatW(cmd,un);lstrcatW(cmd,L"\" /remove");reg(HKLM,uninstall,L"UninstallString",cmd);
  if(!shortcut(start)||(opt[0]&&!shortcut(desk)))MessageBoxW(win,L"A shortcut could not be created. Open Misfit from Program Files.",title,48);
  watch(opt[2]);done=1;repaint();
@@ -103,7 +131,7 @@ static void draw(H dc){
  DrawIconEx(dc,29,83,icon,190,190,0,0,3);
  label(dc,L"Misfit",0,290,248,46,3,ivory,37);
  label(dc,L"B A N D   O F   M I S F I T S",0,339,248,26,0,gold,37);
- label(dc,L"WINDOWS   /   x64       0.1",0,430,248,24,0,muted,37);
+ label(dc,L"WINDOWS   /   x64       0.2",0,430,248,24,0,muted,37);
  line(dc,done?L"02    /    READY":L"01    /    SETUP",282,31,400,23,0,gold);
  line(dc,done?L"Ready to sail":L"Install Misfit",280,63,420,46,3,ivory);
  line(dc,done?L"Open Misfit from your Start menu.":L"Live translated captions for Discord voice.",282,112,411,30,1,muted);
@@ -139,7 +167,10 @@ static I proc(H h,D m,I w,I l){
  if(y>=411&&y<=460)action(3);else if(!done&&y>=168&&y<328&&(y-168)%56<48)action((y-168)/56);}return 0;}
  if(m==256){if(w==9){focus=(focus+1)%4;repaint();}if(w==13||w==32)action(focus);if(w==27)PostQuitMessage(0);return 0;}
 #else
- if(m==0x312){hotkey(w);return 0;}
+ if(m==0x312){hotkey(w);trayIcon(0);return 0;}
+ if(taskbar&&m==taskbar){trayIcon(1);return 0;}
+ if(m==0x402){if(l==0x205||l==0x7b)menu();else if(l==0x203)hotkey(1);return 0;}
+ if(m==0x403){trayIcon(0);return 0;}
  if(m==0x401){update();return 0;}
 #endif
  return DefWindowProcW(h,m,w,l);
@@ -149,12 +180,33 @@ void entry(){
  inst=GetModuleHandleW(0);GetModuleFileNameW(0,self,519);CoInitialize(0);
  int x,y,style,ext;
 #if SETUP
- paths();if(argc>1&&!lstrcmpiW(argv[1],L"/remove")){removeApp();ExitProcess(0);}
+ paths();
+ if((D)GetFileAttributesW(exe)!=0xffffffff){
+  W saved[600];D size=sizeof saved;
+  opt[0]=(D)GetFileAttributesW(desk)!=0xffffffff;
+  opt[2]=!RegGetValueW(HKCU,runKey,title,2,0,saved,&size);
+ }
+ if(argc>1&&!lstrcmpiW(argv[1],L"/remove")){removeApp();ExitProcess(0);}
  style=0xca0000;ext=0;Rect r={0,0,wide,tall};extern I AdjustWindowRect();AdjustWindowRect(&r,style,0);
  int width=r.r-r.x,height=r.b-r.y;
 #else
  if(argc>1&&!lstrcmpiW(argv[1],L"/watch")){watchGame();ExitProcess(0);}
- CreateMutexW(0,0,L"Local\\MisfitOverlay");if(GetLastError()==183)ExitProcess(0);
+ if(argc>1&&!lstrcmpiW(argv[1],L"/connect")){if(argc==3)callback(argv[2]);ExitProcess(0);}
+ H singleton=CreateMutexW(0,0,L"Local\\MisfitOverlay");
+ if(!singleton)ExitProcess(1);
+ if(GetLastError()==183){
+  if(argc>1&&!lstrcmpiW(argv[1],L"/auto"))ExitProcess(0);
+  CloseHandle(singleton);
+  for(int attempt=0;attempt<60;attempt++){
+   if(attempt%10==0)requestClose();
+   Sleep(75);
+   singleton=CreateMutexW(0,0,L"Local\\MisfitOverlay");
+   if(!singleton)ExitProcess(1);
+   if(GetLastError()!=183)break;
+   CloseHandle(singleton);singleton=0;
+  }
+  if(!singleton){MessageBoxW(0,L"Misfit is still closing. Try again in a moment.",title,48);ExitProcess(1);}
+ }
  lstrcpyW(exe,self);wide=680;tall=214;style=0x80000000;ext=0x80800a8;
  int width=wide,height=tall;
 #endif
@@ -163,12 +215,15 @@ void entry(){
  Class c={0,proc,0,0,inst,icon,LoadCursorW(0,(H)32512),0,0,title};RegisterClassW(&c);
  int sizes[]={13,17,19,33,21};
  for(int i=0;i<5;i++)fonts[i]=CreateFontW(-sizes[i],0,0,0,i==1||i==4?400:600,0,0,0,1,0,0,5,0,L"Segoe UI");
- win=CreateWindowExW(ext,title,title,style,x,y,width,height,0,0,inst,0);
+ win=CreateWindowExW(ext,title,SETUP?L"Misfit Setup":title,style,x,y,width,height,0,0,inst,0);
  if(!win)ExitProcess(2);
 #if !SETUP
  initOverlay();
 #endif
  ShowWindow(win,SETUP?1:4);Msg msg;
  while((int)GetMessageW(&msg,0,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
+#if !SETUP
+ Shell_NotifyIconW(2,&tray);
+#endif
  ExitProcess(0);
 }
