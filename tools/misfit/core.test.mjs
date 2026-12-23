@@ -56,3 +56,23 @@ test('100 listeners and 20 speakers share work across four languages',()=>{
  for(let i=0;i<100;i++)assert.equal(plan(members,prefs,ids).size,80);
  console.log('Mean routing ms:',(performance.now()-start)/100);
 });
+test('default discovery follows listeners, merges rooms and drops disconnected users without channel configuration',()=>{
+ const first={type:2,id:'11',members:new Set(['a','b'])};
+ const next={type:2,id:'12',members:new Set(['a'])};
+ const cache=new Map([['a',{channel:first}],['b',{channel:first}],['other',{channel:next}]]);
+ const guild={voiceStates:{cache}};
+ const active=['a','b'];
+ assert.deepEqual(rooms(guild,active),new Map([['11',new Set(active)]]));
+ cache.get('a').channel=next;
+ first.members.delete('a');
+ assert.deepEqual(rooms(guild,active,new Set()),new Map([['12',new Set(['a'])],['11',new Set(['b'])]]));
+ cache.delete('b');
+ assert.deepEqual([...rooms(guild,active).keys()],['12']);
+ cache.delete('a');
+ assert.equal(rooms(guild,active).size,0);
+});
+test('automatic mode ignores stages, missing members and absent voice states',()=>{
+ const c={type:13,id:'stage',members:new Set(['a'])};
+ const guild={voiceStates:{cache:new Map([['a',{channel:c}],['b',{channel:{...c,type:2}}]])}};
+ assert.equal(rooms(guild,['a','b','c'],new Set()).size,0);
+});
