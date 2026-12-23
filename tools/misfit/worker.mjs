@@ -6,7 +6,7 @@ import {speech} from './speech.mjs';
 
 export function start({client,redis,keys,guildId,workerId,busy}){
  const env=process.env,allow=new Set((env.MISFIT_CHANNEL_IDS||'').split(',').map(s=>s.trim()).filter(Boolean));
- if(!env.REDIS_URL||!env.SONIOX_API_KEY||!allow.size||workerId==='8')return;
+ if(!env.REDIS_URL||!env.SONIOX_API_KEY||workerId==='8')return;
  const db=redis.duplicate({commandTimeout:2500,maxRetriesPerRequest:1});
  db.on('error',()=>{});
  const prefix='misfit:'+guildId+':',lease=keys.workerLease(workerId),limit=Math.min(32,Math.max(1,Number(env.MISFIT_STREAM_LIMIT)||12));
@@ -61,14 +61,17 @@ export function start({client,redis,keys,guildId,workerId,busy}){
    }
   });
  }
- async function join(channel){
+ async function join(channel,viewers){
+  if(!channel?.joinable||!channel.permissionsFor(client.user)?.has(['ViewChannel','Connect','SendMessages']))return false;
+  const stillWanted=()=>rooms(guild,viewers,allow).has(channel.id);
   const key=prefix+'channel:'+channel.id,owner='misfit:'+workerId+':'+randomUUID();
   if(!await db.eval(claimScript,3,lease,key,'music:worker:'+workerId+':quarantine',owner))return false;
   const r=room={channel,key,owner,streams:new Map(),inputs:new Map(),lines:new Map(),jobs:new Map(),byId:new Map(),valid:0,backoff:0};
-  if(busy()||guild.members.me?.voice.channelId){close(r);return false;}
+  if(busy()||guild.members.me?.voice.channelId||!stillWanted()){close(r);return false;}
   try{
    await channel.send({content:'**Misfit** is joining for live captions. Only opted-in speakers are sent to Soniox for translation. Change consent at https://dashboard.bandofmisfits.org/dashboard/misfit',allowedMentions:{parse:[]}});
    if(room!==r||!await db.eval(renewScript,2,lease,key,owner)||busy())throw Error();
+   if(!stillWanted()){close(r);return false;}
    r.voice=joinVoiceChannel({guildId,channelId:channel.id,adapterCreator:guild.voiceAdapterCreator,selfDeaf:false,selfMute:true,group:'misfit-'+workerId,daveEncryption:true});
    r.voice.on('error',()=>close(r));
    r.voice.on(VoiceConnectionStatus.Disconnected,()=>close(r));
@@ -94,8 +97,8 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   const channels=rooms(guild,ids,allow);
   if(!room){
    if(now<retry||guild.members.me?.voice.channelId)return;
-   for(const cid of channels.keys()){
-    if(await join(guild.channels.cache.get(cid)))break;
+   for(const [cid,viewers] of channels){
+    if(await join(guild.channels.cache.get(cid),viewers))break;
    }
    return;
   }

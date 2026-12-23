@@ -35,11 +35,12 @@ export function tokens(state,list,lang){
  state.final=(state.final+added).slice(-180);
  return added||interim?(state.final+interim).trim():'';
 }
+// No configured restriction means follow active listeners in any ordinary guild voice room.
 export function rooms(guild,ids,allow){
  const map=new Map();
  for(const id of ids){
   const c=guild.voiceStates.cache.get(id)?.channel;
-  if(!c||c.type!==2||!allow.has(c.id)||!c.members.has(id))continue;
+  if(!c||c.type!==2||(allow?.size&&!allow.has(c.id))||!c.members.has(id))continue;
   if(!map.has(c.id))map.set(c.id,new Set());
   map.get(c.id).add(id);
  }
