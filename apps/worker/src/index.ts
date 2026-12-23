@@ -107,6 +107,22 @@ async function verifyLavalinkEndpoint(lavalink:{restBase:string;auth:string},lab
 
 type Runtime={roomId:string;guildId:string;requesterId:string;requestId:string;traceId?:string;player:any;track?:TrackInfo;transitionMode?:string;transitionMs?:number;transitionTimer?:NodeJS.Timeout;fallbackTracks?:any[];fallbackAttempts?:number;fallbackInProgress?:boolean;origin?:string;surface?:string;originalQuery?:string;voiceChannelId?:string;baseVolume?:number;ducked?:boolean};
 let runtime:Runtime|null=null;
+const dualVoice=process.env.MISFIT_NODELINK==="1" && workerId!=="8";
+let captionSession:{playerFor:(cid:string)=>any;holds:()=>boolean}|undefined;
+let joining:{roomId:string;channelId:string}|null=null;
+async function releaseMusic(roomId:string){
+ const lease=keys.workerLease(workerId),mapping=keys.roomWorker(roomId);
+ if(process.env.REDIS_URL){
+  await redis.eval(`if redis.call('get',KEYS[1])==ARGV[1] then redis.call('del',KEYS[1]) end
+   if redis.call('get',KEYS[2])==ARGV[2] then redis.call('del',KEYS[2]) end return 1`,2,lease,mapping,roomId,workerId).catch(()=>{});
+ }else{
+  if(await redis.get(lease)===roomId)await redis.del(lease);
+  if(await redis.get(mapping)===workerId)await redis.del(mapping);
+ }
+}
+async function leaveMusic(){
+ if(!captionSession?.holds())await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});
+}
 let reconnects=0,recentFailures=0,nodeReady=false,lastNodePing=0;
 // Lavalink reports, once a minute, how many 20 ms audio frames it sent to Discord
 // versus how many it should have. Missing frames are what listeners hear as
@@ -171,12 +187,9 @@ async function failRuntime(message:string){
   ignoredEndPlayers.add(r.player);
   await publishEvent({type:"ERROR",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,message,fatal:true}).catch(()=>{});
   await r.player.stopTrack?.().catch(()=>{});
-  await shoukaku.leaveVoiceChannel(r.guildId).catch(()=>{});
+  await leaveMusic();
 
-  const lease=await redis.get(keys.workerLease(workerId)).catch(()=>null);
-  if(lease===r.roomId)await redis.del(keys.workerLease(workerId)).catch(()=>{});
-  const mapped=await redis.get(keys.roomWorker(r.roomId)).catch(()=>null);
-  if(mapped===workerId)await redis.del(keys.roomWorker(r.roomId)).catch(()=>{});
+  await releaseMusic(r.roomId);
   await setPresence().catch(()=>{});
 }
 
@@ -185,7 +198,7 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
   try{
     diag("worker-command","PLAY received",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,requesterId:cmd.requesterId,query:safeQuery(cmd.query),encoded:Boolean(cmd.encoded)});
     if(cmd.guildId!==guildId)throw new Error("Rejected playback command for a guild other than DISCORD_GUILD_ID");
-    if(runtime&&runtime.roomId!==cmd.roomId)await failRuntime("Worker was reassigned while a previous room was still active");
+    if(runtime&&runtime.roomId!==cmd.roomId)return;
     const shardId=client.guilds.cache.get(guildId)?.shardId??0;
     const nodes=[...(shoukaku as any).nodes?.values?.()??[]];
     const isNodeConnected=(n:any)=>Boolean(n&&(n.state===1||n.state===2||n.state==="CONNECTED"||readyNodes.has(n.name)));
@@ -201,7 +214,7 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
 
     // Voice negotiation and Lavalink search are independent. Doing them in
     // parallel removes an entire network round-trip from cold-start playback.
-    diag("voice","joining Discord voice channel",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,shardId,selfDeaf:true});
+    diag("voice","joining Discord voice channel",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,shardId,selfDeaf:!dualVoice});
     let resolvePromise:Promise<{selected:any;remainder:any[]}>;
     if(cmd.encoded){
       resolvePromise=Promise.resolve({selected:{encoded:cmd.encoded,info:cmd.trackInfo??{identifier:"encoded",title:cmd.query,author:"Playlist",length:0,sourceName:"playlist",isStream:false}},remainder:[]});
@@ -219,7 +232,8 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
       })();
     }
     const previousPlayer=shoukaku.players.get(guildId);
-    const joinPromise=getOrJoinVoicePlayer(shoukaku,{guildId,channelId:cmd.voiceChannelId,shardId,deaf:true},player=>ignoredEndPlayers.add(player))
+    const cohost=captionSession?.playerFor(cmd.voiceChannelId);
+    const joinPromise=(cohost?Promise.resolve(cohost):getOrJoinVoicePlayer(shoukaku,{guildId,channelId:cmd.voiceChannelId,shardId,deaf:!dualVoice},player=>ignoredEndPlayers.add(player)))
       .then(player=>({player,readyAt:performance.now()}));
     // Wait for both branches to settle before cleanup, so a late voice join
     // cannot recreate an orphan after a failed source resolution.
@@ -237,6 +251,7 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     diag("voice","Discord worker voice state",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,channelId:workerVoice?.channelId??null,selfMute:Boolean(workerVoice?.selfMute),serverMute:Boolean(workerVoice?.serverMute),selfDeaf:Boolean(workerVoice?.selfDeaf),serverDeaf:Boolean(workerVoice?.serverDeaf),suppress:Boolean(workerVoice?.suppress)});
     const resolvedOrigin=["direct-playlist","text-playlist"].includes(String((resolved as any).resolution?.strategy??""))?"PLAYLIST":(cmd as any).origin;
     runtime={roomId:cmd.roomId,guildId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId,player,transitionMode:cmd.transitionMode,transitionMs:cmd.transitionMs,fallbackTracks:(resolved as any).fallbacks??[],fallbackAttempts:0,origin:resolvedOrigin,surface:(cmd as any).surface,originalQuery:(cmd as any).originalQuery??cmd.query,voiceChannelId:cmd.voiceChannelId,baseVolume:roomVolume.get(cmd.roomId)??100,ducked:false};
+    ignoredEndPlayers.delete(player);
     wirePlayer(player);
     const selected=resolved.selected;
     if(resolved.remainder.length){
@@ -292,10 +307,9 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     void publishEvent({type:"METRIC",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requestId:cmd.requestId,traceId:cmd.traceId,metric:"worker_play_failure",valueMs:Date.now()-startedAt,details:{message}}).catch(()=>{});
     if(runtime?.roomId===cmd.roomId) await failRuntime(message);
     else {
-      await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});
+      await leaveMusic();
 
-      const lease=await redis.get(keys.workerLease(workerId)).catch(()=>null);if(lease===cmd.roomId)await redis.del(keys.workerLease(workerId)).catch(()=>{});
-      const mapped=await redis.get(keys.roomWorker(cmd.roomId)).catch(()=>null);if(mapped===workerId)await redis.del(keys.roomWorker(cmd.roomId)).catch(()=>{});
+      await releaseMusic(cmd.roomId);
       await publishEvent({type:"ERROR",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requestId:cmd.requestId,traceId:cmd.traceId,message,fatal:true});
       await setPresence().catch(()=>{});
     }
@@ -386,21 +400,31 @@ function scheduleFadeOut(active:Runtime,positionMs:number){
 
 async function handle(raw:string){
   const parsed=WorkerCommand.safeParse(JSON.parse(raw)); if(!parsed.success){console.error(`[worker-command] invalid payload worker=${workerId}`,parsed.error);return;} const cmd=parsed.data;
-  if(cmd.type==="PLAY")return play(cmd);
+  if(cmd.type==="PLAY"){
+    // A delayed command cannot displace another channel's active session.
+    if(await redis.get(keys.workerLease(workerId))!==cmd.roomId ||
+       await redis.get(keys.roomWorker(cmd.roomId))!==workerId ||
+       runtime&&runtime.roomId!==cmd.roomId ||
+       captionSession?.holds()&&!captionSession.playerFor(cmd.voiceChannelId))return;
+    joining={roomId:cmd.roomId,channelId:cmd.voiceChannelId};
+    try{return await play(cmd);}finally{joining=null;}
+  }
   diag("worker-command","control received",{type:cmd.type,roomId:cmd.roomId});
   if(cmd.type==="LEAVE"){
+    const currentLease=await redis.get(keys.workerLease(workerId));
+    if(currentLease&&currentLease!==cmd.roomId&&!currentLease.startsWith("misfit:"))return;
     if(runtime&&runtime.guildId===guildId){
       if(cmd.roomId&&runtime.roomId!==cmd.roomId)return;
       ignoredEndPlayers.add(runtime.player);const r=runtime;runtime=null;if(r.transitionTimer)clearTimeout(r.transitionTimer);await r.player.stopTrack?.().catch(()=>{});
     }
-    await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});await setPresence();return;
+    await leaveMusic();await setPresence();return;
   }
   if(cmd.guildId!==guildId||!runtime||runtime.guildId!==guildId||(cmd.roomId&&runtime.roomId!==cmd.roomId))return;
   const active=runtime;
   if(cmd.type==="PAUSE"){ if(active.transitionTimer){clearTimeout(active.transitionTimer);active.transitionTimer=undefined;} await active.player.setPaused?.(true).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:true}); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PAUSED"}); return; }
   if(cmd.type==="RESUME"){ await active.player.setPaused?.(false).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:false}); scheduleFadeOut(active,Number(active.player.position??0)); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PLAYING"}); return; }
   if(cmd.type==="SKIP"){ if(cmd.expectedRequestId && active.requestId!==cmd.expectedRequestId)return; skippedEndPlayers.add(active.player); try{await active.player.stopTrack();}catch(err){skippedEndPlayers.delete(active.player);throw err;} return; }
-  if(cmd.type==="STOP"){ roomVolume.delete(active.roomId); ignoredEndPlayers.add(active.player); runtime=null; if(active.transitionTimer)clearTimeout(active.transitionTimer); await active.player.stopTrack?.().catch(()=>{}); await shoukaku.leaveVoiceChannel(guildId).catch(()=>{}); await setPresence(); await publishEvent({type:"TRACK_END",workerId,roomId:active.roomId,guildId:active.guildId,requestId:active.requestId,traceId:active.traceId,reason:"STOPPED"}); return; }
+  if(cmd.type==="STOP"){ roomVolume.delete(active.roomId); ignoredEndPlayers.add(active.player); runtime=null; if(active.transitionTimer)clearTimeout(active.transitionTimer); await active.player.stopTrack?.().catch(()=>{}); await leaveMusic(); await setPresence(); await publishEvent({type:"TRACK_END",workerId,roomId:active.roomId,guildId:active.guildId,requestId:active.requestId,traceId:active.traceId,reason:"STOPPED"}); return; }
   if(cmd.type==="SEEK"){ if(active.transitionTimer){clearTimeout(active.transitionTimer);active.transitionTimer=undefined;} await active.player.seekTo(cmd.positionMs); if(!active.player.paused)scheduleFadeOut(active,Number(cmd.positionMs??0)); return; }
   if(cmd.type==="FILTER"){
     const preset=(FILTER_PRESETS as any)[cmd.preset]??{};
@@ -452,7 +476,14 @@ setInterval(async()=>{
     // Avoid redundant persistence churn while recreating the key if Redis restarted or evicted it.
     if(signature!==lastHeartbeatPayload||active){await redis.set(keys.workerHeartbeat(workerId),payload,"EX",30);lastHeartbeatPayload=signature;}
     else{const extended=await redis.expire(keys.workerHeartbeat(workerId),30);if(!extended)await redis.set(keys.workerHeartbeat(workerId),payload,"EX",30);}
-    if(active&&runtime===active){
+    if(active&&runtime===active&&process.env.REDIS_URL){
+      await redis.eval(`local lease=redis.call('get',KEYS[1])
+       local mapped=redis.call('get',KEYS[2])
+       if (lease==ARGV[1] or not lease) and (mapped==ARGV[2] or not mapped) and (lease or mapped) then
+        redis.call('set',KEYS[1],ARGV[1],'EX',45)
+        redis.call('set',KEYS[2],ARGV[2],'EX',45)
+       end return 1`,2,keys.workerLease(workerId),keys.roomWorker(active.roomId),active.roomId,workerId);
+    }else if(active&&runtime===active){
       const lease=await redis.get(keys.workerLease(workerId));
       if(runtime!==active)return;
       if(lease===active.roomId)await redis.expire(keys.workerLease(workerId),45);
@@ -475,11 +506,7 @@ client.once("clientReady",async()=>{
   // lease/mapping from a previous process so the controller can recover the
   // room immediately instead of waiting for lease expiry.
   const staleRoom=await redis.get(keys.workerLease(workerId)).catch(()=>null);
-  if(staleRoom){
-    const mapped=await redis.get(keys.roomWorker(staleRoom)).catch(()=>null);
-    if(mapped===workerId)await redis.del(keys.roomWorker(staleRoom)).catch(()=>{});
-    await redis.del(keys.workerLease(workerId)).catch(()=>{});
-  }
+  if(staleRoom&&!staleRoom.startsWith("misfit:"))await releaseMusic(staleRoom);
   await setPresence();
   await redis.set(keys.workerHeartbeat(workerId),JSON.stringify({workerId,userId:client.user!.id,tag:client.user?.tag??null,roomId:null,at:Date.now()}),"EX",20);
   await publishEvent({type:"READY",workerId,userId:client.user!.id,username:client.user!.username});
@@ -488,10 +515,20 @@ client.once("clientReady",async()=>{
   const voiceEnabled=process.env.MISFIT_ENABLED?.trim() || (process.env.SONIOX_API_KEY?.trim() ? "1" : "0");
   if(workerId!=="8" && /^(1|true|yes|on)$/i.test(voiceEnabled)){
     const bridge=new URL("../../../tools/misfit/worker.mjs",import.meta.url).href;
-    void import(bridge).then(m=>m.start({
+    void import(bridge).then(m=>{captionSession=m.start({
       client,redis,keys,guildId,workerId,
-      busy:()=>Boolean(runtime||shoukaku.players.get(guildId))
-    })).catch((error:Error)=>console.error("[misfit] Worker extension unavailable",error.message));
+      busy:()=>Boolean(runtime||joining||shoukaku.players.get(guildId)),
+      shared:dualVoice?{
+        current:()=>runtime?{roomId:runtime.roomId,channelId:runtime.voiceChannelId,player:runtime.player}:joining,
+        join:(channelId:string)=>getOrJoinVoicePlayer(shoukaku,{guildId,channelId,shardId:primaryGuild?.shardId??0,deaf:false},p=>ignoredEndPlayers.add(p)),
+        leave:async(player:any)=>{if(!runtime&&!joining&&shoukaku.players.get(guildId)===player)await shoukaku.leaveVoiceChannel(guildId);},
+        endpoint:(player:any)=>{
+          const name=String(player.node.name);
+          const node=name==="primary"?lavalinkEndpoints[0]:lavalinkEndpoints[Number(name.slice(7))];
+          if(!node)throw Error("Missing voice endpoint");return node;
+        }
+      }:undefined
+    });}).catch((error:Error)=>console.error("[misfit] Worker extension unavailable",error.message));
   }
 });
 client.on("guildCreate",g=>{if(g.id!==guildId)void g.leave().catch(()=>{});});
@@ -509,7 +546,7 @@ client.on("voiceStateUpdate",(oldState,newState)=>{
     ignoredEndPlayers.add(r.player);runtime=null;if(r.transitionTimer)clearTimeout(r.transitionTimer);
     await r.player.stopTrack?.().catch(()=>{});
     await shoukaku.leaveVoiceChannel(guildId).catch(()=>{});
-    const lease=await redis.get(keys.workerLease(workerId)).catch(()=>null);if(lease===r.roomId)await redis.del(keys.workerLease(workerId)).catch(()=>{});
+    await releaseMusic(r.roomId);
     await setPresence().catch(()=>{});
     await publishEvent({type:"TRACK_END",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,reason:"STOPPED"}).catch(()=>{});
   })();

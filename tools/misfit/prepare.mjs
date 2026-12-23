@@ -17,7 +17,7 @@ export function prepareMisfit(root,env=process.env,run=spawnSync){
  }
  const cwd=join(root,'tools','misfit');
  const probe=()=>run(process.execPath,['--input-type=module','-e',
-  "await import('./worker.mjs');await import('@snazzah/davey').catch(async()=>{const {generateDependencyReport}=await import('@discordjs/voice');if(!/davey: [0-9]/i.test(generateDependencyReport()))throw Error('DAVE unavailable')})"],
+  "await import('./worker.mjs');await import('ws');await import('@snazzah/davey').catch(async()=>{const {generateDependencyReport}=await import('@discordjs/voice');if(!/davey: [0-9]/i.test(generateDependencyReport()))throw Error('DAVE unavailable')})"],
   {cwd,env:childEnv,timeout:15000,stdio:'ignore'}).status===0;
  if(!probe()){
   console.info('[misfit] Preparing isolated voice dependencies…');

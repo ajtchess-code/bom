@@ -16,8 +16,46 @@ function scoreHeartbeat(h:any){
   return Math.round(score);
 }
 
-export async function allocateWorker(roomId:string, preferred?:string|null, traceId?:string):Promise<string>{
-  const existing=await redis.get(keys.roomWorker(roomId));
+// Score candidates outside Redis, but select and reserve both sides in one operation.
+const assignMusic=`
+local room,prefix,cid,share=ARGV[1],ARGV[2],ARGV[3],ARGV[4]
+local function get(k) return redis.call('get',k) end
+local function worker(id,suffix) return 'music:worker:'..id..':'..suffix end
+local function usable(id)
+ return get(worker(id,'heartbeat')) and not get(worker(id,'quarantine'))
+end
+local function reserve(id)
+ redis.call('set',worker(id,'lease'),room,'EX',45)
+ redis.call('set',KEYS[1],id,'EX',45)
+ if cid~='' then redis.call('set','music:voice-room:'..cid,room,'EX',86400) end
+ return id
+end
+local old=get(KEYS[1])
+if old then
+ local key=worker(old,'lease')
+ if get(key)==room then
+  if usable(old) then return reserve(old) end
+  redis.call('del',key)
+ end
+ redis.call('del',KEYS[1])
+end
+local owner=get(prefix..'channel:'..cid)
+local idle=nil
+for i=5,#ARGV do
+ local id=ARGV[i]
+ if usable(id) then
+  local seat=get(prefix..'seat:'..id)
+  local lease=get(worker(id,'lease'))
+  if share=='1' and owner and seat==owner and get(prefix..'shared:'..id)==owner
+     and (not lease or lease==owner) then return reserve(id) end
+  if not idle and not seat and not lease then idle=id end
+ end
+end
+if idle then return reserve(idle) end
+return false`;
+
+export async function allocateWorker(roomId:string, preferred?:string|null, traceId?:string,voiceChannelId?:string|null):Promise<string>{
+  const existing=process.env.REDIS_URL?null:await redis.get(keys.roomWorker(roomId));
   if(existing){
     // Only reuse a bot that is still alive and healthy; a crashed or quarantined
     // bot would otherwise keep this room stuck until its lease expires.
@@ -39,7 +77,13 @@ export async function allocateWorker(roomId:string, preferred?:string|null, trac
     return {workerId,score:scoreHeartbeat(heartbeat)+(preferred===workerId?15:0),heartbeat,lease,quarantine};
   }));
   const candidates=rows.filter(x=>x.heartbeat&&!x.lease&&!x.quarantine).sort((a,b)=>b.score-a.score||Number(a.workerId)-Number(b.workerId));
-  for(const c of candidates){
+  if(process.env.REDIS_URL){
+    const ranked=rows.filter(x=>x.heartbeat&&!x.quarantine).sort((a,b)=>b.score-a.score||Number(a.workerId)-Number(b.workerId));
+    const prefix="misfit:"+process.env.DISCORD_GUILD_ID+":";
+    const share=process.env.MISFIT_NODELINK==="1"&&voiceChannelId?"1":"0";
+    const id=await redis.eval(assignMusic,1,keys.roomWorker(roomId),roomId,prefix,voiceChannelId||"",share,...ranked.map(x=>x.workerId));
+    if(id){diag("assigned worker",{traceId,roomId,workerId:id});return String(id);}
+  }else for(const c of candidates){
     const ok=await redis.set(keys.workerLease(c.workerId),roomId,"EX",45,"NX");
     if(!ok)continue;
     await redis.set(keys.roomWorker(roomId),c.workerId,"EX",45);
@@ -57,12 +101,22 @@ export async function quarantineWorker(workerId:string,reason:string,seconds=60)
 export async function clearWorkerQuarantine(workerId:string){await redis.del(`music:worker:${workerId}:quarantine`);}
 
 export async function renewRoomLease(roomId:string,workerId:string){
+  if(process.env.REDIS_URL){
+    await redis.eval(`if redis.call('get',KEYS[1])==ARGV[1] and redis.call('get',KEYS[2])==ARGV[2] then
+      redis.call('expire',KEYS[1],45) redis.call('expire',KEYS[2],45) end return 1`,2,keys.workerLease(workerId),keys.roomWorker(roomId),roomId,workerId);
+    return;
+  }
   const lease=await redis.get(keys.workerLease(workerId));
   if(lease===roomId){ await redis.expire(keys.workerLease(workerId),45); await redis.set(keys.roomWorker(roomId),workerId,"EX",45); }
 }
 export async function releaseWorker(roomId:string,workerId?:string){
   const mapped=await redis.get(keys.roomWorker(roomId));
   const id=workerId??mapped;
+  if(id&&process.env.REDIS_URL){
+    await redis.eval(`if redis.call('get',KEYS[1])==ARGV[1] then redis.call('del',KEYS[1]) end
+      if redis.call('get',KEYS[2])==ARGV[2] then redis.call('del',KEYS[2]) end return 1`,2,keys.workerLease(id),keys.roomWorker(roomId),roomId,id);
+    return;
+  }
   let changed=false;
   if(id){
     const lease=await redis.get(keys.workerLease(id));

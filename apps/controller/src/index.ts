@@ -642,7 +642,7 @@ async function startItem(room:RoomRow,item:QueueItem){
   const startedAt=Date.now();
   diag("worker-lease","requesting worker",{traceId:item.traceId,requestId:item.requestId,roomId:room.id,voiceChannelId:room.voice_channel_id,preferredWorkerId:room.preferred_worker_id??null});
   let workerId:string;
-  try{workerId=await allocateWorker(room.id,room.preferred_worker_id,item.traceId);}
+  try{workerId=await allocateWorker(room.id,room.preferred_worker_id,item.traceId,room.voice_channel_id);}
   catch(err:any){diagWarn("worker-lease","allocation failed",{traceId:item.traceId,requestId:item.requestId,roomId:room.id,error:err?.message??String(err),elapsedMs:Date.now()-startedAt});throw err;}
   const leasedAt=Date.now(),settings=await roomFeatureSettings(guildId!,room.id);
   await setRoomState(room.id,{status:"BUFFERING",workerId,track:item.trackInfo,position:item.startPositionMs??0,updatedAt:leasedAt,requesterId:item.requesterId,requestId:item.requestId,origin:item.source,surface:item.surface,originalQuery:item.originalQuery??item.query});
@@ -941,7 +941,7 @@ client.on("clientReady",async()=>{
     if(!pending.length){const snapshot=await oneOrNone<any>(`SELECT queue_json FROM queue_snapshots WHERE room_id=$1`,[room.id]).catch(()=>null);
       let queued:any[]=snapshot?.queue_json??[];if(typeof queued==='string')try{queued=JSON.parse(queued);}catch{queued=[];}
       if(Array.isArray(queued)&&queued.length){for(const item of queued.filter((q:any)=>q?.requestId&&q?.query).slice(0,100))await enqueue(item).catch(()=>{});}}
-    await redis.del(keys.votes(room.id),`music:room:${room.id}:lyrics`,`music:room:${room.id}:metadata`,keys.roomWorker(room.id)).catch(()=>{});
+    await redis.del(keys.votes(room.id),`music:room:${room.id}:lyrics`,`music:room:${room.id}:metadata`).catch(()=>{});
     if(state.workerId){
       await publishWorkerCommand(state.workerId,{type:"LEAVE",roomId:room.id,guildId:guildId!}).catch(()=>{});
       await releaseWorker(room.id,state.workerId).catch(()=>{});
@@ -1394,7 +1394,7 @@ async function onWorkerEvent(e:WorkerEvent){
     for(const room of rooms){
       const state=await getRoomState(room.id);
       if(state.workerId===e.workerId){
-        await redis.del(keys.roomWorker(room.id),keys.workerLease(e.workerId)).catch(()=>{});
+        await releaseWorker(room.id,e.workerId).catch(()=>{});
         await setRoomState(room.id,{status:"IDLE",updatedAt:Date.now()});
         void refreshPanel(room);
       }

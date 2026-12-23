@@ -85,6 +85,7 @@ export default function Misfit(){
  Download Misfit</a>
  <p>Windows x64 · v{release.version} · {release.bytes/1024} KiB</p>
  <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Your saved language and roles load automatically.</p>
+ <p>Drag the control bar to position captions. Use Move for presets or Screen to switch monitors. Lock hides the controls so clicks reach the game. Right-click the Misfit tray icon to unlock, reset the position or exit.</p>
  <details><summary style={{cursor:'pointer'}}>Verify installer (SHA-256)</summary><code style={{overflowWrap:'anywhere'}}>{release.sha256}</code></details>
  </section>
  <h2 style={{fontSize:22}}>Device and captions</h2>
@@ -104,7 +105,7 @@ export default function Misfit(){
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
  {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
  <h3>Caption language</h3><select aria-label="Caption language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
- <h3>Speaker priority</h3><p>Only selected roles appear, highest priority first. Choose none to see captions from all consenting speakers. Click a role again to remove it.</p>
+ <h3>Speaker priority</h3><p>Bot accounts are always excluded. Only selected roles appear, highest priority first. Choose none to see captions from all consenting speakers. Click a role again to remove it.</p>
  {p.roles.map((id,i)=><button key={id} onClick={()=>toggle(id)}>{i+1} · {catalog.find(x=>x.id===id)?.name||id} ×</button>)}
  <div><input type="search" placeholder="Find a Discord role" value={query} onChange={e=>search(e.target.value)}/></div>
  <div style={{maxHeight:160,overflowY:'auto'}}>{catalog.filter(r=>!p.roles.includes(r.id)&&r.name.toLowerCase().includes(query.toLowerCase())).map(r=><button key={r.id} onClick={()=>toggle(r.id)}>+ {r.name}</button>)}{!catalog.length&&'Waiting for worker role list'}</div>

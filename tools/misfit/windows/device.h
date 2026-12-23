@@ -28,7 +28,7 @@ static int remember(int create){
  LocalFree(out.bytes);return !result;
 }
 static H connectDashboard(H *session){
- *session=WinHttpOpen(L"Misfit/0.2.0",4,0,0,0);
+ *session=WinHttpOpen(L"Misfit/0.3.0",4,0,0,0);
  if(!*session)return 0;
  WinHttpSetTimeouts(*session,4000,5000,6000,9000);
  return WinHttpConnect(*session,L"dashboard.bandofmisfits.org",443,0);

@@ -29,12 +29,19 @@ static void menu(){
  AppendMenuW(popup,0,6,paused?L"Resume translation":L"Pause translation");
  AppendMenuW(popup,0,2,L"Open Misfit Companion");
  AppendMenuW(popup,0,3,L"Game startup settings");
+ AppendMenuW(popup,0,8,fullLock?L"Unlock controls":L"Lock · click through everything");
+ AppendMenuW(popup,0,5,L"Move to next position");
+ screenMenu(popup);
+ AppendMenuW(popup,0,9,L"Reset on primary display");
  if(readyBytes)AppendMenuW(popup,0,7,L"Install update…");
  AppendMenuW(popup,0x800,0,0);
  AppendMenuW(popup,0,4,L"Exit");
  int pt[2]={0};GetCursorPos(pt);SetForegroundWindow(win);
  int action=TrackPopupMenu(popup,0x102,pt[0],pt[1],0,win,0);
  DestroyMenu(popup);PostMessageW(win,0,0,0);
- if(action==7)launchUpdate();
+ if(action>=100)snapTo(action-100,position);
+ else if(action==8)toggleLock();
+ else if(action==9){fullLock=0;for(int i=0;i<countScreens;i++)if(screens[i].flags&1){snapTo(i,0);break;}}
+ else if(action==7)launchUpdate();
  else if(action>0){hotkey(action-1);trayIcon(0);}
 }

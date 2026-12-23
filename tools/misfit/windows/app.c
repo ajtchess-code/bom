@@ -117,7 +117,7 @@ static void install(){
  lstrcpyW(cmd,L"\"");lstrcatW(cmd,exe);lstrcatW(cmd,L"\" /connect \"%1\"");
  reg(HKLM,protocol L"\\shell\\open\\command",0,cmd);
  reg(HKLM,uninstall,L"DisplayName",title);reg(HKLM,uninstall,L"DisplayIcon",exe);
- reg(HKLM,uninstall,L"Publisher",L"Band of Misfits");reg(HKLM,uninstall,L"DisplayVersion",L"0.2.0");
+ reg(HKLM,uninstall,L"Publisher",L"Band of Misfits");reg(HKLM,uninstall,L"DisplayVersion",L"0.3.0");
  lstrcpyW(cmd,L"\"");lstrcatW(cmd,un);lstrcatW(cmd,L"\" /remove");reg(HKLM,uninstall,L"UninstallString",cmd);
  if(!shortcut(start)||(opt[0]&&!shortcut(desk)))MessageBoxW(win,L"A shortcut could not be created. Open Misfit from Program Files.",title,48);
  watch(opt[2]);done=1;repaint();
@@ -131,7 +131,7 @@ static void draw(H dc){
  DrawIconEx(dc,29,83,icon,190,190,0,0,3);
  label(dc,L"Misfit",0,290,248,46,3,ivory,37);
  label(dc,L"B A N D   O F   M I S F I T S",0,339,248,26,0,gold,37);
- label(dc,L"WINDOWS   /   x64       0.2",0,430,248,24,0,muted,37);
+ label(dc,L"WINDOWS   /   x64       0.3",0,430,248,24,0,muted,37);
  line(dc,done?L"02    /    READY":L"01    /    SETUP",282,31,400,23,0,gold);
  line(dc,done?L"Ready to sail":L"Install Misfit",280,63,420,46,3,ivory);
  line(dc,done?L"Open Misfit from your Start menu.":L"Live translated captions for Discord voice.",282,112,411,30,1,muted);
@@ -167,6 +167,7 @@ static I proc(H h,D m,I w,I l){
  if(y>=411&&y<=460)action(3);else if(!done&&y>=168&&y<328&&(y-168)%56<48)action((y-168)/56);}return 0;}
  if(m==256){if(w==9){focus=(focus+1)%4;repaint();}if(w==13||w==32)action(focus);if(w==27)PostQuitMessage(0);return 0;}
 #else
+ if(win&&toolbar&&(m==0x7e||m==0x1a)){restorePlacement();return 0;}
  if(m==0x312){hotkey(w);trayIcon(0);return 0;}
  if(taskbar&&m==taskbar){trayIcon(1);return 0;}
  if(m==0x402){if(l==0x205||l==0x7b)menu();else if(l==0x203)hotkey(1);return 0;}
@@ -207,7 +208,7 @@ void entry(){
   }
   if(!singleton){MessageBoxW(0,L"Misfit is still closing. Try again in a moment.",title,48);ExitProcess(1);}
  }
- lstrcpyW(exe,self);wide=680;tall=214;style=0x80000000;ext=0x80800a8;
+ lstrcpyW(exe,self);SetProcessDpiAwarenessContext((H)-4);wide=680;tall=181;style=0x80000000;ext=0x80800a8;
  int width=wide,height=tall;
 #endif
  x=(GetSystemMetrics(0)-width)/2;y=SETUP?(GetSystemMetrics(1)-height)/2:GetSystemMetrics(1)-height-115;
