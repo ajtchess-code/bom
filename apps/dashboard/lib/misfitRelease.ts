@@ -1,6 +1,6 @@
 export const misfitRelease = {
   file: "MisfitSetup.exe",
-  version: "0.1.0",
-  bytes: 313344,
-  sha256: "a96fa82bd2d70948c188985e8bb8bece973a09e8d7e3bfabeb9e89e482f0be8b",
+  version: "0.2.0",
+  bytes: 319488,
+  sha256: "d07c86610162367ea778519b5e460a52f9d1e083e681b97a0013ac02676a77c0",
 } as const;

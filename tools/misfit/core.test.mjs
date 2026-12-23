@@ -76,3 +76,27 @@ test('automatic mode ignores stages, missing members and absent voice states',()
  const guild={voiceStates:{cache:new Map([['a',{channel:c}],['b',{channel:{...c,type:2}}]])}};
  assert.equal(rooms(guild,['a','b','c'],new Set()).size,0);
 });
+test('a temporary solo test cannot grant voice sharing to other listeners',()=>{
+ const {members,prefs,viewers}=fixture();
+ const jobs=plan(members,prefs,viewers,new Set(['a']));
+ assert.deepEqual([...jobs.get('a/es').targets.keys()],['a']);
+ assert(!jobs.has('a/ko'));
+ assert(!plan(members,prefs,viewers).has('a/es'));
+});
+test('speech authentication happens at the handshake, without a key in the audio configuration',()=>{
+ let socket;
+ class WS{
+  constructor(url,protocols){socket=this;this.protocols=protocols;}
+  send(v){this.config=JSON.parse(v);}
+  close(){}
+ }
+ const prev=process.env.SONIOX_API_KEY;
+ try{
+  process.env.SONIOX_API_KEY='test-token';
+  const stream=speech('es',()=>{},assert.fail,WS);
+  socket.onopen();
+  assert.deepEqual(socket.protocols,['soniox-api-key','test-token']);
+  assert(!('api_key' in socket.config));
+  stream.stop();
+ }finally{if(prev===undefined)delete process.env.SONIOX_API_KEY;else process.env.SONIOX_API_KEY=prev;}
+});

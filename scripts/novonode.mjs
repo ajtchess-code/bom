@@ -59,6 +59,11 @@ const apiPort=String(process.env.API_PORT??4100);
 let intelRelay=null;
 try { intelRelay=prepareIntelRelay({root,occupiedPorts:[dashboardPort,apiPort,process.env.LOCAL_REDIS_PORT||6379]}); }
 catch(error) { console.error(`[intel] Relay not started: ${error.message}`); }
+// Try once per host startup, before launching Discord workers.
+try {
+  const {prepareMisfit}=await import("../tools/misfit/prepare.mjs");
+  prepareMisfit(root);
+} catch { console.warn("[misfit] Dependency check failed. Continuing with the main bot."); }
 const children=new Map();
 let shuttingDown=false;
 

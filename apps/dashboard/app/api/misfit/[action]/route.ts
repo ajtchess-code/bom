@@ -7,12 +7,68 @@ const json=(o:unknown,status=200)=>Response.json(o,{status,headers:{'Cache-Contr
 const plain=(s:string)=>new Response(s,{headers:{'Cache-Control':'private, no-store','Content-Type':'text/plain; charset=utf-8'}});
 const env=process.env;
 const prefix='misfit:'+env.DISCORD_GUILD_ID+':';
+// Pub/Sub is transient. Never SET caption text, even with an expiry, since
+// the host persists Redis keys in snapshots. Each process keeps one frame per listener.
+const frames=new Map<string,{channel:string,time:number,text:string,note?:string}>();
+let subscriber:Redis|undefined;
+function subscribe(db:Redis){
+ if(subscriber)return;
+ const sub=subscriber=db.duplicate();
+ sub.on('message',(_topic:string,raw:string)=>{
+  try{
+   const {id,channel,time,text,note}=JSON.parse(raw);
+   if(typeof id!=='string'||typeof channel!=='string'||typeof text!=='string'||text.length>4096||
+      !Number.isFinite(time)||Math.abs(Date.now()-time)>3000)return;
+   if((frames.get(id)?.time??0)>time)return;
+   frames.set(id,{channel,time,text,note});
+  }catch{/* ignore malformed frames */}
+ });
+ sub.on('close',()=>frames.clear());
+ sub.on('error',()=>{});
+ sub.subscribe(prefix+'live').catch(()=>{sub.disconnect();if(subscriber===sub)subscriber=undefined;});
+}
+function latest(id:string,channel:string|null){
+ const frame=frames.get(id);
+ if(frame&&frame.channel===channel&&frame.time>Date.now()-2800)return frame;
+ frames.delete(id);return null;
+}
+const sweep=setInterval(()=>{
+ for(const [id,frame] of frames)if(frame.time<=Date.now()-2800)frames.delete(id);
+},500);
+sweep.unref();
 const allowed=['en','es','ko','zh','pt','de','fr','ru','ja','tr','uk','it'];
 async function access(id:string){
  const r=await fetch((env.INTERNAL_API_URL||'http://127.0.0.1:4100')+'/v1/access',{
  headers:{'x-internal-token':env.INTERNAL_API_TOKEN!,'x-discord-user-id':id},cache:'no-store',signal:AbortSignal.timeout(6000)});
  if(!r.ok)return false;
  const a=await r.json();return Boolean(a.access&&!a.guestOnly&&!a.pbOnly&&!a.allianceOnly);
+}
+async function health(db:Redis,id:string,channel:string|null){
+ const frame=latest(id,channel);
+ if(frame)return {active:true,reason:frame.note||'Voice connected'};
+ const [failure,...workers]=await db.mget(prefix+'reason:'+id,...Array.from({length:7},(_,i)=>prefix+'worker:'+(i+1)));
+ const block=JSON.parse(failure||'{}');
+ const reason=!env.SONIOX_API_KEY?.trim()?'Soniox key missing on host':
+  env.MISFIT_ENABLED?.trim()&&!/^(1|true|yes|on)$/i.test(env.MISFIT_ENABLED.trim())?'Misfit disabled on host':
+  !workers.some(Boolean)?'No Misfit workers online. Check host startup.':
+  !channel?'Join a Discord voice channel':
+  block.channel===channel?block.reason:
+  !workers.includes('idle')?'All available voice bots are busy':'Waiting for voice connection…';
+ return {active:false,reason};
+}
+const lifetime=30*86400;
+async function link(db:Redis,id:string,hash:string,code:string,ttl:number){
+ const linked=prefix+'linked:'+id;
+ if(await db.get(prefix+'pending:'+hash)!==code)return false;
+ // Only one browser grant can consume a pending request. Only the current device is valid.
+ const claimed=await db.getdel(prefix+'code:'+code);
+ if(claimed!==hash)return false;
+ const old=await db.get(linked);
+ const tx=db.multi();
+ if(old&&old!==hash)tx.set(prefix+'device:'+old,'revoked','EX',lifetime);
+ await tx.set(prefix+'device:'+hash,id,'EX',ttl).set(linked,hash,'EX',ttl).del(prefix+'pending:'+hash).exec();
+ await db.set(prefix+'pref:'+id,JSON.stringify({lang:'en',roles:[],speak:false}),'NX');
+ return true;
 }
 export async function POST(req:Request,{params}:{params:Promise<{action:string}>}){
  const {action}=await params;
@@ -21,6 +77,17 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
  if(new URL(req.url).hostname!==new URL(origin).hostname&&req.headers.get('host')!==new URL(origin).host)return json({},403);
  if(Number(req.headers.get('content-length')??9999)>4096)return json({},413);
  const db=client??=new Redis(env.REDIS_URL,{maxRetriesPerRequest:1,commandTimeout:3500});
+ if(action==='exchange'){
+  const body=await req.text();
+  if(!/^[0-9a-f]{128}$/.test(body))return json({},400);
+  const hash=createHash('sha256').update(body.slice(0,64)).digest('hex');
+  const grant=await db.getdel(prefix+'grant:'+body.slice(64));
+  if(!grant)return json({},409);
+  const {id,code,device}=JSON.parse(grant);
+  if(hash!==device||!await link(db,id,hash,code,lifetime))return json({},403);
+  await db.set(prefix+'paired:'+id+':'+code,'1','EX',100);
+  return plain('OK');
+ }
  if(action==='live'){
   const key=await req.text();
   if(!/^[0-9a-f]{64}$/.test(key))return json({},400);
@@ -40,41 +107,86 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
    return plain('@'+code);
   }
   if(id==='revoked')return plain('Disconnected   ·   Restart Misfit to pair again');
-  const [channel,verified,view]=await db.mget('music:user-voice:'+id,prefix+'checked:'+id,prefix+'view:'+id);
+  const [linked,channel,verified]=await db.mget(prefix+'linked:'+id,'music:user-voice:'+id,prefix+'checked:'+id);
+  if(linked!==hash)return plain('Disconnected   ·   Restart Misfit to pair again');
   if(!verified){
    if(!await access(id)){await db.set(device,'revoked','EX',43200);return json({},403);}
    await db.set(prefix+'checked:'+id,'1','EX',90);
   }
-  if(!channel)return plain('Misfit   ·   Join a Discord voice channel');
   const now=Date.now();
   await db.zadd(prefix+'listeners',now+7500,id);
-  const frame=JSON.parse(view||'{}');
-  if(frame.channel!==channel||frame.time<now-2800)return plain('Waiting for an available music bot…');
+  if(!channel)return plain('Misfit   ·   Join a Discord voice channel');
+  subscribe(db);
+  const frame=latest(id,channel);
+  if(!frame)return plain((await health(db,id,channel)).reason);
   return plain(frame.text);
  }
  if(req.headers.get('origin')!==origin)return json({},403);
  const user=await getSession();if(!user||!await access(user.id))return json({},403);
  const id=user.id,settings=prefix+'pref:'+id,linked=prefix+'linked:'+id;
  const b=await req.json();
+ if(action==='test'){
+  const channel=await db.get('music:user-voice:'+id);
+  if(!channel||!await db.get(linked)||Number(await db.zscore(prefix+'listeners',id)||0)<=Date.now())
+   return json({error:'Open your paired Misfit desktop app and join a voice channel first.'},409);
+  if(b.start===true){
+   if(!await db.set(prefix+'cooldown:'+id,'1','EX',30,'NX'))return json({error:'Please wait 30 seconds before testing again.'},429);
+   await db.set(prefix+'test:'+id,channel,'EX',30);
+  }else await db.del(prefix+'test:'+id);
+  return json({ok:true});
+ }
+ if(action==='provider'){
+  const key=env.SONIOX_API_KEY?.trim();
+  if(!key)return json({message:'Soniox key missing on host.'});
+  const cached=await db.get(prefix+'provider');
+  if(cached)return json({message:cached});
+  if(!await db.set(prefix+'probe','1','EX',10,'NX'))return json({message:'Check in progress. Retry in a few seconds.'});
+  let message='Could not reach Soniox from the dashboard host.';
+  try{
+   const result=await fetch('https://api.soniox.com/v1/models',{headers:{Authorization:'Bearer '+key},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});
+   if(result.ok){
+    const body=await result.json();
+    message=body.models?.some((m:{id:string})=>m.id===(env.MISFIT_MODEL||'stt-rt-v6'))?
+     'Soniox accepted the key and listed the configured model. Use the voice test to check live captions.':
+     'Soniox accepted the key but did not list the configured model.';
+   }else message='Soniox model check returned HTTP '+result.status+'. Check the project key, region and access.';
+  }catch{}
+  await db.set(prefix+'provider',message,'EX',60);
+  return json({message});
+ }
+ if(action==='status'){
+  subscribe(db);
+  const [channel,device]=await db.mget('music:user-voice:'+id,linked);
+  const score=await db.zscore(prefix+'listeners',id);
+  const state=await health(db,id,channel);
+  return json({testing:!!channel&&await db.get(prefix+'test:'+id)===channel,connected:!!device,channel,desktop:Number(score)>Date.now(),...state});
+ }
+ if(action==='connect'){
+  if(typeof b.code!=='string'||!/^[a-f0-9]{16}$/.test(b.code))return json({},400);
+  const device=await db.get(prefix+'code:'+b.code);
+  if(!device||await db.get(prefix+'pending:'+device)!==b.code)return json({error:'Connection expired. Open the dashboard from the Misfit tray icon.'},409);
+  const grant=randomBytes(32).toString('hex');
+  await db.set(prefix+'grant:'+grant,JSON.stringify({id,code:b.code,device}),'EX',90);
+  return json({grant});
+ }
  if(action==='save'){
   if(!allowed.includes(b.lang)||!Array.isArray(b.roles)||b.roles.length>20||
     b.roles.some((r:unknown)=>typeof r!=='string'||!/^\d{16,21}$/.test(r)))return json({},400);
   const pref={lang:b.lang,roles:[...new Set(b.roles)],speak:b.speak===true};
-  await db.set(settings,JSON.stringify(pref));
-  await db.del(prefix+'view:'+id);
+  // Compatibility for the original 0.1 overlay. Never connect just by following a browser link.
   if(b.code){
    if(!/^[a-f0-9]{16}$/.test(b.code))return json({},400);
-   const hash=await db.getdel(prefix+'code:'+b.code);
-   if(!hash||await db.get(prefix+'pending:'+hash)!==b.code)return json({error:'Code expired. Check the overlay for a new one.'},409);
-   const old=await db.get(linked);
-   if(old)await db.set(prefix+'device:'+old,'revoked','EX',43200);
-   await db.multi().set(prefix+'device:'+hash,id,'EX',43200).set(linked,hash,'EX',43200).del(prefix+'pending:'+hash).exec();
+   const hash=await db.get(prefix+'code:'+b.code);
+   if(!hash||!await link(db,id,hash,b.code,43200))return json({error:'Code expired. Check the overlay for a new one.'},409);
   }
+  await db.set(settings,JSON.stringify(pref));
+  frames.delete(id);
  }else if(action==='disconnect'){
   const old=await db.get(linked);
-  if(old)await db.set(prefix+'device:'+old,'revoked','EX',43200);
-  await db.del(linked);await db.zrem(prefix+'listeners',id);
+  if(old)await db.set(prefix+'device:'+old,'revoked','EX',lifetime);
+  frames.delete(id);await db.del(linked);await db.del(prefix+'test:'+id);await db.zrem(prefix+'listeners',id);
  }else if(action!=='load')return json({},404);
  const [p,catalog,channel,connected]=await db.mget(settings,prefix+'roles','music:user-voice:'+id,linked);
- return json({pref:JSON.parse(p||'{"lang":"en","roles":[],"speak":false}'),catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
+ const pairedRequest=typeof b.request==='string'&&/^[0-9a-f]{16}$/.test(b.request)&&!!await db.get(prefix+'paired:'+id+':'+b.request);
+ return json({pairedRequest,pref:JSON.parse(p||'{"lang":"en","roles":[],"speak":false}'),catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
 }

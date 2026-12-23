@@ -1,6 +1,6 @@
 'use client';
 import {misfitRelease as release} from '@/lib/misfitRelease';
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 type Pref={lang:string,roles:string[],speak:boolean};
 const langs={en:'English',es:'Español',ko:'한국어',zh:'中文',pt:'Português',de:'Deutsch',fr:'Français',ru:'Русский',ja:'日本語',tr:'Türkçe',uk:'Українська',it:'Italiano'};
 export default function Misfit(){
@@ -15,10 +15,62 @@ export default function Misfit(){
    const v=await res.json();if(!res.ok)throw Error(v.error||'Misfit unavailable. Check your membership and server settings.');
    set(v.pref);roles(v.catalog);
    if(action==='save'){pair('');history.replaceState(null,'','/dashboard/misfit');}
-   status((action==='save'?'Saved  ·  ':'')+(v.connected?'Paired':'No paired device')+'  ·  '+(v.channel?'Voice channel detected':'Join voice to listen'));enable(true);
+   status(action==='save'?'Settings saved':action==='disconnect'?'Device disconnected':v.connected?'Device paired':'Open Misfit on your PC to connect');enable(true);
   }catch(e){status(String(e));}
  }
- useEffect(()=>{pair(new URLSearchParams(location.search).get('code')||'');void send('load');},[]);
+ const [health,report]=useState<{testing:boolean,connected:boolean,channel:string|null,desktop:boolean,active:boolean,reason:string}|null>(null);
+ useEffect(()=>{
+  let stopped=false;
+  async function poll(){
+   if(document.hidden||stopped)return;
+   try{
+    const res=await fetch('/api/misfit/status',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const v=res.ok?await res.json():null;if(!stopped)report(v);
+   }catch{if(!stopped)report(null);}
+  }
+  void poll();const timer=setInterval(poll,8000);
+  return ()=>{stopped=true;clearInterval(timer)};
+ },[]);
+ const [diagnostic,notice]=useState('');
+ async function diagnose(action:'test'|'provider'){
+  const start=!health?.testing;
+  notice('Checking…');
+  try{
+   const result=await fetch('/api/misfit/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({start})});
+   const body=await result.json();
+   if(!result.ok){notice(body.error||'Check unavailable');return;}
+   if(action==='test')report(old=>old?{...old,testing:start}:old);
+   notice(body.message||(start?'Speak in Discord now. Look for your caption in Misfit.':'Voice test stopped.'));
+  }catch{notice('Unable to reach the dashboard.');}
+ }
+ const started=useRef(false);
+ const [handoff,setHandoff]=useState('');
+ useEffect(()=>{
+  if(started.current)return;
+  started.current=true;
+  const params=new URLSearchParams(location.search);
+  const request=params.get('connect');
+  if(!request){pair(params.get('code')||'');void send('load');return;}
+  async function connect(){
+   try{
+    const res=await fetch('/api/misfit/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:request})});
+    const v=await res.json();
+    if(!res.ok||!/^[a-f0-9]{64}$/.test(v.grant))throw Error(v.error||'Connection unavailable. Reopen Misfit.');
+    const target='org.bandofmisfits.misfit://link/'+v.grant;
+    setHandoff(target);status('Opening Misfit…');
+    location.href=target;
+    for(let attempt=0;attempt<30;attempt++){
+     await new Promise(resolve=>setTimeout(resolve,2000));
+     const check=await fetch('/api/misfit/load',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request})});
+     if(check.ok&&(await check.json()).pairedRequest){
+      history.replaceState(null,'','/dashboard/misfit');setHandoff('');await send('load');return;
+     }
+    }
+    status('Reopen Misfit from the tray to try again.');
+   }catch(e){status(String(e));}
+  }
+  void connect();
+ },[]);
  function toggle(id:string){set({...p,roles:p.roles.includes(id)?p.roles.filter(x=>x!==id):[...p.roles,id].slice(0,20)});}
  return <section style={{maxWidth:680,margin:'32px auto',background:'#101b28',color:'#edf3fa',padding:30,borderRadius:20,font:'16px/1.5 system-ui'}}>
  <style>{'.misfitUI button,.misfitUI select,.misfitUI input[type=search]{padding:10px 14px;border:1px solid #43576a;border-radius:9px;background:#1d3042;color:white;margin:4px}.misfitUI button{cursor:pointer}.misfitUI button:disabled{opacity:.55}.misfitUI h3{color:#ffcf79;margin:22px 0 6px}.misfitUI p{margin:8px 0 14px}'}</style>
@@ -32,11 +84,24 @@ export default function Misfit(){
  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
  Download Misfit</a>
  <p>Windows x64 · v{release.version} · {release.bytes/1024} KiB</p>
- <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation and approve the matching code here.</p>
+ <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Your saved language and roles load automatically.</p>
  <details><summary style={{cursor:'pointer'}}>Verify installer (SHA-256)</summary><code style={{overflowWrap:'anywhere'}}>{release.sha256}</code></details>
  </section>
  <h2 style={{fontSize:22}}>Device and captions</h2>
  <p role="status">{msg}</p>
+ {health&&<div style={{background:'#172638',padding:14,borderRadius:10}}>
+ <strong>{health.desktop?'Desktop online':health.connected?'Desktop paused or offline':'No paired desktop'}</strong>
+ <div>{health.channel?'Discord voice channel detected':'No Discord voice channel detected'}</div>
+ <div style={{color:health.active?'#a4e8c7':'#ffcf79'}}>{health.reason}</div>
+ </div>}
+ <details style={{marginTop:16}}>
+ <summary style={{cursor:'pointer',color:'#efbd63'}}>Troubleshoot captions</summary>
+ <p>Check the server key without sending audio. To test alone, start a 30-second test. Misfit sends your Discord speech to Soniox and shows your own captions using your saved language. This does not change sharing permissions.</p>
+ <button onClick={()=>diagnose('provider')}>Check Soniox</button>
+ <button disabled={!health?.desktop||!health?.channel} onClick={()=>diagnose('test')}>{health?.testing?'Stop voice test':'Test my voice for 30 seconds'}</button>
+ <p role="status">{diagnostic}</p></details>
+ {handoff&&<p>Allow your browser to open the installed app. <a href={handoff} style={{color:'#efbd63'}}>Open Misfit</a></p>}
+ <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
  {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
  <h3>Caption language</h3><select aria-label="Caption language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
  <h3>Speaker priority</h3><p>Only selected roles appear, highest priority first. Choose none to see captions from all consenting speakers. Click a role again to remove it.</p>
