@@ -43,16 +43,17 @@ static void options(){
  }
 }
 static void openSettings(){ShellExecuteW(0,L"open",root L"/dashboard/misfit",0,0,1);}
+#include "placement.h"
 static void hotkey(int k){
- if(k==0){hidden=!hidden;ShowWindow(win,hidden?0:4);}
+ if(k==0){hidden=!hidden;showOverlay();}
  if(k==1){if(needsBrowser&&url[0])ShellExecuteW(0,L"open",url,0,0,1);else openSettings();}
  if(k==2)options();
  if(k==3)PostQuitMessage(0);
- if(k==4){position=(position+1)%3;int h=GetSystemMetrics(1);
- SetWindowPos(win,(H)-1,(GetSystemMetrics(0)-wide)/2,position==1?35:position==2?(h-tall)/2:h-tall-115,wide,tall,16);}
- if(k==5){paused=!paused;repaint();}
+ if(k==4)snapTo(current,(position+1)%3);
+ if(k==5){paused=!paused;repaint();if(toolbar)InvalidateRect(toolbar,0,0);}
 }
 #include "tray.h"
+#include "toolbar.h"
 static void draw(H dc){
  box(dc,0,0,wide+1,tall+1,navy,0);box(dc,0,0,4,tall,gold,0);
  DrawIconEx(dc,15,7,icon,32,32,0,0,3);
@@ -64,7 +65,6 @@ static void draw(H dc){
   else if(!paused)line(dc,p,20,43+34*(i-1),646,33,4,i==1?ivory:0xe8e1d6);
   *end=save;if(!save)break;p=end+1;
  }
- line(dc,L"CTRL + ALT     F7  Pause     F8  Hide     F9  Dashboard     F10  Startup     F11  Move     F12  Exit",19,181,649,25,0,muted);
 }
 static void update(){
  if(lstrcmpiW(data,incoming)){lstrcpyW(data,incoming);repaint();}
@@ -122,7 +122,7 @@ static D network(H unused){
  }
 }
 static void initOverlay(){
- trayIcon(1);
+ makeControls();trayIcon(1);
  W run[600];D bytes=sizeof run; if(!RegGetValueW(HKCU,runKey,title,2,0,run,&bytes))ShellExecuteW(0,L"open",self,L"/watch",0,1);
  SetLayeredWindowAttributes(win,0,228,2);
  for(int i=0;i<6;i++)if(!RegisterHotKey(win,i,0x4003,i==5?118:119+i)&&i==3)

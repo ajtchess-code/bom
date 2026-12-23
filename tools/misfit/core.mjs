@@ -42,7 +42,7 @@ export function rooms(guild,ids,allow){
  const map=new Map();
  for(const id of ids){
   const c=guild.voiceStates.cache.get(id)?.channel;
-  if(!c||c.type!==2||(allow?.size&&!allow.has(c.id))||!c.members.has(id))continue;
+  if(!c||c.members?.get?.(id)?.user?.bot||c.type!==2||(allow?.size&&!allow.has(c.id))||!c.members.has(id))continue;
   if(!map.has(c.id))map.set(c.id,new Set());
   map.get(c.id).add(id);
  }
@@ -61,3 +61,36 @@ return 1`;
 export const releaseScript=`
 for _,key in ipairs(KEYS) do if redis.call('get',key)==ARGV[1] then redis.call('del',key) end end
 return 1`;
+
+// In shared mode the channel and seat belong to captions. The worker lease
+// belongs to the music room while a track is active, otherwise to captions.
+export const shareClaim=`
+local room=redis.call('get',KEYS[5])
+if room then
+ local assigned=redis.call('get','music:room:'..room..':worker')
+ if assigned and assigned~='8' and assigned~=ARGV[3] and redis.call('get','music:worker:'..assigned..':lease')==room then return 0 end
+end
+local lease=redis.call('get',KEYS[1])
+if redis.call('exists',KEYS[2],KEYS[3],KEYS[4])>0 then return 0 end
+if ARGV[2]~='' then
+ if lease~=ARGV[2] then return 0 end
+elseif lease then return 0
+else redis.call('set',KEYS[1],ARGV[1],'EX',35) end
+redis.call('set',KEYS[2],ARGV[1],'EX',35)
+redis.call('set',KEYS[3],ARGV[1],'EX',35)
+return 1`;
+export const shareRenew=`
+if redis.call('get',KEYS[2])~=ARGV[1] or redis.call('get',KEYS[3])~=ARGV[1] then return 0 end
+local lease=redis.call('get',KEYS[1])
+if not lease or lease==ARGV[1] then redis.call('set',KEYS[1],ARGV[1],'EX',15)
+elseif redis.call('get','music:room:'..lease..':worker')~=ARGV[2] then return 0 end
+redis.call('expire',KEYS[2],15)
+redis.call('expire',KEYS[3],15)
+redis.call('set',KEYS[4],ARGV[1],'EX',15)
+return 1`;
+export const shareEnd=`
+if redis.call('get',KEYS[3])~=ARGV[1] then return 0 end
+if redis.call('get',KEYS[4])==ARGV[1] then redis.call('del',KEYS[4]) end
+local lease=redis.call('get',KEYS[1])
+if not lease or lease==ARGV[1] then return 1 end
+return 0`;

@@ -1,10 +1,11 @@
 import {joinVoiceChannel,VoiceConnectionStatus,entersState,EndBehaviorType} from '@discordjs/voice';
 import opus from '@discordjs/opus';
 import {randomUUID} from 'node:crypto';
-import {plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
+import {receive} from "./relay.mjs";
+import {shareClaim,shareRenew,shareEnd,plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
 import {speech} from './speech.mjs';
 
-export function start({client,redis,keys,guildId,workerId,busy}){
+export function start({client,redis,keys,guildId,workerId,busy,shared}){
  const env=process.env,allow=new Set((env.MISFIT_CHANNEL_IDS||'').split(',').map(s=>s.trim()).filter(Boolean));
  if(!env.REDIS_URL||!env.SONIOX_API_KEY||workerId==='8')return;
  const db=redis.duplicate({commandTimeout:2500,maxRetriesPerRequest:1});
@@ -14,6 +15,9 @@ export function start({client,redis,keys,guildId,workerId,busy}){
  let room=null,roleTime=0,retry=0,heartbeat=0;
  const guild=client.guilds.cache.get(guildId);if(!guild)return;
  console.info('[misfit] Worker '+workerId+' ready for voice discovery');
+ const seat=prefix+'seat:'+workerId,ready=prefix+'shared:'+workerId;
+ const music=()=>shared?.current();
+ let closing=false;
  function close(r){
   if(room!==r)return;
   room=null;
@@ -21,11 +25,20 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   for(const s of r.streams.values())s.stop();
   r.lines.clear();r.streams.clear();r.jobs.clear();r.byId.clear();
   try{r.voice?.destroy();}catch{}
-  void db.eval(releaseScript,2,lease,r.key,r.owner).catch(()=>{});
+  if(!r.shared){void db.eval(releaseScript,2,lease,r.key,r.owner).catch(()=>{});return;}
+  closing=true;
+  void (async()=>{
+   try{
+    const alone=await db.eval(shareEnd,4,lease,r.key,seat,ready,r.owner);
+    if(!music()&&r.player&&(alone||!await db.get(r.key)))await shared.leave(r.player);
+   }finally{
+    await db.eval(releaseScript,4,lease,r.key,seat,ready,r.owner);
+   }
+  })().catch(()=>console.warn('[misfit] Session cleanup deferred to lease expiry')).finally(()=>{closing=false;});
  }
  function subscribe(r,id){
-  if(room!==r||r.inputs.has(id)||!r.jobs.size)return;
-  if(![...r.jobs.values()].some(j=>j.speaker.id===id))return;
+  if(r.channel.members.get(id)?.user?.bot!==false||room!==r||r.inputs.has(id)||!r.jobs.size)return;
+  if(!r.byId.has(id))return;
   const input=r.voice.receiver.subscribe(id,{end:{behavior:EndBehaviorType.AfterInactivity,duration:780}});
   r.inputs.set(id,input);
   let decoder;
@@ -39,7 +52,7 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   input.once('close',end);input.once('end',end);input.on('error',end);
   input.on('data',packet=>{
    if(room!==r||Date.now()>r.valid||!client.isReady()||guild.members.me?.voice.channelId!==r.channel.id)return;
-   const speaker=r.channel.members.get(id);if(!speaker)return;
+   const speaker=r.channel.members.get(id);if(speaker?.user?.bot!==false)return;
    let pcm;
    for(const j of r.byId.get(id)||[]){
     if(![...j.targets.keys()].some(uid=>r.channel.members.has(uid)))continue;
@@ -66,23 +79,47 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   });
  }
  async function join(channel,viewers){
-  if(!channel?.joinable||!channel.permissionsFor(client.user)?.has(['ViewChannel','Connect','SendMessages']))return false;
+  const active=music();
+  if(!channel||active&&active.channelId!==channel.id||!active&&!channel.joinable)return false;
+  if(!channel.permissionsFor(client.user)?.has(['ViewChannel','Connect','SendMessages'])){
+   if(active)await db.set(prefix+'separate:'+channel.id,'1','EX',120);
+   return false;
+  }
   const stillWanted=()=>rooms(guild,viewers,allow).has(channel.id);
   const key=prefix+'channel:'+channel.id,owner='misfit:'+workerId+':'+randomUUID();
-  if(!await db.eval(claimScript,3,lease,key,'music:worker:'+workerId+':quarantine',owner))return false;
-  const r=room={channel,key,owner,streams:new Map(),inputs:new Map(),lines:new Map(),jobs:new Map(),byId:new Map(),valid:0,backoff:0};
-  if(busy()||guild.members.me?.voice.channelId||!stillWanted()){close(r);return false;}
+  const quarantine='music:worker:'+workerId+':quarantine';
+  const fallback=prefix+'separate:'+channel.id;
+  const useShared=shared&&!await db.get(fallback);
+  if(active&&(!active.player||!useShared))return false;
+  if(useShared){
+   if(!await db.eval(shareClaim,5,lease,key,seat,quarantine,'music:voice-room:'+channel.id,owner,active?.roomId||'',workerId))return false;
+  }else if(!await db.eval(claimScript,3,lease,key,quarantine,owner))return false;
+  const r=room={shared:useShared,channel,key,owner,streams:new Map(),inputs:new Map(),lines:new Map(),jobs:new Map(),byId:new Map(),valid:0,backoff:0};
+  if((!active&&(busy()||guild.members.me?.voice.channelId))||!stillWanted()){close(r);return false;}
   try{
    await channel.send({content:'**Misfit** is joining for live captions. Only opted-in speakers are sent to Soniox for translation. Change consent at https://dashboard.bandofmisfits.org/dashboard/misfit',allowedMentions:{parse:[]}});
-   if(room!==r||!await db.eval(renewScript,2,lease,key,owner)||busy())throw Error();
+   if(room!==r||(!useShared&&(!await db.eval(renewScript,2,lease,key,owner)||busy())))throw Error();
    if(!stillWanted()){close(r);return false;}
+   if(useShared){
+    const Socket=shared.Socket??(await import('ws')).default;
+    const player=active?.player??await shared.join(channel.id);
+    r.player=player;
+    if(room!==r||!stillWanted()){close(r);return false;}
+    r.voice=await receive(shared.endpoint(player),guildId,client.user.id,Socket,()=>{
+     void db.set(fallback,'1','EX',120).catch(()=>{});
+     retry=Date.now()+15000;close(r);
+    },id=>room===r&&r.byId.has(id)&&channel.members.get(id)?.user?.bot===false);
+    if(!await db.eval(shareRenew,4,lease,key,seat,ready,owner,workerId)){close(r);return false;}
+   }else{
    r.voice=joinVoiceChannel({guildId,channelId:channel.id,adapterCreator:guild.voiceAdapterCreator,selfDeaf:false,selfMute:true,group:'misfit-'+workerId,daveEncryption:true});
    r.voice.on('error',()=>close(r));
    r.voice.on(VoiceConnectionStatus.Disconnected,()=>close(r));
    await entersState(r.voice,VoiceConnectionStatus.Ready,9000);
+   }
    r.voice.receiver.speaking.on('start',id=>subscribe(r,id));
    return true;
   }catch{
+   if(useShared)await db.set(fallback,'1','EX',120).catch(()=>{});
    close(r);retry=Date.now()+15000;
    for(const id of viewers)await db.set(prefix+'reason:'+id,JSON.stringify({channel:channel.id,reason:'Voice connection failed. Check permissions and DAVE.'}),'EX',12);
    console.warn('[misfit] Check voice permissions, channel notices, DAVE and connectivity for worker',workerId);
@@ -96,7 +133,9 @@ export function start({client,redis,keys,guildId,workerId,busy}){
    heartbeat=now+5000;
    await db.set(prefix+'worker:'+workerId,busy()?'music':room?'captions':'idle','EX',16);
   }
-  if(busy()){if(room)close(room);return;}
+  if(closing)return;
+  if(busy()&&!shared){if(room)close(room);return;}
+  if(room&&music()&&music().channelId!==room.channel.id){close(room);return;}
   if(now>roleTime){
    roleTime=now+60000;
    const roles=[...guild.roles.cache.values()].filter(x=>x.id!==guildId&&!x.managed).map(x=>({id:x.id,name:x.name}));
@@ -118,15 +157,17 @@ export function start({client,redis,keys,guildId,workerId,busy}){
    }
   }
   if(!room){
-   if(now<retry||guild.members.me?.voice.channelId)return;
+   if(now<retry||(!music()&&guild.members.me?.voice.channelId))return;
    for(const [cid,viewers] of channels){
-    if(await join(guild.channels.cache.get(cid),viewers)||Date.now()<retry)break;
+    if(await join(guild.channels.cache.get(cid),viewers)||closing||Date.now()<retry)break;
    }
    return;
   }
   const r=room,cid=r.channel.id,viewers=channels.get(cid);
-  if(!viewers||guild.members.me?.voice.channelId!==cid||!await db.eval(renewScript,2,lease,r.key,r.owner)){close(r);return;}
-  const members=r.channel.members,users=[...members.keys()];
+  if(!viewers||guild.members.me?.voice.channelId!==cid){close(r);return;}
+  const renewed=r.shared?await db.eval(shareRenew,4,lease,r.key,seat,ready,r.owner,workerId):await db.eval(renewScript,2,lease,r.key,r.owner);
+  if(!renewed){close(r);return;}
+  const members=r.channel.members,users=[...members.values()].filter(m=>m.user.bot===false).map(m=>m.id);
   if(!users.length){close(r);return;}
   const live=[...viewers];
   const values=await db.mget(...users.map(id=>prefix+'pref:'+id),...live.map(id=>prefix+'test:'+id));
@@ -161,4 +202,5 @@ export function start({client,redis,keys,guildId,workerId,busy}){
   setTimeout(loop,room?400:1700).unref();
  }
  void loop();
+ return {playerFor:(cid)=>room?.channel.id===cid?room.player:null,holds:()=>!!room?.player};
 }
