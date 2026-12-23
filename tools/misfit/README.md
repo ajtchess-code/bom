@@ -1,0 +1,68 @@
+# Misfit 0.1 • Windows x64 and BOM host update
+
+This is an unsigned development build. Deploy the host update to a staging copy of ajtchess-code/bom before distributing the installer.
+
+## Host update
+
+1. Install the normal workspace dependencies. Keep tools/misfit alongside apps on the deployed host. The optional voice worker uses a separate dependency tree to avoid changing the music voice package.
+2. From the repository root run the following commands.
+
+       npm install --prefix tools/misfit --workspaces=false
+       node --test tools/misfit/*.test.mjs
+       yarn build
+
+   Use a supported Node 24 runtime (24.17+ recommended), the repository's normal Yarn workspace dependencies, Redis 6.2+ with GETDEL, and an OS supported by the native Opus and DAVE modules. Keep the generated npm lockfile for subsequent installs. If the Opus native module has no prebuilt package for your host, install the node-gyp build prerequisites on the server. Check the build output before restarting the dashboard, controller and workers.
+3. Configure the existing service environments. Keep all secrets on the server.
+
+| Service | Settings |
+| --- | --- |
+| Dashboard | Existing SESSION_SECRET, PUBLIC_DASHBOARD_URL=https://dashboard.bandofmisfits.org, INTERNAL_API_TOKEN, INTERNAL_API_URL, DISCORD_GUILD_ID and REDIS_URL |
+| Controller | Existing voice-state cache and guild configuration. Set PB_LANGUAGE_THREADS=1 to enable translated Discord panels independently of voice. |
+| Music workers | Same REDIS_URL and DISCORD_GUILD_ID, existing DISCORD_TOKEN and WORKER_ID per worker, MISFIT_ENABLED=1, SONIOX_API_KEY and MISFIT_CHANNEL_IDS with comma-separated allowed voice channel IDs. MISFIT_STREAM_LIMIT defaults to 12 per worker. MISFIT_MODEL defaults to stt-rt-v6. |
+| Reverse proxy | Keep the dashboard and API on the same HTTPS host. Forward Host, Origin and Content-Length. Disable caching on /api/misfit. Rate-limit device registration traffic. |
+
+4. Permit View Channel, Connect and Send Messages in enabled voice channels. The music worker must post the disclosure before listening. Grant the controller View Channel, Read Message History, Send Messages, Create Public Threads and Send Messages in Threads on all PB parent channels. Respect locked threads. Test on a small, consenting group before opening more channels. Configure account usage limits with Soniox before enabling voice.
+5. Open Misfit Companion under Off duty at /dashboard/misfit. Each person who wants their speech translated must enable voice sharing and save. Each listener selects a language and optionally clicks roles in priority order. An empty list includes all consenting speakers except the listener. A microphone source is identified by Discord user ID. Two people sharing a microphone remain one source. Voice support requires ordinary guild voice channels. Guest, PB-only and alliance-only dashboard accounts are excluded in this build.
+6. For rollback turn off both feature flags, restart services and revert the update branch. Previously posted Discord messages and threads are not automatically deleted. No schema migration is needed.
+
+## Windows setup
+
+Run MisfitSetup.exe and approve the Windows administrator prompt. The native app is embedded and uses Windows system libraries, with no browser engine, AI model, DLL download or separate desktop runtime. Program Files holds the installed binaries. Setup creates a Start menu entry. Desktop shortcut and game startup apply to the Windows account running setup. If using a different administrator account, configure startup in the player's own session with Ctrl + Alt + F10. Windows controls taskbar pinning. Choose the installer option to reveal the app, then right-click it and select Pin to taskbar, possibly under Show more options.
+
+Launch Misfit once from Start. Approve only the 16-character code shown by your own overlay on the official dashboard. The code expires after five minutes. Press Ctrl + Alt + F9 for a replacement if the browser link expires. A new launch requires pairing. An approved session lasts up to 12 hours. Disconnect on the dashboard to revoke it. Browser sign-out alone does not revoke a paired session.
+
+Use windowed or borderless fullscreen. The overlay is click-through, on the primary display, with up to four recent speakers. Long phrases use the most recent 60 characters and may be truncated to fit. It does not inject into the game. Exclusive fullscreen and anti-cheat compatibility are untested.
+
+| Ctrl + Alt plus | Action |
+| --- | --- |
+| F7 | Pause or resume caption requests. Demand expires after about eight seconds. Voice consent is independent. |
+| F8 | Hide or show while staying connected |
+| F9 | Open dashboard |
+| F10 | Toggle launch with game and optionally select another executable |
+| F11 | Cycle bottom, top and middle placement |
+| F12 | Exit overlay |
+
+Optional startup uses a Windows Run entry. It starts at next login or when the installed overlay is first opened. A watcher checks process names every five seconds when idle and every fifteen seconds while the game is present. It recognizes WorldOfSeaBattleClient.exe, WorldOfSeaBattle.exe, World of Sea Battle.exe and WoSB.exe in any installation folder. Only the first name was independently confirmed for Steam. The fallback picker stores a name match, never starts the selected executable. Disable startup before uninstalling if another account enabled it. Close the overlay and use Windows Installed apps to uninstall. A restart may be required to remove the uninstaller.
+
+## Architecture and limits
+
+- Desktop uses Win32, GDI, WinHTTP and one network thread. It redraws changed text without a frame loop. HTTPS polling is about 550 ms plus request time during active captions, 2.5 seconds while waiting, and backs off on outages. No player-side audio capture or local inference. The UI was not run on Windows during development.
+- The existing controller supplies music:user-voice membership. Workers independently check current Discord membership and an explicit channel allowlist. A worker claims its existing music lease plus a channel lease atomically. Account 8 stays reserved. One idle bot is required per translated channel. An occupied music bot is not interrupted. Cost and available bot count limit simultaneous coverage. A channel outside the list can display the same waiting message as a busy pool.
+- The worker decodes separate Discord Opus packets to mono PCM and sends each speaking user and requested language pair to Soniox. It shares that feed across matching listeners, discards superseded guesses and limits simultaneous streams. Saturation may drop lower-priority speech. Speech processing is billable. Review provider handling, usage and retention before launch. No audio files are written by the app. Three-second Redis caption snapshots can enter Redis persistence or backups. Preferences and consent persist until changed. Review backup policy separately.
+- PB threads mirror Discord Components V2 posts, current role forms, pagination, late arrival, standby, signups and withdrawals. Original handlers retain permission and database checks. A language prefix follows buttons, response controls and modals. Thread updates are queued independently of the original post and can trail it under rate limits. Existing originals get translations on the next panel sync. Schedule links point to translated signups when the mapping is available. The vocabulary covers the current standard Discord panels. Free-form officer notes, embedded artwork, arbitrary backend errors, separate DMs and linked dashboard pages are not automatically translated. Verify long panels against Discord limits. Translation expansion can exceed a component limit. Do not assume a thread survives removal or repositioning of its parent.
+
+## Verification
+
+Offline tests exercise language routing, consent, overlapping simulated streams, interleaved socket frames, buffering, TTL filtering, 100-listener routing, mock dashboard pairing and translated Discord controls. A full workspace build, live Redis and Discord, paid provider traffic, actual Windows install and game FPS were not tested.
+
+Before release, pair two users in separate channels, switch one mid-caption, revoke a role and consent, and verify no stale captions cross rooms. Have two captains give opposing orders at once and compare the text, time to first useful caption and final correction against a human listener. Exercise all three translated forms against one test battle and confirm one database change and consistent counts. Compare the same game scene without the app, with startup only and with four active speakers. Record CPU, memory, GPU, average FPS and 1% lows. Sign both executables with an appropriate Windows code-signing certificate for public distribution, embedding the signed client before signing setup.
+
+To rebuild on Linux x86-64, install GNU GCC with Microsoft ABI support, binutils with i386pep, ImageMagick and Python 3. In tools/misfit/windows run python3 build.py then python3 check.py. The build uses only local sources. check.py inspects both PE resource trees, manifests, icons and byte-for-byte payload inclusion.
+
+## Research
+
+[Craig](https://craig.chat/docs/) demonstrates separate Discord speaker tracks. [Teams](https://support.microsoft.com/en-us/teams/meetings/multilingual-speech-recognition-in-microsoft-teams) informed per-listener caption languages. [Discord voice receiver](https://discord.js.org/docs/packages/voice/0.19.0/VoiceReceiver%3AClass) exposes per-user subscriptions. [Discord voice](https://docs.discord.com/developers/topics/voice-connections) describes DAVE. [Soniox](https://docs.soniox.com/api-reference/stt/websocket-api) describes streaming translation. [Microsoft](https://learn.microsoft.com/en-us/windows/apps/design/shell/pin-to-taskbar) describes Windows pinning restrictions. [SteamDB](https://steamdb.info/app/2948190/config/) lists the Steam client executable.
+
+## Dashboard releases
+
+Keep apps/dashboard/downloads/MisfitSetup.exe outside public and ship it with the dashboard. Run the dashboard from apps/dashboard as with the workspace start script. After rebuilding, copy the new setup file there and update apps/dashboard/lib/misfitRelease.ts with its byte count, SHA-256 and version. The member download fails closed if the packaged file differs. The download works independently of the optional voice provider.
