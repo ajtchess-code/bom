@@ -3,6 +3,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  outputFileTracingIncludes: { "/api/misfit/download": ["./downloads/MisfitSetup.exe"] },
   experimental: {
     // Prevent Next.js from blocking headless host startups with interactive upgrade prompts.
     // scripts/bootstrap.mjs handles non-interactive Next.js patch upgrades automatically.

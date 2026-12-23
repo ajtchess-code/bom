@@ -1,0 +1,60 @@
+export function rank(roles,member){
+ if(!roles.length)return 0;
+ const index=roles.findIndex(id=>member.roles.cache.has(id));
+ return index<0?Infinity:index;
+}
+export function plan(members,prefs,listeners){
+ const jobs=new Map();
+ for(const speaker of members.values()){
+  if(speaker.user.bot||!prefs.get(speaker.id)?.speak)continue;
+  for(const id of listeners){
+   const p=prefs.get(id);
+   if(!members.has(id)||id===speaker.id||!p)continue;
+   const priority=rank(p.roles,speaker);
+   if(!Number.isFinite(priority))continue;
+   const key=speaker.id+'/'+p.lang;
+   if(!jobs.has(key))jobs.set(key,{key,speaker,lang:p.lang,targets:new Map(),priority});
+   const j=jobs.get(key);j.targets.set(id,priority);j.priority=Math.min(j.priority,priority);
+  }
+ }
+ return jobs;
+}
+export const clean=s=>String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e]/g,' ').trim();
+export function frame(jobs,lines,id,now){
+ return [...jobs.values()].filter(j=>j.targets.has(id)&&lines.get(j.key)?.at>now-6500)
+ .sort((a,b)=>a.targets.get(id)-b.targets.get(id)||lines.get(b.key).at-lines.get(a.key).at)
+ .slice(0,4).map(j=>clean(j.speaker.displayName).slice(0,19)+'   ·   '+clean(lines.get(j.key).text).slice(-60));
+}
+export function tokens(state,list,lang){
+ let interim='',added='';
+ for(const t of list){
+  if(t.text==='<end>'||t.text==='<fin>')continue;
+  if(t.translation_status!=='translation'&&t.language!==lang)continue;
+  if(t.is_final)added+=t.text;else interim+=t.text;
+ }
+ state.final=(state.final+added).slice(-180);
+ return added||interim?(state.final+interim).trim():'';
+}
+export function rooms(guild,ids,allow){
+ const map=new Map();
+ for(const id of ids){
+  const c=guild.voiceStates.cache.get(id)?.channel;
+  if(!c||c.type!==2||!allow.has(c.id)||!c.members.has(id))continue;
+  if(!map.has(c.id))map.set(c.id,new Set());
+  map.get(c.id).add(id);
+ }
+ return map;
+}
+export const claimScript=`
+if redis.call('exists',KEYS[1],KEYS[2],KEYS[3])>0 then return 0 end
+redis.call('set',KEYS[1],ARGV[1],'EX',15)
+redis.call('set',KEYS[2],ARGV[1],'EX',15)
+return 1`;
+export const renewScript=`
+if redis.call('get',KEYS[1])~=ARGV[1] or redis.call('get',KEYS[2])~=ARGV[1] then return 0 end
+redis.call('expire',KEYS[1],15)
+redis.call('expire',KEYS[2],15)
+return 1`;
+export const releaseScript=`
+for _,key in ipairs(KEYS) do if redis.call('get',key)==ARGV[1] then redis.call('del',key) end end
+return 1`;

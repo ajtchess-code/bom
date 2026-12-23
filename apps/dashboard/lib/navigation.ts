@@ -88,6 +88,7 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
   { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
+  { key: "misfit", label: "Misfit Companion", icon: "radio", group: "Off duty", tabs: [{ href: "/dashboard/misfit", label: "Misfit Companion" }] },
   { key: "music", label: "Music", icon: "music", group: "Off duty", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
   { key: "casino", label: "Casino", icon: "star", group: "Off duty", tabs: [{ href: "/dashboard/casino", label: "Casino" }] },
   { key: "feedback", label: "Feedback", icon: "feedback", group: "Run the server", tabs: [{ href: "/dashboard/feedback", label: "Feedback" }] },

@@ -1,4 +1,5 @@
 import {createPBOperations} from './pbOperations.js';
+const pbLanguages=await import(new URL("../../../tools/misfit/threads.mjs",import.meta.url).href);
 import {syncAarPosts,deliverAarSends} from './pbAarPost.js';
 import {wikiQuestionish,wikiTopic} from './wikiFacts.js';
 import {handleEventDonationRequests} from './eventDonationRequests.js';
@@ -311,8 +312,9 @@ function pbStaticArt(kind:'signup'|'schedule'|'officers'='signup'){const base=pb
 function pbMessageUrl(channelId:string,messageId:string){return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;}
 async function pbTextChannel(id:string|null){if(!id)return null;const ch=await client.channels.fetch(id).catch(()=>null);return ch?.isTextBased()&&'messages' in ch?ch as any:null;}
 const pbFetchMessage=fetchPBMessage;
-async function pbUpsertMessage(channel:any,messageId:string|null,payload:any,key?:string){return upsertPBMessage(channel,messageId,payload,key,client.user?.id);}
-async function pbSurfaceMessage(channel:any,messageId:string|null,payload:any,{pin=false,bottom=false,label='BOM Port Battle panel'}={}){let existing=await pbFetchMessage(channel,messageId);if(existing&&bottom&&existing.pinned)await existing.unpin('Soft-sticky navigation').catch(()=>{});if(existing&&bottom){const newer=await channel.messages.fetch({after:String(existing.id),limit:25}).catch(()=>null);const shouldMove=newer?.some?.((m:any)=>!m.system&&String(m.id)!==String(existing.id));if(shouldMove){if(existing.pinned)await existing.unpin(`Repositioning ${label}`).catch(()=>{});try{await existing.delete();existing=null;}catch(err:any){if(Number(err?.code)===10008)existing=null;else throw err;}}}if(existing){try{if(!samePBPanel(existing,payload))await existing.edit(payload.flags===32768?{...payload,content:null,embeds:[]}:payload);if(existing.pinned)await existing.unpin('BOM panels use bottom placement').catch(()=>{});return existing;}catch(err:any){if(Number(err?.code)!==10008)throw err;existing=null;}}const msg=await channel.send(payload);return msg;}
+async function pbUpsertMessage(channel:any,messageId:string|null,payload:any,key?:string){return pbLanguages.mirror(await upsertPBMessage(channel,messageId,payload,key,client.user?.id),payload,key,upsertPBMessage,redis);}
+async function pbSurfaceMessage(channel:any,id:string|null,payload:any,opts:any={}){const message=await originalPbSurface(channel,id,payload,opts);return pbLanguages.mirror(message,payload,opts.label,upsertPBMessage,redis);}
+async function originalPbSurface(channel:any,messageId:string|null,payload:any,{pin=false,bottom=false,label='BOM Port Battle panel'}={}){let existing=await pbFetchMessage(channel,messageId);if(existing&&bottom&&existing.pinned)await existing.unpin('Soft-sticky navigation').catch(()=>{});if(existing&&bottom){const newer=await channel.messages.fetch({after:String(existing.id),limit:25}).catch(()=>null);const shouldMove=newer?.some?.((m:any)=>!m.system&&String(m.id)!==String(existing.id));if(shouldMove){if(existing.pinned)await existing.unpin(`Repositioning ${label}`).catch(()=>{});try{await existing.delete();existing=null;}catch(err:any){if(Number(err?.code)===10008)existing=null;else throw err;}}}if(existing){try{if(!samePBPanel(existing,payload))await existing.edit(payload.flags===32768?{...payload,content:null,embeds:[]}:payload);if(existing.pinned)await existing.unpin('BOM panels use bottom placement').catch(()=>{});return existing;}catch(err:any){if(Number(err?.code)!==10008)throw err;existing=null;}}const msg=await channel.send(payload);return msg;}
 async function pbDeleteSurface(channel:any,messageId:string|null){
  if(!messageId)return;
  if(!channel)throw new Error(`Cannot delete PB message ${messageId}: channel unavailable`);
@@ -1071,6 +1073,7 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
 });
 
 client.on("interactionCreate",async interaction=>{
+  pbLanguages.route(interaction);
   try{
     if(await pbOperations.interaction(interaction))return;
     // Signing up is always by role in one pop-up. 1-Click (old posts) and "Sign Up for ALL" open it straight away;

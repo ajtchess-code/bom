@@ -485,6 +485,13 @@ client.once("clientReady",async()=>{
   await publishEvent({type:"READY",workerId,userId:client.user!.id,username:client.user!.username});
   await redisSub.subscribe(voiceActivityChannel).catch(()=>{});redisSub.on("message",(channel:string,message:string)=>{if(channel===voiceActivityChannel)void applyVoiceActivity(message);});
   void commandLoop();
+  if(process.env.MISFIT_ENABLED==="1"){
+    const bridge=new URL("../../../tools/misfit/worker.mjs",import.meta.url).href;
+    void import(bridge).then(m=>m.start({
+      client,redis,keys,guildId,workerId,
+      busy:()=>Boolean(runtime||shoukaku.players.get(guildId))
+    })).catch((error:Error)=>console.error("[misfit] Worker extension unavailable",error.message));
+  }
 });
 client.on("guildCreate",g=>{if(g.id!==guildId)void g.leave().catch(()=>{});});
 // If someone disconnects or moves this bot in Discord, the player is gone or in

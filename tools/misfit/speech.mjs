@@ -1,0 +1,46 @@
+import {tokens} from './core.mjs';
+// One short-lived provider stream per speaking Discord identity and requested language.
+export function speech(lang,onText,onError,Socket=WebSocket){
+ const socket=new Socket('wss://stt-rt.soniox.com/transcribe-websocket');
+ const state={final:''},pending=[];
+ let ended=false,closed=false,timer;
+ function stop(){
+  if(closed)return;
+  closed=true;clearTimeout(timer);pending.length=0;
+  try{socket.close();}catch{}
+ }
+ function fail(){if(!closed)onError();stop();}
+ function timeout(ms,fn){clearTimeout(timer);timer=setTimeout(fn,ms);timer.unref();}
+ timeout(5000,fail);
+ socket.onopen=()=>{
+  if(closed)return;
+  clearTimeout(timer);
+  socket.send(JSON.stringify({api_key:process.env.SONIOX_API_KEY,model:process.env.MISFIT_MODEL||'stt-rt-v6',
+   audio_format:'pcm_s16le',sample_rate:48000,num_channels:1,enable_language_identification:true,
+   enable_endpoint_detection:true,context:{terms:['Hounnd','Huracan','Saxon Shot','Heavy Shot','BOM','Trinidad','Navidad']},
+   translation:{type:'one_way',target_language:lang}}));
+  for(const pcm of pending)socket.send(pcm);
+  pending.length=0;
+  if(ended)finish();
+ };
+ socket.onmessage=e=>{
+  if(closed)return;
+  try{
+   const data=JSON.parse(e.data);if(data.error_code||data.error_message)return fail();
+   const line=tokens(state,data.tokens||[],lang);if(line)onText(line);
+   if(data.finished)stop();
+  }catch{fail();}
+ };
+ socket.onerror=fail;
+ socket.onclose=()=>{if(!closed&&!ended)fail();else stop();};
+ function finish(){
+  ended=true;
+  if(socket.readyState===1&&!closed){socket.send('');timeout(5500,stop);}
+ }
+ return {stop,finish,get closed(){return closed;},send(pcm){
+  if(closed||ended)return;
+  if(socket.readyState===0){if(pending.length>=100)return fail();pending.push(Buffer.from(pcm));}
+  else if(socket.readyState===1&&socket.bufferedAmount<192000)socket.send(pcm);
+  else fail();
+ }};
+}
