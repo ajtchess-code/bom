@@ -58,6 +58,7 @@ const WORDS = {
   game: ["Other game program", "다른 게임 프로그램", "Otro programa del juego", "Другая программа игры", "其他游戏程序"],
   gameHint: ["Only if the game is not found. Program name or window title.", "게임을 찾지 못할 때만 입력하세요. 프로그램 이름 또는 창 제목.", "Solo si no se encuentra el juego. Nombre del programa o título de la ventana.", "Только если игра не найдена. Имя программы или заголовок окна.", "仅在找不到游戏时填写。程序名或窗口标题。"],
   language: ["Language", "언어", "Idioma", "Язык", "语言"],
+  privacy: ["Privacy", "개인정보 보호", "Privacidad", "Конфиденциальность", "隐私"],
   update: ["Misfit Replay {n} is ready", "Misfit Replay {n} 버전이 나왔습니다", "Misfit Replay {n} está disponible", "Доступна версия Misfit Replay {n}", "Misfit Replay {n} 已发布"],
   install: ["Update now", "지금 업데이트", "Actualizar ahora", "Обновить", "立即更新"],
   updating: ["Updating {n}%", "업데이트 중 {n}%", "Actualizando {n}%", "Обновление {n}%", "正在更新 {n}%"],

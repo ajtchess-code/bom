@@ -73,6 +73,9 @@ export default function ReplayPage({ release }: { release: ReplayRelease }) {
         <li>Press Ctrl + Shift + F9, or any keys you choose, when something worth keeping happens.</li>
         <li>The link is on your clipboard. Paste it anywhere.</li>
       </ol>
+      <p className={styles.fine}>
+        Windows may say the publisher is unknown. Choose More info, then Run anyway. <a href="https://github.com/ajtchess-code/bom#code-signing-policy">Privacy and signing</a>
+      </p>
       <section>
         <h2 className={own.heading}>Your links</h2>
         {clips?.length ? (

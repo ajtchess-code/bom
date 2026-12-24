@@ -78,7 +78,7 @@
 
     ; The crest
     InitPluginsDir
-    File "/oname=$PLUGINSDIR\crest.bmp" "${SPLASH_FOLDER}/crest.bmp"
+    File "/oname=$PLUGINSDIR\crest.bmp" "${SPLASH_FOLDER}\crest.bmp"
     !insertmacro Scaled $3 132
     !insertmacro Scaled $4 84
     !insertmacro Scaled $7 44

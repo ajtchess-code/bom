@@ -1,10 +1,8 @@
 import { Redis } from "ioredis";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { internalFetch } from "@/lib/api";
 import { getSession } from "@/lib/session";
-import { misfitRelease as release } from "@/lib/misfitRelease";
+import { misfitInstaller, type Installer } from "@/lib/misfitInstaller";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,25 +19,21 @@ export async function GET() {
     if (!viewer.access || viewer.guestOnly || viewer.pbOnly || viewer.allianceOnly) {
       return error(403, "Member access required.");
     }
-    return await installerResponse();
+    return installerResponse(await misfitInstaller());
   } catch {
     return error(503, "Misfit download unavailable. Please try again later.");
   }
 }
 
-async function installerResponse() {
-    const installer = await readFile(join(process.cwd(), "downloads", release.file));
-    if (installer.length !== release.bytes || createHash("sha256").update(installer).digest("hex") !== release.sha256) {
-      return error(503, "The Misfit installer failed verification. Contact Admiralty.");
-    }
-    return new Response(new Uint8Array(installer), { headers: {
-      ...noCache,
-      "X-Misfit-SHA256": release.sha256,
-      "Content-Type": "application/octet-stream",
-      "Content-Disposition": 'attachment; filename="' + release.file + '"',
-      "Content-Length": String(installer.length),
-      "X-Content-Type-Options": "nosniff",
-    } });
+function installerResponse(release: Installer) {
+  return new Response(new Uint8Array(release.data), { headers: {
+    ...noCache,
+    "X-Misfit-SHA256": release.sha256,
+    "Content-Type": "application/octet-stream",
+    "Content-Disposition": 'attachment; filename="MisfitSetup.exe"',
+    "Content-Length": String(release.data.length),
+    "X-Content-Type-Options": "nosniff",
+  } });
 }
 
 let redis: Redis | undefined;
@@ -63,15 +57,16 @@ export async function POST(req: Request) {
     if(!result.ok)return error(403,"Membership required");
     const viewer=await result.json();
     if(!viewer.access||viewer.guestOnly||viewer.pbOnly||viewer.allianceOnly)return error(403,"Membership required");
+    const release=await misfitInstaller();
     const parts=current.split(".").map(Number);
     const changes=release.version.split(".").map((n,i)=>Number(n)-parts[i]);
     if((changes.find(n=>n!==0)??0)<=0)return new Response(null,{status:204,headers:noCache});
     // A check only asks what is new. The file follows when the player accepts.
     if(req.headers.get("x-misfit-check")==="1"){
       const lang=req.headers.get("x-misfit-lang")??"en";
-      const notes=(release.notes as Record<string,string>)[lang]??release.notes.en;
+      const notes=release.notes[lang]??release.notes.en;
       return new Response([release.version,release.bytes,notes].join("\n"),{headers:{...noCache,"Content-Type":"text/plain; charset=utf-8"}});
     }
-    return await installerResponse();
+    return installerResponse(release);
   }catch{return error(503,"Update unavailable");}
 }

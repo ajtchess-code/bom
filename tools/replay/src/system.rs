@@ -20,6 +20,21 @@ pub fn open(target: &str) {
     #[cfg(target_os = "linux")]
     start(command("xdg-open").arg(target).env_remove("LD_LIBRARY_PATH"));
 }
+/// The tray menu follows the light or dark setting of Windows, like the window. Without this it is always light.
+pub fn dark_menus() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+        let name: Vec<u16> = "uxtheme.dll\0".encode_utf16().collect();
+        let theme = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if theme.is_null() { return; }
+        // Known by number only: 135 sets the mode, where 1 means "as Windows is set".
+        if let Some(mode) = GetProcAddress(theme, 135 as *const u8) {
+            let mode: extern "system" fn(i32) -> i32 = std::mem::transmute(mode);
+            mode(1);
+        }
+    }
+}
 pub fn reveal(path: &Path) {
     #[cfg(windows)]
     shell("explorer.exe", Some(&format!("/select,\"{}\"", path.display())));

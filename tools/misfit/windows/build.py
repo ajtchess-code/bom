@@ -1,5 +1,5 @@
 """Linux x64 cross build using GCC's Microsoft ABI and GNU PE linker."""
-import re,struct,subprocess
+import re,struct,subprocess,sys
 from pathlib import Path
 def run(*args): subprocess.run(args,check=True)
 P=lambda f,*v:struct.pack('<'+f,*v)
@@ -62,7 +62,9 @@ def resources(admin,rva):
     tree({3:{k:{1033:v} for k,v in icons.items()},10:{k:{1033:v} for k,v in flags.items()},14:{1:{1033:group}},16:{1:{1033:details(admin)}},24:{1:{1033:manifest}}})
     for p,v in leaves: struct.pack_into("<II",b,p,rva+add(v),len(v))
     return b
+# With --setup only the installer is made again, around a Misfit.exe that was signed in the meantime.
 for setup,name in enumerate(['Misfit','MisfitSetup']):
+    if '--setup' in sys.argv and not setup: continue
     exe='build/'+name+'.exe'
     Path('build/res.bin').write_bytes(resources(setup,0))
     Path('build/res.s').write_text('.section .rsrc,"a"\n.incbin "build/res.bin"\n'+('.section .rodata\n.global payload, endPayload\npayload: .incbin "build/Misfit.exe"\nendPayload:\n' if setup else ''))

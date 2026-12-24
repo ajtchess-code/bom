@@ -101,6 +101,7 @@ fn perform(app: &Arc<App>, what: &str, id: &str) -> Result<(), String> {
         ("clip", _) => app.clip(),
         ("connect", _) => app.connect()?,
         ("clips-folder", _) => { let f = app.settings.lock().unwrap().folder.clone(); let _ = std::fs::create_dir_all(&f); system::open(&f.to_string_lossy()); }
+        ("privacy", _) => system::open("https://github.com/ajtchess-code/bom/blob/main/docs/APPS-PRIVACY.md"),
         ("update", _) => app.update()?,
         ("play", Some(c)) => system::open(&c.path.to_string_lossy()),
         ("show", Some(c)) => system::reveal(&c.path),
@@ -121,6 +122,7 @@ fn labels(items: State<Items>, texts: Vec<String>) { for (item, text) in items.0
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.iter().any(|w| w == "--headless") { return headless(); }
+    system::dark_menus();
     let handle = Arc::new(OnceLock::new());
     let app = match App::new(Box::new(Desktop(handle.clone()))) { Ok(a) => a, Err(e) => { eprintln!("Misfit Replay cannot use its folder: {e}"); std::process::exit(1) } };
     let (first, hidden) = (app.clone(), words.iter().any(|w| w == "--hidden"));

@@ -18,7 +18,10 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-22.04, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 400
+    env:
+      # Signing starts by itself once this variable and the secret SIGNPATH_API_TOKEN exist.
+      SIGN: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' && matrix.os == 'windows-latest' }}
     defaults:
       run: { shell: bash, working-directory: tools/replay }
     steps:
@@ -39,7 +42,42 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils xvfb openbox pulseaudio ffmpeg
       - run: ./vendor.sh
       - run: cargo test --locked
-      - run: npx --yes @tauri-apps/cli@2.13.1 build
+      - run: npx --yes @tauri-apps/cli@2.13.1 build --no-bundle
+      - name: Hand over app for signing
+        id: app
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned-app, path: tools/replay/target/release/misfit-replay.exe }
+      # Every release waits here until an approver agrees on SignPath.
+      - name: Sign app
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: misfit-replay
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: tools/replay/target/release
+      - run: npx --yes @tauri-apps/cli@2.13.1 bundle
+      - name: Hand over installer for signing
+        id: installer
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned-installer, path: tools/replay/target/release/bundle/nsis/*-setup.exe }
+      # Every release waits here until an approver agrees on SignPath.
+      - name: Sign installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: misfit-replay
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: tools/replay/target/release/bundle/nsis
       - uses: actions/cache/save@v4
         if: always()
         continue-on-error: true
@@ -117,14 +155,25 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
-      - name: Publish a new version
+        with: { path: out, pattern: replay-*, merge-multiple: true }
+      - name: Is this version new?
+        id: version
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           version=$(node -p "require('./tools/replay/tauri.conf.json').version")
-          if gh release view "replay-v$version" >/dev/null 2>&1; then echo "Version $version is already published."; exit 0; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          gh release view "replay-v$version" >/dev/null 2>&1 && echo "new=false" >> "$GITHUB_OUTPUT" || echo "new=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v2
+        if: steps.version.outputs.new == 'true'
+        with: { subject-path: out/* }
+      - name: Publish a new version
+        if: steps.version.outputs.new == 'true'
+        env: { GH_TOKEN: "${{ github.token }}", version: "${{ steps.version.outputs.version }}" }
+        run: |
           (cd out && sha256sum * > checksums.txt)
           gh release create "replay-v$version" out/* --target "$GITHUB_SHA" --latest=false --title "Misfit Replay $version" --notes-file tools/replay/NOTES.md
