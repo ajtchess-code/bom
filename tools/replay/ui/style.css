@@ -37,6 +37,7 @@ select,input[type=text]{font:inherit;color:var(--text);background:var(--field);b
 input[type=color]{width:52px;height:34px;padding:3px;border:0;border-radius:8px;background:var(--field);cursor:pointer}
 .switch{appearance:none;-webkit-appearance:none;flex:none;margin:0;width:44px;height:24px;border-radius:12px;background:var(--grey2);position:relative;cursor:pointer}
 .switch:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}.switch:checked{background:var(--blue)}.switch:checked:after{left:23px}
+.switch:disabled{opacity:.5;cursor:default}
 .path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media(max-width:600px){.setting{flex-wrap:wrap}.setting>label,.setting>div:first-child{flex-basis:100%}}
 body.toast{background:var(--card);overflow:hidden}.toast p{display:flex;align-items:center;gap:12px;height:64px;margin:0;padding:0 18px;font-weight:600;border-left:4px solid var(--blue)}.toast img{width:36px;height:36px}

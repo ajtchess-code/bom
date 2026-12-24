@@ -195,7 +195,7 @@ impl App {
         self.store();
         self.trim();
         if settings.share && self.status.lock().unwrap().connected == Some(true) {
-            match self.site.publish(share::details(&clip, &settings.accent)) {
+            match self.site.publish(share::details(&clip, &settings.accent, settings.post)) {
                 Ok(url) => { self.edit(&id, |c| c.url = url.clone()); self.outside.copy(&url); self.say("link", &url); }
                 Err(e) => { if matches!(e, Failed::NotConnected) { self.disconnected(); } self.say("saved", ""); }
             }
@@ -265,8 +265,8 @@ impl App {
         }
     }
     fn host(&self, mut clip: Clip) -> Result<(), String> {
-        let accent = self.settings.lock().unwrap().accent.clone();
-        let publish = |c: &Clip| self.site.publish(share::details(c, &accent)).map_err(|e| e.to_string());
+        let (accent, post) = { let s = self.settings.lock().unwrap(); (s.accent.clone(), s.post) };
+        let publish = |c: &Clip| self.site.publish(share::details(c, &accent, post)).map_err(|e| e.to_string());
         if clip.url.is_empty() {
             let url = publish(&clip)?;
             clip = self.edit(&clip.id, |c| c.url = url).ok_or("deleted")?;

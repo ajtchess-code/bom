@@ -10,6 +10,7 @@ pub struct Settings {
     pub quality: String, // "light", "standard" or "high"
     pub hotkey: Vec<u16>, // every key that must be held, as this system numbers them
     pub share: bool,
+    pub post: bool, // also show each clip in the clip channel on Discord
     pub accent: String,
     pub start_with_computer: bool,
     pub paused: bool,
@@ -20,7 +21,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            minutes: 20, limit_gb: 50, quality: "standard".into(), hotkey: crate::keys::DEFAULT.to_vec(), share: true,
+            minutes: 20, limit_gb: 50, quality: "standard".into(), hotkey: crate::keys::DEFAULT.to_vec(), share: true, post: true,
             accent: "#5865f2".into(), start_with_computer: false, paused: false, folder: default_folder(), game: String::new(),
             language: String::new(),
         }

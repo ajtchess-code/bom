@@ -17,6 +17,7 @@ export type Clip = {
   wanted?: number; // when somebody asked for it, 0 when nobody is waiting
   full?: number; // bytes of the finished copy
   until?: number; // when it is deleted
+  posted?: string; // the message in Discord
 };
 export const KEEP = 48 * 3600000;
 export const CHUNK = 3 * 1024 * 1024;
@@ -62,7 +63,26 @@ export async function putClip(clip: Clip) {
   await writeFile(temporary, JSON.stringify(clip));
   await rename(temporary, target);
 }
+/** Changes some details of a clip that may have changed in the meantime. */
+export async function patchClip(id: string, patch: Partial<Clip>) {
+  const now = await getClip(id);
+  if (now) await putClip({ ...now, ...patch });
+  return Boolean(now);
+}
+const internal = (clip: Clip, path: string, method: string, body?: object) =>
+  fetch((process.env.INTERNAL_API_URL || "http://127.0.0.1:4100") + path, {
+    method, body: body && JSON.stringify(body), cache: "no-store", signal: AbortSignal.timeout(30000),
+    headers: { "x-internal-token": process.env.INTERNAL_API_TOKEN!, "x-discord-user-id": clip.owner, ...(body ? { "content-type": "application/json" } : {}) },
+  });
+/** Posts the link in the clip channel, once Discord can play it. */
+export async function announce(clip: Clip) {
+  const r = await internal(clip, "/v1/replay/posts", "POST", { id: clip.id, title: `${clip.name}: ${clip.title}`.slice(0, 100), url: new URL("/replay/" + clip.id, process.env.PUBLIC_DASHBOARD_URL).href });
+  const message = r.ok ? (await r.json()).message : null;
+  if (message && !(await patchClip(clip.id, { posted: message }))) await internal(clip, "/v1/replay/posts/" + message, "DELETE");
+}
 export async function removeClip(id: string) {
+  const old = await getClip(id);
+  if (old?.posted) void internal(old, "/v1/replay/posts/" + old.posted, "DELETE").catch(() => {});
   (await clips()).delete(id);
   await Promise.all((["json", "mp4", "jpg", "part", "full", "fullpart"] as const).map((kind) => rm(file(id, kind), { force: true })));
 }
@@ -75,7 +95,7 @@ export async function trimPreviews() {
     total += clip.preview;
     if (total <= limit) continue;
     await rm(file(clip.id, "mp4"), { force: true });
-    await putClip({ ...clip, preview: 0 });
+    await patchClip(clip.id, { preview: 0 });
   }
 }
 
@@ -89,14 +109,16 @@ export async function uploadState(c: Clip) {
 }
 export async function askForCopy(id: string) {
   const c = await getClip(id);
-  if (c && !hosted(c) && !c.wanted) await putClip({ ...c, wanted: Date.now() });
+  if (c && !hosted(c) && !c.wanted) await patchClip(id, { wanted: Date.now() });
 }
 async function dropCopy(c: Clip) {
   await Promise.all([rm(file(c.id, "full"), { force: true }), rm(file(c.id, "fullpart"), { force: true })]);
-  await putClip({ ...c, full: 0, until: 0, wanted: 0 });
+  await patchClip(c.id, { full: 0, until: 0, wanted: 0 });
 }
 /** Runs every few seconds: deletes what has expired and carries on with the oldest request whose PC is on. */
 export async function copyNext() {
+  // Reviews that somebody asked for with the button in Discord.
+  for (const id of process.env.REDIS_URL ? await db().spop(`replay:${process.env.DISCORD_GUILD_ID}:wanted`, 5).catch(() => []) : []) await askForCopy(id);
   const all = await listClips();
   for (const c of all) {
     // Requests that never finished also end after 48 hours, with whatever part had arrived.
@@ -132,9 +154,7 @@ async function copy(clip: Clip) {
     at += body.length;
   }
   await rename(part, file(clip.id, "full"));
-  const now = await getClip(clip.id);
-  if (now) await putClip({ ...now, full: clip.bytes, until: Date.now() + KEEP, wanted: 0 });
-  else await rm(file(clip.id, "full"), { force: true });
+  if (!(await patchClip(clip.id, { full: clip.bytes, until: Date.now() + KEEP, wanted: 0 }))) await rm(file(clip.id, "full"), { force: true });
 }
 
 // --- devices -------------------------------------------------------------
