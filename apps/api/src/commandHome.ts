@@ -8,20 +8,6 @@ export function registerCommandHome(app:any,{guildId,requireMember,userId}:any){
    many<any>(`SELECT id,user_id,status,error,updated_at FROM pb_invitations WHERE guild_id=$1 AND ($3::boolean OR user_id=$2) AND status IN ('QUEUED','SENDING','FAILED') ORDER BY updated_at DESC LIMIT 100`,[guildId,userId(req),all])
   ]);return {admin,history,pending};
  });
- app.get('/v1/saved-views/:section' ,async(req:any,reply:any)=>{
-  if(!(await requireMember(req,reply))?.member)return;
-  return {views:await many<any>('SELECT name,state FROM dashboard_saved_views WHERE guild_id=$1 AND user_id=$2 AND section=$3 ORDER BY name',[guildId,userId(req),String(req.params.section).slice(0,60)])};
- });
- app.put('/v1/saved-views/:section',async(req:any,reply:any)=>{
-  if(!(await requireMember(req,reply))?.member)return;
-  const b=req.body??{},name=String(b.name??'').trim().slice(0,40),section=String(req.params.section).slice(0,60);
-  if(!name||!b.state||Array.isArray(b.state)||typeof b.state!=='object'||JSON.stringify(b.state).length>4000)return reply.code(400).send({error:'invalid_view'});
-  await db.query(`INSERT INTO dashboard_saved_views(guild_id,user_id,section,name,state) VALUES($1,$2,$3,$4,$5::jsonb) ON CONFLICT(guild_id,user_id,section,name) DO UPDATE SET state=EXCLUDED.state,updated_at=now()`,[guildId,userId(req),section,name,JSON.stringify(b.state)]);return {ok:true};
- });
- app.delete('/v1/saved-views/:section',async(req:any,reply:any)=>{
-  if(!(await requireMember(req,reply))?.member)return;
-  await db.query('DELETE FROM dashboard_saved_views WHERE guild_id=$1 AND user_id=$2 AND section=$3 AND name=$4',[guildId,userId(req),String(req.params.section).slice(0,60),String(req.body?.name??'').slice(0,40)]);return {ok:true};
- });
  app.get('/v1/command-home' ,async(req:any,reply:any)=>{
   if(!(await requireMember(req,reply))?.member)return;
   const uid=userId(req),admin=await hasDashboardAdminAccess(uid),access=await discordAccess(uid);

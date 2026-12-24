@@ -73,7 +73,6 @@ export const membershipCommands=[
   new SlashCommandBuilder().setName('animated-emoji-req').setDescription('Request a custom animated Discord emoji'),
   new SlashCommandBuilder().setName('sticker-req').setDescription('Request a custom Discord sticker'),
   new SlashCommandBuilder().setName('soundboard-req').setDescription('Request a custom Discord soundboard clip'),
-  new SlashCommandBuilder().setName('profile').setDescription('Open your Band of Misfits roster profile'),
   new SlashCommandBuilder().setName('leave-remove').setDescription('Mark a member as returned from leave').addUserOption(o=>o.setName('member').setDescription('Member to remove from active leave').setRequired(true)),
   new SlashCommandBuilder().setName('membership-admin').setDescription('Manage BOM membership automation')
     .addSubcommand(sc=>sc.setName('refresh-welcome').setDescription('Repair and move the Welcome panel to the bottom of its channel'))
@@ -576,7 +575,6 @@ export async function handleMembershipInteraction(interaction:any){
     if(interaction.commandName==='animated-emoji-req'){await interaction.reply(personalRequestPayload('animated_emoji',dashboard));return true;}
     if(interaction.commandName==='sticker-req'){await interaction.reply(personalRequestPayload('sticker',dashboard));return true;}
     if(interaction.commandName==='soundboard-req'){await interaction.reply(personalRequestPayload('soundboard',dashboard));return true;}
-    if(interaction.commandName==='profile'){await interaction.reply({content:`Open **My Profile & Ships**: ${dashboardLink('/dashboard/members?view=profile')}`,flags:MessageFlags.Ephemeral});return true;}
     if(interaction.commandName==='leave-remove'){const s=await settings();const target=interaction.options.getUser('member',true);const allowed=Boolean(interaction.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild)||s?.leave_officer_role_id&&interaction.member?.roles?.cache?.has?.(String(s.leave_officer_role_id)));if(!allowed){await interaction.reply({content:'Only configured leave officers or server managers can remove a member from leave.',flags:MessageFlags.Ephemeral});return true;}await interaction.deferReply({flags:MessageFlags.Ephemeral});await markReturned(interaction.guild,target.id,interaction.user.id);await interaction.editReply(`${target.username} is no longer marked away.`);return true;}
     if(interaction.commandName==='membership-admin'){
       if(!interaction.member?.permissions?.has?.(PermissionFlagsBits.ManageGuild)){await interaction.reply({content:'Manage Server is required.',flags:MessageFlags.Ephemeral});return true;}const sub=interaction.options.getSubcommand();if(sub==='refresh-welcome'){await interaction.deferReply({flags:MessageFlags.Ephemeral});await refreshWelcomePanel(interaction.client,null,true);await interaction.editReply('Welcome panel refreshed. It only moves when a newer message is below it.');return true;}if(sub==='refresh-console'){await interaction.deferReply({flags:MessageFlags.Ephemeral});await refreshMemberConsole(interaction.client,true);await interaction.editReply('Bots channel Battle Map and BOM Music panels refreshed.');return true;}

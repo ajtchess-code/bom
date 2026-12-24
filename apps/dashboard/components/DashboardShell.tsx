@@ -78,7 +78,7 @@ function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/members/leave"))
     return { title: "Leave of Absence", subtitle: "Away records, check-ins and returning members" };
   if (pathname.startsWith("/dashboard/members"))
-    return { title: "Members", subtitle: "Guild roster, profiles and membership" };
+    return { title: "Members", subtitle: "Guild roster" };
   if (pathname.startsWith("/dashboard/replay"))
     return { title: "Misfit Replay", subtitle: "Record and share battles" };
   if (pathname.startsWith("/dashboard/misfit"))
@@ -602,13 +602,6 @@ export default function DashboardShell({
       detail: "Ships, guns, ports, crafting and battle tools",
       href: "/dashboard/wiki",
       key: "ask-wiki",
-    },
-    {
-      kind: "Action",
-      label: "Open My Profile",
-      detail: "Update your captain profile and ships",
-      href: "/dashboard/members?view=profile",
-      key: "profile",
     },
     ...(canRecruit
       ? [

@@ -17,7 +17,7 @@ export type NavTab = {
   match?: string[];
 };
 
-export type NavGroup = "" | "Battle" | "World" | "Guild" | "Customization" | "Other" | "Run the server";
+export type NavGroup = "" | "Battle" | "World" | "Guild" | "Alliance" | "Customization" | "Other" | "Run the server";
 
 export type NavSection = {
   key: string;
@@ -82,14 +82,15 @@ export const NAV_SECTIONS: NavSection[] = [
     icon: "users",
     group: "Guild",
     tabs: [
-      { href: "/dashboard/members", label: "Roster & Profile", exact: true, feature: "membership" },
-      { href: "/dashboard/members/leave", label: "Leave of Absence", feature: "membership" },
+      { href: "/dashboard/members", label: "Roster", exact: true, feature: "membership" },
       { href: "/dashboard/recruitment", label: "Recruitment", feature: "recruitment" },
     ],
   },
-  { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
-  { key: "allianceSelf", label: "Alliance Self-Service", icon: "users", group: "Guild", requires: "allianceLeader", tabs: [{ href: "/dashboard/alliance", label: "Alliance Self-Service" }] },
+  { key: "leave", label: "Leave of Absence", icon: "history", group: "Guild", tabs: [{ href: "/dashboard/members/leave", label: "Leave of Absence", feature: "membership" }] },
   { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
+  { key: "allianceRoster", label: "Alliance Roster", icon: "users", group: "Alliance", tabs: [{ href: "/dashboard/alliance/roster", label: "Alliance Roster", feature: "membership" }] },
+  { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Alliance", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
+  { key: "allianceSelf", label: "Alliance Self-Service", icon: "admin", group: "Alliance", requires: "allianceLeader", tabs: [{ href: "/dashboard/alliance", label: "Alliance Self-Service", exact: true }] },
   { key: "customization", label: "Custom Role", icon: "palette", group: "Customization", tabs: [{ href: "/dashboard/customization", label: "Custom Role", feature: "membership" }] },
   { key: "stickers", label: "Stickers", icon: "image", group: "Customization", tabs: [{ href: "/dashboard/stickers", label: "Stickers", feature: "membership" }] },
   { key: "emojis", label: "Emojis", icon: "smile", group: "Customization", tabs: [{ href: "/dashboard/emojis", label: "Emojis", feature: "membership" }] },

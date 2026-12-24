@@ -1,0 +1,20 @@
+.page { display: grid; gap: 20px; }
+.head { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end; justify-content: space-between; }
+.head h1 { margin: 0 0 4px; }
+.head p, .group p { margin: 0; color: var(--cc-muted); }
+.head input { width: min(280px, 100%); min-height: 40px; padding: 0 14px; border: 1px solid var(--cc-border); border-radius: 8px; background: var(--cc-field); color: var(--cc-text); font: inherit; font-size: 0.875rem; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.group { overflow: hidden; border: 1px solid var(--cc-border); border-radius: 12px; background: var(--cc-surface); }
+.group h2 { display: flex; gap: 8px; align-items: baseline; margin: 0; padding: 12px 16px; border-bottom: 1px solid var(--cc-border); font-size: 1rem; }
+.group h2 small { color: var(--cc-muted); font-size: 0.875rem; font-weight: 400; }
+.group > p { padding: 12px 16px; }
+.group ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 0 12px; margin: 0; padding: 6px 8px; list-style: none; }
+.group li { display: flex; gap: 10px; align-items: center; min-width: 0; min-height: 42px; padding: 4px 8px; border-radius: 8px; font-size: 0.875rem; }
+.group li:hover { background: var(--cc-surface-2); }
+.group li img, .letter { flex: none; width: 28px; height: 28px; border-radius: 50%; }
+.letter { display: grid; place-items: center; background: var(--cc-surface-3, var(--cc-surface-2)); color: var(--cc-muted); font-size: 0.8rem; font-weight: 600; text-transform: uppercase; }
+.group li b { overflow: hidden; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.group li em { flex: none; padding: 1px 7px; border-radius: 6px; background: var(--cc-accent-soft); color: var(--cc-accent-text); font-size: 0.72rem; font-style: normal; font-weight: 600; }
+.group li em[data-mark="Away"] { background: var(--cc-surface-2); color: var(--cc-muted); }
+.role { display: flex; flex: 0 1 auto; gap: 6px; align-items: center; min-width: 48px; margin-left: auto; overflow: hidden; color: var(--cc-muted); font-size: 0.8rem; text-overflow: ellipsis; white-space: nowrap; }
+.role i { flex: none; width: 8px; height: 8px; border-radius: 50%; }

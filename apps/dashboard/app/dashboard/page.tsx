@@ -7,7 +7,6 @@ import VoicePresenceCard from "@/components/VoicePresenceCard";
 
 // Jobs that live inside a page, so the sidebar alone doesn't lead to them.
 const TASKS: [string, IconName, string, string][] = [
-  ["/dashboard/members?view=profile", "ship", "Update my ships", "Captain name, owned ships and timezone"],
   ["/dashboard/guild-ledger?new=donation", "database", "Record a donation", "Fort and treasury donations"],
   ["/dashboard/members/leave", "history", "Request leave", "Tell officers when you'll be away"],
   ["/dashboard/customization", "palette", "Get a custom role", "Your own Discord role"],
