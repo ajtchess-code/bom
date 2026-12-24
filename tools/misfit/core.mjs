@@ -6,12 +6,13 @@ export function rank(roles,member){
 export function plan(members,prefs,listeners,tests=new Set()){
  const jobs=new Map();
  for(const speaker of members.values()){
-  if(speaker.user.bot||(!prefs.get(speaker.id)?.speak&&!tests.has(speaker.id)))continue;
+  const excluded=prefs.get(speaker.id)?.speak===false;
+  if(speaker.user.bot!==false||(excluded&&!tests.has(speaker.id)))continue;
   for(const id of listeners){
    const p=prefs.get(id);
    if(!members.has(id)||!p)continue;
    const self=id===speaker.id;
-   if(self?!tests.has(id):!prefs.get(speaker.id)?.speak)continue;
+   if(self?!tests.has(id):excluded)continue;
    const priority=self?-1:rank(p.roles,speaker);
    if(!Number.isFinite(priority))continue;
    const key=speaker.id+'/'+p.lang;
@@ -26,16 +27,6 @@ export function frame(jobs,lines,id,now){
  return [...jobs.values()].filter(j=>j.targets.has(id)&&lines.get(j.key)?.at>now-6500)
  .sort((a,b)=>a.targets.get(id)-b.targets.get(id)||lines.get(b.key).at-lines.get(a.key).at)
  .slice(0,4).map(j=>clean(j.speaker.displayName).slice(0,19)+'   ·   '+clean(lines.get(j.key).text).slice(-60));
-}
-export function tokens(state,list,lang){
- let interim='',added='';
- for(const t of list){
-  if(t.text==='<end>'||t.text==='<fin>')continue;
-  if(t.translation_status!=='translation'&&t.language!==lang)continue;
-  if(t.is_final)added+=t.text;else interim+=t.text;
- }
- state.final=(state.final+added).slice(-180);
- return added||interim?(state.final+interim).trim():'';
 }
 // No configured restriction means follow active listeners in any ordinary guild voice room.
 export function rooms(guild,ids,allow){

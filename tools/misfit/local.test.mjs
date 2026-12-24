@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {service} from './local/service.mjs';
+import {languagePrefix,languages} from './local/engine.mjs';
+import {speech,downsample} from './speech.mjs';
+test('exactly four languages and auto language detection before transcription',()=>{
+ assert.deepEqual([...languages].sort(),['en','es','ko','ru']);
+ const {ids,force}=languagePrefix({lang_to_id:{'<|ru|>':3,'<|es|>':4},task_to_id:{transcribe:2},no_timestamps_token_id:1});
+ assert.equal(ids.get(3),'ru');
+ for(let n=1;n<=4;n++){
+  const data=Float32Array.from([100,0,0,7,4]);
+  force([Array(n)],{data});
+  assert.equal(data.indexOf(Math.max(...data)),[0,3,2,1,0][n]);
+ }
+});
+test('real authenticated loopback requests share voice decoding and isolate local text',async t=>{
+ let calls=0;
+ const infer=async(audio,targets)=>{
+  calls++;assert.equal(audio.length,16000);
+  assert.deepEqual(targets,['ko','ru']);
+  return {ko:'왼쪽',ru:'Налево'};
+ };
+ infer.text=async(text,lang)=>({[lang]:text==='Turn left'?'Gira a la izquierda':'unexpected'});
+ const server=service('test-key',{stage:'ready',infer});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ const port=server.address().port,base='http://127.0.0.1:'+port;
+ process.env.MISFIT_LOCAL_PORT=String(port);process.env.MISFIT_LOCAL_TOKEN='test-key';
+ t.after(()=>{server.close();delete process.env.MISFIT_LOCAL_PORT;delete process.env.MISFIT_LOCAL_TOKEN;});
+ assert.equal((await fetch(base+'/status')).status,403);
+ const headers={Authorization:'Bearer test-key','X-Languages':'es'};
+ assert.equal(await (await fetch(base+'/status',{headers})).text(),'ready');
+ const text=await fetch(base+'/text',{headers,body:'Turn left',method:'POST'});
+ assert.deepEqual(await text.json(),{es:'Gira a la izquierda'});
+ assert.equal((await fetch(base+'/text',{headers:{...headers,'X-Languages':'de'},method:'POST',body:'abc'})).status,400);
+ const packet=Buffer.alloc(96000,3);
+ const results=await Promise.all(['ko','ru'].map(lang=>new Promise((resolve,reject)=>{
+  const s=speech(lang,resolve,reject);s.send(packet);s.finish();
+ })));
+ assert.deepEqual(results,['왼쪽','Налево']);assert.equal(calls,1);
+});
+test('discard cancelled and very short audio and bound continuous chunks',async()=>{
+ let calls=0;
+ const send=async(url,opts)=>{calls++;assert.equal(opts.body.length,96000);return Response.json({en:'Turn'});};
+ const dropped=speech('en',assert.fail,assert.fail,send);
+ dropped.send(Buffer.alloc(19200));dropped.finish();dropped.stop();
+ const short=speech('en',assert.fail,assert.fail,send);short.send(Buffer.alloc(6));short.finish();
+ assert.equal(downsample([Buffer.from([3,0,6,0,9,0])]).readInt16LE(),6);
+ process.env.MISFIT_LOCAL_TOKEN='test-key';process.env.MISFIT_LOCAL_PORT='4167';
+ const line=await new Promise((resolve,reject)=>{
+  const stream=speech('en',resolve,reject,send);
+  for(let i=0;i<150;i++)stream.send(Buffer.alloc(1920));
+  stream.finish();
+ });
+ assert.equal(line,'Turn');assert.equal(calls,1);
+ delete process.env.MISFIT_LOCAL_TOKEN;delete process.env.MISFIT_LOCAL_PORT;
+});

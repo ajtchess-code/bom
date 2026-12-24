@@ -36,7 +36,7 @@ const sweep=setInterval(()=>{
  for(const [id,frame] of frames)if(frame.time<=Date.now()-2800)frames.delete(id);
 },500);
 sweep.unref();
-const allowed=['en','es','ko','zh','pt','de','fr','ru','ja','tr','uk','it'];
+const allowed=['en','es','ko','ru'];
 async function access(id:string){
  const r=await fetch((env.INTERNAL_API_URL||'http://127.0.0.1:4100')+'/v1/access',{
  headers:{'x-internal-token':env.INTERNAL_API_TOKEN!,'x-discord-user-id':id},cache:'no-store',signal:AbortSignal.timeout(6000)});
@@ -51,7 +51,7 @@ async function health(db:Redis,id:string,channel:string|null){
  const ready=workers.some(x=>x==='idle'||x==='captions'||x==='music');
  const reason=!ready&&workers.includes('decoder-error')?'Opus self-test failed. Reinstall the Misfit voice dependencies.':
   !ready&&workers.includes('startup-error')?'Voice worker startup failed. Check the worker extension log.':
-  !ready&&!env.SONIOX_API_KEY?.trim()?'Soniox key missing on host':
+  !ready&&!env.MISFIT_LOCAL_TOKEN?'Local voice service not configured':
   !ready&&env.MISFIT_ENABLED?.trim()&&!/^(1|true|yes|on)$/i.test(env.MISFIT_ENABLED.trim())?'Misfit disabled on host':
   !workers.some(Boolean)?'No Misfit workers online. Check host startup.':
   !channel?'Join a Discord voice channel':
@@ -71,7 +71,7 @@ async function link(db:Redis,id:string,hash:string,code:string,ttl:number){
  const tx=db.multi();
  if(old&&old!==hash)tx.set(prefix+'device:'+old,'revoked','EX',lifetime);
  await tx.set(prefix+'device:'+hash,id,'EX',ttl).set(linked,hash,'EX',ttl).del(prefix+'pending:'+hash).exec();
- await db.set(prefix+'pref:'+id,JSON.stringify({lang:'en',roles:[],speak:false}),'NX');
+ await db.set(prefix+'pref:'+id,JSON.stringify({lang:'en',roles:[],speak:true}),'NX');
  return true;
 }
 export async function POST(req:Request,{params}:{params:Promise<{action:string}>}){
@@ -140,23 +140,20 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   return json({ok:true});
  }
  if(action==='provider'){
-  const key=env.SONIOX_API_KEY?.trim();
-  if(!key)return json({message:'Soniox key missing on host.'});
-  const cached=await db.get(prefix+'provider');
-  if(cached)return json({message:cached});
-  if(!await db.set(prefix+'probe','1','EX',10,'NX'))return json({message:'Check in progress. Retry in a few seconds.'});
-  let message='Could not reach Soniox from the dashboard host.';
+  if(!env.MISFIT_LOCAL_TOKEN)return json({message:'Local engine unavailable. Check host startup and MISFIT_ENABLED.'});
+  const messages:Record<string,string>={
+   starting:'Local engine starting.',installing:'Installing local model dependencies.',
+   speech:'Loading local Whisper speech recognition.',translation:'Loading local translation model.',
+   checking:'Running local model checks.',ready:'Local speech and translation models passed startup checks. Try the voice test.',
+   memory:'Less than 2 GiB was free at model startup. Free memory before restarting Misfit.',
+   failed:'Local model setup failed. Check the misfit-local startup log.'
+  };
   try{
-   const result=await fetch('https://api.soniox.com/v1/models',{headers:{Authorization:'Bearer '+key},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});
-   if(result.ok){
-    const body=await result.json();
-    message=body.models?.some((m:{id:string})=>m.id===(env.MISFIT_MODEL?.trim()||'stt-rt-v6'))?
-     'Soniox accepted the key and listed the configured model. Use the voice test to check live captions.':
-     'Soniox accepted the key but did not list the configured model.';
-   }else message='Soniox model check returned HTTP '+result.status+'. Check the project key, region and access.';
+   const response=await fetch('http://127.0.0.1:'+Number(env.MISFIT_LOCAL_PORT)+'/status',{
+    headers:{Authorization:'Bearer '+env.MISFIT_LOCAL_TOKEN},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(3000)});
+   if(response.ok)return json({message:messages[await response.text()]||'Local engine status unknown.'});
   }catch{}
-  await db.set(prefix+'provider',message,'EX',60);
-  return json({message});
+  return json({message:'Cannot reach the local engine. Check the misfit-local process.'});
  }
  if(action==='status'){
   subscribe(db);
@@ -176,7 +173,9 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
  if(action==='save'){
   if(!allowed.includes(b.lang)||!Array.isArray(b.roles)||b.roles.length>20||
     b.roles.some((r:unknown)=>typeof r!=='string'||!/^\d{16,21}$/.test(r)))return json({},400);
-  const pref={lang:b.lang,roles:[...new Set(b.roles)],speak:b.speak===true};
+  const previous=JSON.parse(await db.get(settings)||'{}');
+  const speak=b.speak===false?false:b.voiceChanged===true?b.speak===true:previous.speak!==false;
+  const pref={lang:b.lang,roles:[...new Set(b.roles)],speak};
   // Compatibility for the original 0.1 overlay. Never connect just by following a browser link.
   if(b.code){
    if(!/^[a-f0-9]{16}$/.test(b.code))return json({},400);
@@ -190,7 +189,9 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   if(old)await db.set(prefix+'device:'+old,'revoked','EX',lifetime);
   frames.delete(id);await db.del(linked);await db.del(prefix+'test:'+id);await db.zrem(prefix+'listeners',id);
  }else if(action!=='load')return json({},404);
- const [p,catalog,channel,connected,textEmoji]=await db.mget(settings,prefix+'roles','music:user-voice:'+id,linked,prefix+'text:emoji');
+ const [p,catalog,channel,connected]=await db.mget(settings,prefix+'roles','music:user-voice:'+id,linked);
  const pairedRequest=typeof b.request==='string'&&/^[0-9a-f]{16}$/.test(b.request)&&!!await db.get(prefix+'paired:'+id+':'+b.request);
- return json({pairedRequest,textEmoji,pref:JSON.parse(p||'{"lang":"en","roles":[],"speak":false}'),catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
+ const pref=JSON.parse(p||'{"lang":"en","roles":[],"speak":true}');
+ if(!allowed.includes(pref.lang))pref.lang='en';
+ return json({pairedRequest,pref,catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
 }

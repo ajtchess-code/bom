@@ -1,0 +1,69 @@
+import {createServer} from 'node:http';
+import {setPriority} from 'node:os';
+import {pathToFileURL} from 'node:url';
+import {createEngine,languages} from './engine.mjs';
+
+export function service(secret,state){
+ const queue=[];
+ let busy=false;
+ async function drain(){
+  if(busy)return;
+  busy=true;
+  try{
+   while(queue.length){
+    const {bytes,targets,reply,expires,isText}=queue.shift();
+    if(reply.destroyed)continue;
+    if(Date.now()>expires){reply.writeHead(429).end();continue;}
+    try{
+     if(isText){
+      const result=await state.infer.text(bytes.toString('utf8'),targets[0],()=>reply.destroyed||Date.now()>expires+11000);
+      if(!reply.destroyed)reply.end(JSON.stringify(result));
+      continue;
+     }
+     const audio=new Float32Array(bytes.length/2);
+     for(let i=0;i<audio.length;i++)audio[i]=bytes.readInt16LE(i*2)/32768;
+     if(!audio.some(sample=>Math.abs(sample)>0.001)){reply.end('{}');continue;}
+     const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+6000);
+     if(!reply.destroyed)reply.end(JSON.stringify(result));
+    }catch{reply.writeHead(500).end();}
+   }
+  }finally{busy=false;}
+ }
+ return createServer({requestTimeout:10000,headersTimeout:5000},async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  if(!secret||req.headers.authorization!=='Bearer '+secret)return res.writeHead(403).end();
+  if(req.method==='GET'&&req.url==='/status')return res.end(state.stage);
+  const isText=req.url==='/text';
+  if(req.method!=='POST'||(!isText&&req.url!=='/phrase'))return res.writeHead(404).end();
+  if(!state.infer)return res.writeHead(503).end(state.stage);
+  const targets=[...new Set(String(req.headers['x-languages']||'').split(','))];
+  if(!targets.every(t=>languages.has(t)))return res.writeHead(400).end();
+  const length=Number(req.headers['content-length']);
+  if(!Number.isInteger(length)||length<1||(isText?length>16000||targets.length!==1:length>128000||length%2))return res.writeHead(400).end();
+  try{
+   const chunks=[];
+   for await(const chunk of req)chunks.push(chunk);
+   if(queue.length>=5)return res.writeHead(429).end();
+   queue.push({isText,bytes:Buffer.concat(chunks),targets,reply:res,expires:Date.now()+3500});
+   void drain();
+  }catch{res.destroy();}
+ });
+}
+
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ try{setPriority(10);}catch{}
+ const state={stage:'starting'};
+ const stage=value=>{state.stage=value;console.info('[misfit-local]',value);};
+ const server=service(process.env.MISFIT_LOCAL_TOKEN,state);
+ server.listen(Number(process.env.MISFIT_LOCAL_PORT),'127.0.0.1',async()=>{
+  try{
+   // Leave the main bot, dashboard and music workers room to run.
+   const available=process.availableMemory?.();
+   if(available&&available<2048*1024*1024){stage('memory');return;}
+   state.infer=await createEngine(stage);stage('ready');
+  }catch(error){
+   stage('failed');
+   console.error('[misfit-local] Model startup failed',String(error.message).slice(0,240));
+  }
+ });
+}

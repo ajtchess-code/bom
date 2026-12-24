@@ -1,49 +1,56 @@
-import {createRequire} from 'node:module';
-const load=createRequire(import.meta.url);
-import {tokens} from './core.mjs';
-// One short-lived provider stream per speaking Discord identity and requested language.
-export function speech(lang,onText,onError,Socket=load('ws')){
- const socket=new Socket('wss://stt-rt.soniox.com/transcribe-websocket',{headers:{Authorization:'Bearer '+(process.env.SONIOX_API_KEY||'').trim()},handshakeTimeout:6500,followRedirects:false,perMessageDeflate:false});
- const state={final:''},pending=[];
- let ended=false,closed=false,timer;
- function stop(){
-  if(closed)return;
-  closed=true;clearTimeout(timer);pending.length=0;state.final='';
-  try{socket.close();}catch{}
+// No cloud transcription. One HTTP request per speaker phrase, shared across languages.
+const batches=new WeakMap();
+export function downsample(chunks){
+ const buffer=Buffer.concat(chunks);
+ const pcm=Buffer.alloc(Math.floor(buffer.length/6)*2);
+ for(let i=0,k=0;i<pcm.length;i+=2,k+=6){
+  pcm.writeInt16LE(Math.round((buffer.readInt16LE(k)+buffer.readInt16LE(k+2)+buffer.readInt16LE(k+4))/3),i);
  }
- function fail(code){if(!closed)onError(Number.isInteger(code)?code:null);stop();}
- function timeout(ms,fn){clearTimeout(timer);timer=setTimeout(fn,ms);timer.unref();}
- socket.on?.('unexpected-response',(_req,res)=>{res.resume();fail(res.statusCode);});
- timeout(7000,fail);
- socket.onopen=()=>{
-  if(closed)return;
-  clearTimeout(timer);
-  socket.send(JSON.stringify({model:process.env.MISFIT_MODEL?.trim()||'stt-rt-v6',
-   audio_format:'pcm_s16le',sample_rate:48000,num_channels:1,enable_language_identification:true,
-   enable_endpoint_detection:true,context:{terms:['Hounnd','Huracan','Saxon Shot','Heavy Shot','BOM','Trinidad','Navidad']},
-   translation:{type:'one_way',target_language:lang}}));
-  for(const pcm of pending)socket.send(pcm);
-  pending.length=0;
-  if(ended)finish();
- };
- socket.onmessage=e=>{
-  if(closed)return;
-  try{
-   const data=JSON.parse(e.data);if(data.error_code||data.error_message)return fail(Number(data.error_code));
-   const line=tokens(state,data.tokens||[],lang);if(line)onText(line);
-   if(data.finished)stop();
-  }catch{fail();}
- };
- socket.onerror=fail;
- socket.onclose=()=>{if(!closed)fail();};
- function finish(){
-  ended=true;
-  if(socket.readyState===1&&!closed){socket.send('');timeout(8000,fail);}
+ return pcm;
+}
+async function submit(batch){
+ const active=batch.clients.filter(c=>!c.cancelled());
+ if(!active.length)return;
+ try{
+  const token=process.env.MISFIT_LOCAL_TOKEN;
+  if(!token)throw Error('Local service is disabled');
+  const port=Number(process.env.MISFIT_LOCAL_PORT);
+  const response=await batch.request('http://127.0.0.1:'+port+'/phrase',{
+   method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body:downsample(batch.chunks),
+   headers:{Authorization:'Bearer '+token,'X-Languages':[...new Set(active.map(c=>c.lang))].join(',')}
+  });
+  if(!response.ok){for(const c of active)c.done(null,response.status);return;}
+  const results=await response.json();
+  for(const c of active)c.done(results[c.lang]);
+ }catch{for(const c of active)c.done(null,503);}
+}
+export function speech(lang,onText,onError,request=fetch){
+ let chunks=[],bytes=0,closed=false,ended=false,pending=0,sequence=0,last=0;
+ function stop(){closed=true;chunks=[];bytes=0;}
+ function flush(){
+  if(bytes<19200){chunks=[];bytes=0;return;}
+  const seq=++sequence,first=chunks[0];
+  let batch=batches.get(first);
+  if(!batch||batch.last!==chunks.at(-1)||batch.bytes!==bytes){
+   batch={chunks,bytes,last:chunks.at(-1),clients:[],request};
+   batches.set(first,batch);
+   queueMicrotask(()=>{batches.delete(first);void submit(batch);});
+  }
+  pending++;
+  batch.clients.push({lang,cancelled:()=>closed,done(text,err){
+   if(closed)return;
+   if(err){stop();onError(err);return;}
+   if(seq>last&&typeof text==='string'&&text.trim()){last=seq;onText(text.trim());}
+   if(--pending===0&&ended)stop();
+  }});
+  chunks=[];bytes=0;
  }
- return {stop,finish,get closed(){return closed;},send(pcm){
+ return {stop,get closed(){return closed;},finish(){
+  if(ended||closed)return;
+  ended=true;flush();if(!pending)stop();
+ },send(packet){
   if(closed||ended)return;
-  if(socket.readyState===0){if(pending.length>=100)return fail();pending.push(Buffer.from(pcm));}
-  else if(socket.readyState===1&&socket.bufferedAmount<192000)socket.send(pcm);
-  else fail();
+  chunks.push(packet);bytes+=packet.length;
+  if(bytes>=288000)flush();
  }};
 }

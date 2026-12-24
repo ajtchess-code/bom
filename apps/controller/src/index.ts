@@ -31,7 +31,7 @@ import {installCommunity} from './community.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
 import {
-  Client, GatewayIntentBits, Partials, REST, Routes, SlashCommandBuilder,
+  Client, GatewayIntentBits, Partials, REST, Routes, SlashCommandBuilder, ContextMenuCommandBuilder, ApplicationCommandType,
   MessageFlags, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder
 } from "discord.js";
 import { randomUUID } from "node:crypto";
@@ -92,6 +92,7 @@ installSecretSanta(client);
 installWinterEvent(client,guildId!);
 installMisfitAssistant(client,wosbApi,()=>syncPortBattleDiscord(true));
 const commands=[
+  new ContextMenuCommandBuilder().setName("Translate").setType(ApplicationCommandType.Message),
   new SlashCommandBuilder().setName("wiki").setDescription("Ask the World of Sea Battles Wiki or publish a correction")
     .addSubcommand(sc=>sc.setName("ask").setDescription("Ask a World of Sea Battles question").addStringOption(o=>o.setName("question").setDescription("What do you want to know or calculate?").setRequired(true)))
     .addSubcommand(sc=>sc.setName("search").setDescription("Search the Wiki").addStringOption(o=>o.setName("query").setDescription("Ship, item, port, skill, mine, weapon, etc.").setRequired(true)))
@@ -908,10 +909,6 @@ async function refreshLyricsPanels(roomId:string){
   for(const id of ids){const rec=await getEphemeral(id);if(!rec){await redis.srem(keys.lyricPanels(roomId),id);continue;}await editEphemeral(id,liveLyricsPanel(room,state,lyrics,rec.locale??room.language??"en-US"));}
 }
 
-client.once("clientReady",()=>{
-  const path=new URL("../../../tools/misfit/reactions.mjs",import.meta.url).href;
-  void import(path).then(m=>m.installReactions(client,redis)).catch(()=>console.warn("[misfit] Text reactions unavailable"));
-});
 client.once("clientReady",()=>startCourier(client,pool,guildId!,pbDashboardUrl(),sendBotDm));
 client.on("clientReady",async()=>{
   console.log(`Controller logged in as ${client.user?.tag}`); await syncCommands(); startEphemeralJanitor(); startFeedbackAutomation(client,guildId!);
@@ -1079,6 +1076,13 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
 client.on("interactionCreate",async interaction=>{
   pbLanguages.route(interaction);
   try{
+    if(interaction.isMessageContextMenuCommand()&&interaction.commandName==="Translate"){
+      await interaction.deferReply({flags:MessageFlags.Ephemeral});
+      const path=new URL("../../../tools/misfit/reactions.mjs",import.meta.url).href;
+      const {translateMessage}=await import(path);
+      await translateMessage(interaction,redis);
+      return;
+    }
     if(await pbOperations.interaction(interaction))return;
     // Signing up is always by role in one pop-up. 1-Click (old posts) and "Sign Up for ALL" open it straight away;
     // the old preferred-ships buttons just explain the change.

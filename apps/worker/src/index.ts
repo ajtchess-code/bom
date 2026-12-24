@@ -512,7 +512,7 @@ client.once("clientReady",async()=>{
   await publishEvent({type:"READY",workerId,userId:client.user!.id,username:client.user!.username});
   await redisSub.subscribe(voiceActivityChannel).catch(()=>{});redisSub.on("message",(channel:string,message:string)=>{if(channel===voiceActivityChannel)void applyVoiceActivity(message);});
   void commandLoop();
-  const voiceEnabled=process.env.MISFIT_ENABLED?.trim() || (process.env.SONIOX_API_KEY?.trim() ? "1" : "0");
+  const voiceEnabled=process.env.MISFIT_ENABLED?.trim() || "1";
   if(workerId!=="8" && /^(1|true|yes|on)$/i.test(voiceEnabled)){
     const bridge=new URL("../../../tools/misfit/worker.mjs",import.meta.url).href;
     void import(bridge).then(m=>{captionSession=m.start({
