@@ -16,10 +16,7 @@ jobs:
           C="setpts='if(eq(N,0),st(0,RTCTIME),0)*0+PTS+(ld(0)/1000000-$(date +%s))/TB'"
           D=",hwdownload,format=bgra,format=nv12"
           X="-t 5 -b:v 6M -maxrate 9M -bufsize 12M -g 120 -fps_mode vfr"
-          t plain -filter_complex "$G$D[v]" -map "[v]" -c:v libopenh264 $X a.ts
-          t clock -filter_complex "$G,$C$D[v]" -map "[v]" -c:v libopenh264 $X b.ts
-          t yuv420p -filter_complex "$G,hwdownload,format=bgra,format=yuv420p[v]" -map "[v]" -c:v libopenh264 $X c.ts
-          t setrange -filter_complex "$G,hwdownload,format=bgra,scale=out_range=tv:out_color_matrix=bt709,format=yuv420p[v]" -map "[v]" -c:v libopenh264 $X d.ts
-          t null -filter_complex "$G$D,showinfo[v]" -map "[v]" -t 1 -f null -
-          t mf -filter_complex "$G$D[v]" -map "[v]" -c:v h264_mf -hw_encoding 0 $X e.ts
+          for d in "d3d11va=x:0" "d3d11va=x:1" "d3d11va=x:,driver=warp" "d3d11va=x"; do t "$d" -init_hw_device "$d" -filter_hw_device x -filter_complex "$G,$C$D[v]" -map "[v]" -c:v libopenh264 $X a.ts; done
+          powershell -c "Get-CimInstance Win32_VideoController | Format-List Name,DriverVersion"
+          t gdi -f gdigrab -framerate 60 -i title=Probe -c:v libopenh264 $X -pix_fmt yuv420p g.ts
           ls -la *.ts; $F -hide_banner -h filter=gfxcapture | head -60
