@@ -134,7 +134,8 @@ async function removeGuild(guildId:string,job:string,plan:Awaited<ReturnType<typ
 /** The guilds that this member shares with others as an alliance leader. */
 export function ledGuilds(roles:string[],rules:Guild[]){return roles.includes(ALLIANCE.leader)?rules.filter(r=>roles.includes(r.roleId)):[];}
 const people=new Map<string,{at:number;list:Promise<any[]>}>();
-function recent(guildId:string,fresh=false){
+/** Everyone in the server, at most 20 seconds old. */
+export function recentMembers(guildId:string,fresh=false){
   const old=people.get(guildId);if(old&&!fresh&&Date.now()-old.at<20_000)return old.list;
   const list=everyone(guildId);people.set(guildId,{at:Date.now(),list});list.catch(()=>people.delete(guildId));return list;
 }
@@ -151,7 +152,7 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
   const latest=()=>many<any>(`SELECT id,action,role_id,prefix,actor_id,CASE WHEN status='RUNNING' AND updated_at<NOW()-INTERVAL '3 minutes' THEN 'FAILED' ELSE status END status,total,jsonb_array_length(removed) done,problem,created_at FROM alliance_guild_log WHERE guild_id=$1 ORDER BY created_at DESC LIMIT 12`,[guildId]);
   app.get('/v1/alliance/guilds',answer(async(req,reply)=>{
     if(!await requireAdmin(req,reply))return;
-    const [guilds,roles,members,log]=await Promise.all([allianceGuilds(guildId),discord(`/guilds/${guildId}/roles`),recent(guildId,true),latest()]);
+    const [guilds,roles,members,log]=await Promise.all([allianceGuilds(guildId),discord(`/guilds/${guildId}/roles`),recentMembers(guildId,true),latest()]);
     const byId=new Map<string,any>(roles.map((r:any)=>[String(r.id),r]));
     return {log,guilds:guilds.map(g=>{const holders=members.filter(m=>(m.roles??[]).includes(g.roleId)),role=byId.get(g.roleId);
       return {...g,name:role?.name??null,color:role?.color?`#${Number(role.color).toString(16).padStart(6,'0')}`:null,members:holders.length,leaders:holders.filter(m=>m.roles.includes(ALLIANCE.leader)).map(nameOf)};})};
@@ -187,7 +188,7 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
     if(!(await requireMember(req,reply))?.member)return;
     const me=await discord(`/guilds/${guildId}/members/${userId(req)}`),mine=ledGuilds((me.roles??[]).map(String),await prefixes(guildId));
     if(!mine.length)return reply.code(403).send({error:'alliance_leader_required',message:'This page is for alliance leaders who have the role of their guild.'});
-    const members=await recent(guildId);
+    const members=await recentMembers(guildId);
     return {me:userId(req),guilds:mine.map(g=>({...g,members:members.filter(m=>!m.user?.bot&&(m.roles??[]).includes(g.roleId)).map(m=>({id:String(m.user.id),name:nameOf(m),username:String(m.user.username??''),avatar:avatarOf(m),leader:m.roles.includes(ALLIANCE.leader),officer:m.roles.includes(ALLIANCE.officer)})).sort((a,b)=>a.name.localeCompare(b.name))}))};
   }));
   app.post('/v1/alliance/self',answer(async(req,reply)=>{

@@ -53,7 +53,7 @@ export async function sweepRecruitmentCompletion(client:any,guildId:string){
     // Freeze applicant writes while archival runs so no messages escape the transcript.
     await ch.permissionOverwrites.edit(a.user_id,{SendMessages:false,AttachFiles:false},'Application completed; transcript being archived');
     const batch=await ch.messages.fetch({limit:100,...(claim.transcript_cursor?{before:claim.transcript_cursor}:{})});
-    const rows=[...batch.values()].map((m:any)=>({id:m.id,at:m.createdAt.toISOString(),author:{id:m.author.id,name:m.author.tag},content:m.content,attachments:[...m.attachments.values()].map((v:any)=>({name:v.name,url:v.url})),embeds:m.embeds.map((v:any)=>v.toJSON())}));
+    const rows=[...batch.values()].map((m:any)=>({id:m.id,at:m.createdAt.toISOString(),author:{id:m.author.id,name:m.author.globalName??m.author.username,bot:m.author.bot},content:m.content,components:m.components.map((c:any)=>c.toJSON?.()??c),attachments:[...m.attachments.values()].map((v:any)=>({name:v.name,url:v.url})),embeds:m.embeds.map((v:any)=>v.toJSON())}));
     if(rows.length)await step(a.id,"transcript=transcript||$2::jsonb,transcript_cursor=$3",[JSON.stringify(rows),rows.at(-1)!.id]);
     if(batch.size===100){await step(a.id,'lease_until=NULL,next_attempt_at=now()');continue;}
    }

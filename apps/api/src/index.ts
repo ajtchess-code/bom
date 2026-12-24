@@ -1,4 +1,5 @@
 import {registerAllianceRoutes} from './alliance.js';
+import {registerRosterRoutes} from './roster.js';
 import {registerReplayPostRoutes} from './replayPosts.js';
 import {registerConfigDiagnostics} from './configDiagnostics.js';
 import {registerMusicSessionTools} from './musicSessionTools.js';
@@ -159,6 +160,7 @@ registerSecretSantaRoutes(app,{guildId,requireAdmin,userId});
 registerWinterEventRoutes(app,{guildId,requireMember,requireAdmin,userId,ports:PB_PORTS});
 registerFeatureRoutes(app,{guildId,requireMember,requireAdmin,requirePermission,userId});
 registerAllianceRoutes(app,{guildId,requireMember,requireAdmin,userId});
+registerRosterRoutes(app,{guildId,requireMember});
 registerReplayPostRoutes(app,{requireMember,userId});
 registerMusicDiscoveryRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerBanterRoutes(app,{guildId,requireAdmin,userId});

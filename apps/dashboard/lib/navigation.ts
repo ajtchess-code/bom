@@ -5,7 +5,7 @@
 import type { IconName } from "@/components/CommandIcon";
 
 export type Feature = "portBattles" | "wiki" | "recruitment" | "music" | "membership";
-export type Requirement = "admin" | "pbManager" | "allianceLeader";
+export type Requirement = "admin" | "pbManager" | "allianceLeader" | "recruiter";
 
 export type NavTab = {
   href: string;
@@ -17,7 +17,7 @@ export type NavTab = {
   match?: string[];
 };
 
-export type NavGroup = "" | "Battle" | "World" | "Guild" | "Customization" | "Other" | "Run the server";
+export type NavGroup = "" | "Battle" | "World" | "Guild" | "Alliance" | "Officer" | "Customization" | "Other" | "Run the server";
 
 export type NavSection = {
   key: string;
@@ -76,20 +76,13 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: "rankings", label: "Rankings", icon: "star", group: "World", tabs: [{ href: "/dashboard/rankings", label: "Rankings" }] },
   { key: "courier", label: "Courier", icon: "parcel", group: "World", tabs: [{ href: "/dashboard/courier", label: "Courier" }] },
   { key: "map", label: "World Map", icon: "map", group: "World", tabs: [{ href: "/dashboard/map", label: "World Map" }] },
-  {
-    key: "members",
-    label: "Members",
-    icon: "users",
-    group: "Guild",
-    tabs: [
-      { href: "/dashboard/members", label: "Roster & Profile", exact: true, feature: "membership" },
-      { href: "/dashboard/members/leave", label: "Leave of Absence", feature: "membership" },
-      { href: "/dashboard/recruitment", label: "Recruitment", feature: "recruitment" },
-    ],
-  },
-  { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
-  { key: "allianceSelf", label: "Alliance Self-Service", icon: "users", group: "Guild", requires: "allianceLeader", tabs: [{ href: "/dashboard/alliance", label: "Alliance Self-Service" }] },
+  { key: "members", label: "Members", icon: "users", group: "Guild", tabs: [{ href: "/dashboard/members", label: "Members", exact: true, feature: "membership" }] },
+  { key: "leave", label: "Leave of Absence", icon: "history", group: "Guild", tabs: [{ href: "/dashboard/members/leave", label: "Leave of Absence", feature: "membership" }] },
   { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
+  { key: "allianceRoster", label: "Alliance Roster", icon: "users", group: "Alliance", tabs: [{ href: "/dashboard/alliance/roster", label: "Alliance Roster", feature: "membership" }] },
+  { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Alliance", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
+  { key: "allianceSelf", label: "Alliance Self-Service", icon: "admin", group: "Alliance", requires: "allianceLeader", tabs: [{ href: "/dashboard/alliance", label: "Alliance Self-Service", exact: true }] },
+  { key: "recruitment", label: "Recruitment", icon: "queue", group: "Officer", requires: "recruiter", tabs: [{ href: "/dashboard/recruitment", label: "Recruitment", feature: "recruitment" }] },
   { key: "customization", label: "Custom Role", icon: "palette", group: "Customization", tabs: [{ href: "/dashboard/customization", label: "Custom Role", feature: "membership" }] },
   { key: "stickers", label: "Stickers", icon: "image", group: "Customization", tabs: [{ href: "/dashboard/stickers", label: "Stickers", feature: "membership" }] },
   { key: "emojis", label: "Emojis", icon: "smile", group: "Customization", tabs: [{ href: "/dashboard/emojis", label: "Emojis", feature: "membership" }] },
@@ -112,12 +105,13 @@ export type Viewer = {
   admin: boolean;
   pbManager: boolean;
   allianceLeader?: boolean;
+  recruiter?: boolean;
   featureFlags: Record<string, boolean | undefined>;
   season: "christmas" | null;
 };
 
 const allowed = (requires: Requirement | undefined, v: Viewer) =>
-  !requires || (requires === "admin" ? v.admin : requires === "allianceLeader" ? Boolean(v.allianceLeader) : v.pbManager || v.admin);
+  !requires || (requires === "admin" ? v.admin : requires === "allianceLeader" ? Boolean(v.allianceLeader) : requires === "recruiter" ? Boolean(v.recruiter) : v.pbManager || v.admin);
 
 export function tabMatches(tab: NavTab, pathname: string) {
   const prefixes = [tab.href, ...(tab.match ?? [])];

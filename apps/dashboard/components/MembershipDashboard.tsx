@@ -1,8 +1,6 @@
 "use client";
-import SavedViewControl from "./SavedViewControl";
-
-import { useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+// Membership settings and the approval queues (Admin > Membership).
+import { useEffect, useState } from "react";
 import CommandIcon from "./CommandIcon";
 import DiscordPreview from "./DiscordPreview";
 import { SaveBar } from "./DesignSystem";
@@ -11,8 +9,6 @@ import RoleTagPicker from "./RoleTagPicker";
 import SettingToggle from "./SettingToggle";
 import MediaRequestPanel from "./MediaRequestPanel";
 import AwayAdminPanel from "./AwayAdminPanel";
-
-type View = "roster" | "profile" | "admin";
 
 type ApiError = { message?: string; error?: string };
 async function api(path: string, init: RequestInit = {}) {
@@ -38,213 +34,21 @@ const hex = (n: any) =>
     .padStart(6, "0")
     .slice(-6)
     .toUpperCase()}`;
-const roleColor = (n: any) => (n ? `#${Number(n).toString(16).padStart(6, "0")}` : "#7d8597");
-const ordinal = (rate: string) =>
-  `${rate}${rate === "1" ? "st" : rate === "2" ? "nd" : rate === "3" ? "rd" : "th"} Rate`;
-
-function CaptainShipGallery({ captain, ships }: { captain: any; ships: any[] }) {
-  const index = new Map<string, any>(ships.map((s: any) => [String(s.name ?? "").toLowerCase(), s]));
-  const rates = [
-    ...new Set<string>([...Object.keys(captain.rates ?? {}), ...Object.keys(captain.ownedRates ?? {})]),
-  ].sort((a, b) => Number(a) - Number(b));
-  return (
-    <div className="captainShipGallery">
-      {rates.map((rate) => {
-        const owned: Array<string> = captain.ownedRates?.[rate] ?? [];
-        const playable: Array<string> = captain.rates?.[rate]?.ships ?? [];
-        const names = [...new Set<string>([...owned, ...playable])];
-        if (!names.length) return null;
-        return (
-          <section key={rate}>
-            <h4>
-              {rate} Rate · {names.length} hulls
-            </h4>
-            <div className="captainShipTiles">
-              {names.map((name) => {
-                const ship = index.get(name.toLowerCase());
-                return (
-                  <div className="captainShipTile" key={name} title={name}>
-                    <div>
-                      {ship?.image ? <img src={ship.image} alt="" loading="lazy" /> : <span>⛵</span>}
-                    </div>
-                    <b>{name}</b>
-                    <small>
-                      {owned.includes(name) ? "Owned" : "Playable"}
-                      {owned.includes(name) && playable.includes(name) ? " · Playable" : ""}
-                    </small>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        );
-      })}
-      {!rates.length && <p className="uiEmpty">No ships recorded.</p>}
-    </div>
-  );
-}
-
 export default function MembershipDashboard({
-  initialSummary,
   initialRoster,
-  catalogue,
   adminData,
   initialRequests,
-  initialView,
-  adminOnly = false,
 }: {
-  initialSummary: any;
-  initialRoster: any;
-  catalogue: any;
+  initialRoster: { groups?: { members: { id: string; name: string }[] }[] };
   adminData: any;
   initialRequests: any[];
-  initialView?: View;
-  adminOnly?: boolean;
 }) {
-  const routeParams = useSearchParams();
-  const admin = Boolean(adminData);
-  const queryView = typeof window !== "undefined" ? new URLSearchParams(location.search).get("view") : null;
-  const [view, setView] = useState<View>(
-    adminOnly
-      ? "admin"
-      : (initialView ??
-          (queryView === "profile" || queryView === "admin"
-            ? queryView
-            : "roster")),
-  );
-  useEffect(() => {
-    const member = routeParams.get("member");
-    if (member) {
-      setSearch(member);
-      setView("roster");
-    }
-  }, [routeParams]);
-  const [summary, setSummary] = useState(initialSummary),
-    [roster, setRoster] = useState(initialRoster),
-    [requests, setRequests] = useState(initialRequests);
+  const [requests, setRequests] = useState(initialRequests);
   const [adminMeta, setAdminMeta] = useState<any>(adminData),
     [adminState, setAdminState] = useState<any>(adminData?.settings ?? {});
   const [refreshingOptions, setRefreshingOptions] = useState(false),
-    [selectedShip, setSelectedShip] = useState("");
-  const [fleetShip, setFleetShip] = useState(""),
-    [fleetMode, setFleetMode] = useState<"owned" | "playable">("owned");
-  const [memberLayout, setMemberLayout] = useState<"cards" | "table">("cards"),
-    [notice, setNotice] = useState(""),
-    [search, setSearch] = useState(""),
-    [incompleteOnly, setIncompleteOnly] = useState(false),
-    [rosterScope, setRosterScope] = useState<"all" | "officers">("all");
-  const [captain, setCaptain] = useState(initialSummary.profile?.captain_name ?? ""),
-    [rank, setRank] = useState<number | string>(initialSummary.profile?.game_rank ?? "");
-  const [rates, setRates] = useState<any>(initialSummary.pbProfile?.rates ?? {}),
-    [owned, setOwned] = useState<any>(initialSummary.pbProfile?.owned_rates ?? {}),
-    [horn, setHorn] = useState(Boolean(initialSummary.pbProfile?.horn_preferred));
+    [notice, setNotice] = useState("");
   const discord = adminMeta?.discord ?? { roles: [], textChannels: [], categories: [] };
-  const ships = Array.isArray(catalogue?.ships) ? catalogue.ships : [];
-  const byRate = useMemo(() => {
-    const out: Record<string, any[]> = {};
-    for (const ship of ships) {
-      const rate = String(ship.rate ?? ship.rank ?? "");
-      if (!rate) continue;
-      (out[rate] ??= []).push(ship);
-    }
-    for (const list of Object.values(out)) list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    return out;
-  }, [ships]);
-  const shipNames = useMemo<string[]>(
-    () =>
-      [
-        ...new Set<string>(
-          (roster.members ?? [])
-            .flatMap((m: any) =>
-              Object.values(m.rates ?? {})
-                .flatMap((v: any) => v.ships ?? [])
-                .concat(Object.values(m.ownedRates ?? {}).flatMap((v: any) => v ?? [])),
-            )
-            .map(String),
-        ),
-      ].sort((a: string, b: string) => a.localeCompare(b)),
-    [roster],
-  );
-  const members = (roster.members ?? []).filter((m: any) => {
-    const q = search.trim().toLowerCase();
-    if (rosterScope === "officers" && !m.isOfficer) return false;
-    if (incompleteOnly && m.profileComplete) return false;
-    if (
-      selectedShip &&
-      !Object.values(m.rates ?? {}).some((v: any) => (v.ships ?? []).includes(selectedShip)) &&
-      !Object.values(m.ownedRates ?? {}).some((v: any) => (v ?? []).includes(selectedShip))
-    )
-      return false;
-    return (
-      !q ||
-      [m.userId, m.displayName, m.username, m.captainName, ...(m.roles ?? []).map((r: any) => r.name)].some(
-        (x: any) =>
-          String(x ?? "")
-            .toLowerCase()
-            .includes(q),
-      )
-    );
-  });
-  const guildShipNames = useMemo<string[]>(
-    () =>
-      [
-        ...new Set<string>(
-          (roster.members ?? [])
-            .flatMap((m: any) =>
-              fleetMode === "owned"
-                ? Object.values(m.ownedRates ?? {}).flatMap((list: any) => (Array.isArray(list) ? list : []))
-                : Object.values(m.rates ?? {}).flatMap((entry: any) =>
-                    Array.isArray(entry?.ships) ? entry.ships : [],
-                  ),
-            )
-            .map((ship: unknown): string => String(ship)),
-        ),
-      ].sort((a: string, b: string) => a.localeCompare(b)),
-    [roster, fleetMode],
-  );
-  const fleetMembers = members.filter(
-    (m: any) =>
-      !fleetShip ||
-      (fleetMode === "owned"
-        ? Object.values(m.ownedRates ?? {}).some(
-            (list: any) => Array.isArray(list) && list.includes(fleetShip),
-          )
-        : Object.values(m.rates ?? {}).some(
-            (entry: any) => Array.isArray(entry?.ships) && entry.ships.includes(fleetShip),
-          )),
-  );
-  const withoutGuildTag = (name: string) =>
-    String(name ?? "")
-      .replace(/^(?:\s*\[[^\]\r\n]+\]\s*)+/u, "")
-      .trim();
-  function exportShipOwners() {
-    if (!fleetShip) return;
-    const lines = [
-      ["Member", "Captain", "Ship", "Category"],
-      ...fleetMembers.map((m: any) => [
-        withoutGuildTag(m.displayName),
-        withoutGuildTag(m.captainName || ""),
-        fleetShip,
-        fleetMode,
-      ]),
-    ]
-      .map((row: string[]) => row.map((v: string) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","))
-      .join("\r\n");
-    const url = URL.createObjectURL(new Blob([lines], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `BOM-${fleetShip.replace(/[^a-z0-9-]+/gi, "-")}-${fleetMode}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-  const tabs: [View, string, string][] = adminOnly
-    ? []
-    : [
-        ["roster", "Guild Roster", "user"],
-        ["profile", "My Profile & Ships", "ship"],
-        ...(admin ? [["admin", "Membership Admin", "settings"] as [View, string, string]] : []),
-      ];
-
   async function refreshDiscordOptions() {
     setRefreshingOptions(true);
     try {
@@ -257,105 +61,21 @@ export default function MembershipDashboard({
       setRefreshingOptions(false);
     }
   }
-  async function refresh(includeAdmin = false) {
-    const jobs: [Promise<any>, Promise<any>, Promise<any>] = [
-      api("/summary"),
-      api("/roster"),
-      api("/custom-roles"),
-    ];
-    const [s, r, q] = await Promise.all(jobs);
-    setSummary(s);
-    setRoster(r);
+  async function refresh() {
+    const [q, meta] = await Promise.all([api("/custom-roles"), api("/settings")]);
     setRequests(q);
-    if (includeAdmin && admin) {
-      const meta = await api("/settings");
-      setAdminMeta(meta);
-      setAdminState(meta.settings ?? {});
-    }
-  }
-  function exportMemberShips() {
-    const clean = (v: any) =>
-      String(v ?? "")
-        .replace(/^(?:\s*\[[^\]]{2,12}\]\s*)+/g, "")
-        .trim();
-    const rows = [
-      ["Captain", "Discord ID", "Playable rates", "Owned rates"],
-      ...members.map((m: any) => [
-        clean(m.captainName || m.displayName),
-        m.userId,
-        Object.entries(m.rates ?? {})
-          .flatMap(([rate, data]: any) => ((data.ships ?? []) as string[]).map((ship) => `${ship} (${rate})`))
-          .join("; "),
-        Object.entries(m.ownedRates ?? {})
-          .flatMap(([rate, list]: any) => (list as string[]).map((ship) => `${ship} (${rate})`))
-          .join("; "),
-      ]),
-    ];
-    const csv = rows
-      .map((row) => row.map((v: any) => `"${String(v ?? "").replaceAll('"', '""')}"`).join(","))
-      .join("\r\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    a.download = selectedShip
-      ? `BOM-${selectedShip.replace(/[^a-z0-9-]/gi, "-")}-captains.csv`
-      : "BOM-guild-ship-roster.csv";
-    a.click();
-    URL.revokeObjectURL(a.href);
+    setAdminMeta(meta);
+    setAdminState(meta.settings ?? {});
   }
   function toast(message: string) {
     setNotice(message);
     window.setTimeout(() => setNotice((current) => (current === message ? "" : current)), 5500);
   }
-  async function saveProfile() {
-    try {
-      await api("/profile", {
-        method: "PUT",
-        body: JSON.stringify({
-          captainName: captain.trim() || null,
-          gameRank: rank === "" ? null : Number(rank),
-          ownedRates: owned,
-          rates,
-          hornPreferred: horn,
-        }),
-      });
-      toast("Profile and ship information saved.");
-      await refresh();
-    } catch (e: any) {
-      toast(e.message);
-    }
-  }
-  function toggleOwned(rate: string, name: string) {
-    setOwned((current: any) => {
-      const list = [...(current?.[rate] ?? [])],
-        has = list.includes(name);
-      return { ...current, [rate]: has ? list.filter((x: string) => x !== name) : [...list, name] };
-    });
-  }
-  function togglePlayable(rate: string, name: string) {
-    setRates((current: any) => {
-      const entry = current?.[rate] ?? { ships: [], preferred: [] },
-        has = (entry.ships ?? []).includes(name),
-        shipList = has ? entry.ships.filter((x: string) => x !== name) : [...(entry.ships ?? []), name],
-        preferred = has ? (entry.preferred ?? []).filter((x: string) => x !== name) : (entry.preferred ?? []);
-      return { ...current, [rate]: { ...entry, ships: shipList, preferred } };
-    });
-  }
-  function togglePreferred(rate: string, name: string) {
-    setRates((current: any) => {
-      const entry = current?.[rate] ?? { ships: [], preferred: [] };
-      if (!(entry.ships ?? []).includes(name)) return current;
-      const has = (entry.preferred ?? []).includes(name),
-        preferred = has
-          ? entry.preferred.filter((x: string) => x !== name)
-          : [...(entry.preferred ?? []), name].slice(-2);
-      return { ...current, [rate]: { ...entry, preferred } };
-    });
-  }
   async function decide(id: string, approved: boolean) {
     try {
       await api(`/custom-roles/${id}/decision`, { method: "POST", body: JSON.stringify({ approved }) });
       toast(`Role request ${approved ? "approved" : "declined"}.`);
-      await refresh(admin);
+      await refresh();
     } catch (e: any) {
       toast(e.message);
     }
@@ -383,7 +103,6 @@ export default function MembershipDashboard({
           allianceRoleId: adminState.alliance_role_id || null,
           memberConsoleChannelId: adminState.member_console_channel_id || null,
           rosterEnabled: Boolean(adminState.roster_enabled),
-          profileReminderRoleId: adminState.profile_reminder_role_id || null,
           officerRoleIds: adminState.officer_role_ids ?? [],
           leaveEnabled: Boolean(adminState.leave_enabled),
           leaveOfficerRoleId: adminState.leave_officer_role_id || null,
@@ -395,33 +114,15 @@ export default function MembershipDashboard({
         }),
       });
       toast("Membership settings saved. Discord panels will repair themselves automatically.");
-      await refresh(true);
-    } catch (e: any) {
-      toast(e.message);
-    }
-  }
-  async function remindIncomplete() {
-    const ids = (roster.members ?? [])
-      .filter((m: any) => !m.profileComplete)
-      .map((m: any) => m.userId)
-      .slice(0, 100);
-    if (!ids.length) {
-      toast("Every roster profile is complete.");
-      return;
-    }
-    try {
-      const result = await api("/remind", { method: "POST", body: JSON.stringify({ userIds: ids }) });
-      toast(
-        `Profile reminder sent to ${result.sent ?? ids.length} member${(result.sent ?? ids.length) === 1 ? "" : "s"}.`,
-      );
+      await refresh();
     } catch (e: any) {
       toast(e.message);
     }
   }
   const memberLabel = (id: string) =>
-    roster.members?.find((m: any) => String(m.userId) === String(id))?.displayName ?? id;
+    initialRoster.groups?.flatMap((g) => g.members).find((m) => m.id === String(id))?.name ?? id;
   const adminDirty = Boolean(
-    admin && JSON.stringify(adminState) !== JSON.stringify(adminMeta?.settings ?? {}),
+    JSON.stringify(adminState) !== JSON.stringify(adminMeta?.settings ?? {}),
   );
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("bom:dirty", { detail: { dirty: adminDirty } }));
@@ -432,340 +133,12 @@ export default function MembershipDashboard({
 
   return (
     <div className="membershipExperience">
-      {!adminOnly && (
-        <header className="membershipHeader">
-          <div>
-            <h1>Guild Members</h1>
-            <p>Roster profiles, ships, custom roles and member automation in one place.</p>
-          </div>
-          <div className="membershipStats">
-            <span>
-              <b>{roster.total ?? 0}</b>
-              <small>Members</small>
-            </span>
-            <span>
-              <b>{roster.incomplete ?? 0}</b>
-              <small>Profiles to update</small>
-            </span>
-          </div>
-        </header>
-      )}
       {notice && (
         <button className="notice membershipNotice" onClick={() => setNotice("")}>
           {notice}
         </button>
       )}
-      {!adminOnly && (
-        <nav className="membershipTabs">
-          {tabs.map(([key, label, icon]) => (
-            <button key={key} className={view === key ? "active" : ""} onClick={() => setView(key)}>
-              <CommandIcon name={icon as any} size={17} />
-              {label}
-            </button>
-          ))}
-        </nav>
-      )}
-
-      {view === "roster" && (
-        <>
-          <SavedViewControl
-            section="member-roster"
-            state={{ search, incompleteOnly, rosterScope, selectedShip, memberLayout }}
-            onApply={(s) => {
-              setSearch(new URLSearchParams(window.location.search).get("member") || String(s.search ?? ""));
-              setIncompleteOnly(s.incompleteOnly === true);
-              setRosterScope(s.rosterScope === "officers" ? "officers" : "all");
-              setSelectedShip(String(s.selectedShip ?? ""));
-              setMemberLayout(s.memberLayout === "table" ? "table" : "cards");
-            }}
-          />
-          <section className="membershipToolbar">
-            <label className="membershipSearch">
-              <CommandIcon name="search" size={17} />
-              <input
-                value={search}
-                onChange={(e: any) => setSearch(e.target.value)}
-                placeholder="Search member, captain, role…"
-              />
-            </label>
-            <div className="rosterScope" role="group" aria-label="Roster view">
-              <button className={rosterScope === "all" ? "active" : ""} onClick={() => setRosterScope("all")}>
-                All <span>{roster.total ?? 0}</span>
-              </button>
-              <button
-                className={rosterScope === "officers" ? "active" : ""}
-                onClick={() => setRosterScope("officers")}
-              >
-                Officers <span>{roster.officers ?? 0}</span>
-              </button>
-            </div>
-            <label className="checkLine">
-              <input
-                type="checkbox"
-                checked={incompleteOnly}
-                onChange={(e: any) => setIncompleteOnly(e.target.checked)}
-              />
-              Needs profile update
-            </label>
-            <label className="memberShipFilter">
-              Find captains by ship
-              <select value={selectedShip} onChange={(e) => setSelectedShip(e.target.value)}>
-                <option value="">Any ship</option>
-                {shipNames.map((ship) => (
-                  <option value={ship} key={ship}>
-                    {ship}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="memberViewSwitch">
-              <button
-                type="button"
-                className={memberLayout === "cards" ? "active" : ""}
-                onClick={() => setMemberLayout("cards")}
-              >
-                Cards
-              </button>
-              <button
-                type="button"
-                className={memberLayout === "table" ? "active" : ""}
-                onClick={() => setMemberLayout("table")}
-              >
-                Table
-              </button>
-            </div>
-            <button type="button" className="outlineButton" onClick={exportMemberShips}>
-              Export {selectedShip || "Ship Roster"} CSV
-            </button>
-            {summary.canRemind && (
-              <button className="secondaryAction" onClick={() => void remindIncomplete()}>
-                Remind incomplete profiles
-              </button>
-            )}
-          </section>
-          <div className="memberFleetExplorer">
-            <label>
-              Find captains by ship
-              <select value={fleetShip} onChange={(e) => setFleetShip(e.target.value)}>
-                <option value="">All guild ships</option>
-                {guildShipNames.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Ship category
-              <select
-                value={fleetMode}
-                onChange={(e) => {
-                  setFleetMode(e.target.value as "owned" | "playable");
-                  setFleetShip("");
-                }}
-              >
-                <option value="owned">Owned ships</option>
-                <option value="playable">Playable ships</option>
-              </select>
-            </label>
-            <span>
-              {fleetShip
-                ? `${fleetMembers.length} captains with ${fleetShip}`
-                : `${fleetMembers.length} members`}
-            </span>
-            <button className="outlineButton" disabled={!fleetShip} onClick={exportShipOwners}>
-              Export captain names · CSV
-            </button>
-          </div>
-          {memberLayout === "table" ? (
-            <div className="memberTableWrap">
-              <table className="memberTable">
-                <thead>
-                  <tr>
-                    <th>Member</th>
-                    <th>Captain</th>
-                    <th>Highest role</th>
-                    <th>Rank</th>
-                    <th>Ships</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {fleetMembers.map((m: any) => (
-                    <tr key={m.userId}>
-                      <td>{m.displayName}</td>
-                      <td>{m.captainName || "—"}</td>
-                      <td>{m.highestRole?.name ?? "Member"}</td>
-                      <td>{m.gameRank ?? "—"}</td>
-                      <td>
-                        <details className="memberShipDisclosure">
-                          <summary>Ships</summary>
-                          <CaptainShipGallery captain={m} ships={ships} />
-                        </details>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <section className="memberGrid">
-              {fleetMembers.map((m: any) => (
-                <article className="memberCard" key={m.userId}>
-                  <div className="memberIdentity">
-                    <span className="memberAvatar">
-                      {m.avatarUrl ? <img src={m.avatarUrl} alt="" /> : <CommandIcon name="user" size={24} />}
-                    </span>
-                    <div>
-                      <h3>{m.displayName}</h3>
-                      <p>{m.captainName ? `Captain ${m.captainName}` : "Captain name not set"}</p>
-                    </div>
-                  </div>
-                  <div className="memberMeta">
-                    <span style={{ "--role-color": roleColor(m.highestRole?.color) } as any}>
-                      {m.highestRole?.name ?? "Member"}
-                    </span>
-                    {m.gameRank && <span>Rank {m.gameRank}</span>}
-                    <span className={m.profileComplete ? "complete" : "attention"}>
-                      {m.profileComplete ? "Profile complete" : "Needs update"}
-                    </span>
-                  </div>
-                  <div className="memberFleet">
-                    {Object.keys(m.rates ?? {})
-                      .sort((a, b) => Number(a) - Number(b))
-                      .map((rate: string) => (
-                        <span key={rate}>
-                          <b>{ordinal(rate)}</b>
-                          <small>
-                            {(m.rates?.[rate]?.ships ?? []).length} playable ·{" "}
-                            {(m.ownedRates?.[rate] ?? []).length} owned
-                          </small>
-                        </span>
-                      ))}
-                  </div>
-                  <details className="memberShipDisclosure">
-                    <summary>Ships</summary>
-                    <CaptainShipGallery captain={m} ships={ships} />
-                  </details>
-                </article>
-              ))}
-              {!fleetMembers.length && <div className="emptyMembership">No members match these filters.</div>}
-            </section>
-          )}
-          {view === "roster" && memberLayout === "table" && !fleetMembers.length && (
-            <div className="emptyMembership">No members match these filters.</div>
-          )}
-        </>
-      )}
-
-      {view === "profile" && (
-        <section className="profileWorkspace">
-          <article className="membershipPanel profileBasics">
-            <header>
-              <div>
-                <span className="eyebrow">CAPTAIN PROFILE</span>
-                <h2>My Profile & Ships</h2>
-                <p>This profile feeds the Guild Roster and your existing Port Battle ship preferences.</p>
-              </div>
-            </header>
-            <div className="profileFieldGrid">
-              <label>
-                Captain / IGN
-                <input
-                  value={captain}
-                  onChange={(e: any) => setCaptain(e.target.value)}
-                  maxLength={80}
-                  placeholder="Your World of Sea Battles name"
-                />
-              </label>
-              <label>
-                Game rank
-                <select value={rank} onChange={(e: any) => setRank(e.target.value)}>
-                  <option value="">Choose rank</option>
-                  {Array.from({ length: 16 }, (_, i) => 15 + i).map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="checkLine">
-                <input type="checkbox" checked={horn} onChange={(e: any) => setHorn(e.target.checked)} />
-                <span>
-                  <b>Prefer Horn duty</b>
-                  <small>Shown to Port Battle officers.</small>
-                </span>
-              </label>
-            </div>
-          </article>
-          <article className="membershipPanel fleetProfile">
-            <header>
-              <h2>Ships</h2>
-              <p>
-                <b>Owned</b> tracks your collection. <b>Playable</b> and <b>Preferred</b> stay connected to
-                Port Battles; each rate supports up to two Preferred ships.
-              </p>
-            </header>
-            {Object.keys(byRate)
-              .filter((x) => Number(x) >= 1 && Number(x) <= 7)
-              .sort((a, b) => Number(a) - Number(b))
-              .map((rate: string) => (
-                <details key={rate} open={Number(rate) <= 3}>
-                  <summary>
-                    {ordinal(rate)} <small>{byRate[rate].length} ships</small>
-                  </summary>
-                  <div className="shipProfileTable">
-                    <div className="shipProfileHead">
-                      <span>Ship</span>
-                      <span>Owned</span>
-                      <span>Playable</span>
-                      <span>Preferred</span>
-                    </div>
-                    {byRate[rate].map((ship: any) => {
-                      const name = String(ship.name),
-                        isOwned = (owned?.[rate] ?? []).includes(name),
-                        playable = (rates?.[rate]?.ships ?? []).includes(name),
-                        preferred = (rates?.[rate]?.preferred ?? []).includes(name),
-                        image = ship.image ?? ship.imageUrl ?? ship.image_url;
-                      return (
-                        <div className="shipProfileRow" key={ship.id ?? name}>
-                          <span>
-                            {image ? <img src={image} alt="" /> : null}
-                            <b>{name}</b>
-                          </span>
-                          <input
-                            aria-label={`${name} owned`}
-                            type="checkbox"
-                            checked={isOwned}
-                            onChange={() => toggleOwned(rate, name)}
-                          />
-                          <input
-                            aria-label={`${name} playable`}
-                            type="checkbox"
-                            checked={playable}
-                            onChange={() => togglePlayable(rate, name)}
-                          />
-                          <input
-                            aria-label={`${name} preferred`}
-                            type="checkbox"
-                            checked={preferred}
-                            disabled={!playable}
-                            onChange={() => togglePreferred(rate, name)}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </details>
-              ))}
-          </article>
-          <div className="stickySave">
-            <button className="primaryAction" onClick={() => void saveProfile()}>
-              Save Profile & Ships
-            </button>
-          </div>
-        </section>
-      )}
-
-      {view === "admin" && admin && (
-        <section className="membershipAdmin">
+      <section className="membershipAdmin">
           <article className="membershipPanel welcomeAdminCard">
             <header>
               <span className="eyebrow">WELCOME SYSTEM</span>
@@ -922,7 +295,7 @@ export default function MembershipDashboard({
               <h2>Guild Membership & Discord Control Desk</h2>
               <p>
                 Choose the roster role and the channel that owns the persistent BOM Control Desk. The desk
-                combines Leave, Discord-role requests, profiles/roster and Music controls, and automatically
+                combines Leave, Discord-role requests, the roster and Music controls, and automatically
                 stays at the bottom of the channel.
               </p>
             </header>
@@ -1115,24 +488,6 @@ export default function MembershipDashboard({
                 </small>
               </label>
               <label>
-                Profile reminder role
-                <DiscordOptionsSelect
-                  onRefresh={() => void refreshDiscordOptions()}
-                  refreshing={refreshingOptions}
-                  value={adminState.profile_reminder_role_id ?? ""}
-                  onChange={(e: any) =>
-                    setAdminState({ ...adminState, profile_reminder_role_id: e.target.value || null })
-                  }
-                >
-                  <option value="">Dashboard admins</option>
-                  {discord.roles.map((r: any) => (
-                    <option value={r.id} key={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </DiscordOptionsSelect>
-              </label>
-              <label>
                 Officer roster roles
                 <RoleTagPicker
                   roles={discord.roles}
@@ -1140,7 +495,7 @@ export default function MembershipDashboard({
                   onChange={(ids) => setAdminState({ ...adminState, officer_role_ids: ids })}
                   onRefresh={() => void refreshDiscordOptions()}
                 />
-                <small>Select the Discord ranks that belong in the Officers roster view.</small>
+                <small>Members with one of these are marked as officers in the roster.</small>
               </label>
             </div>
           </article>
@@ -1250,8 +605,7 @@ export default function MembershipDashboard({
             onSave={() => void saveSettings()}
             onReset={() => setAdminState(adminMeta?.settings ?? {})}
           />
-        </section>
-      )}
+      </section>
     </div>
   );
 }
