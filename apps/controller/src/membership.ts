@@ -23,6 +23,7 @@ import {
   TextInputBuilder,TextInputStyle,UserSelectMenuBuilder
 } from 'discord.js';
 import {allianceButton} from './alliance.js';
+import {LANGUAGES} from './recruitmentText.js';
 import {db,many,oneOrNone} from '@bom/db';
 
 const guildId=process.env.DISCORD_GUILD_ID??'';
@@ -180,18 +181,22 @@ function welcomeButtons(s:any,recruitmentEnabled=false){
   return row;
 }
 
+/** The same button in five languages. The one that is pressed decides the language of the application. */
+function applyButtons(){return new ActionRowBuilder<ButtonBuilder>().addComponents(...LANGUAGES.map(l=>new ButtonBuilder().setStyle(ButtonStyle.Secondary).setEmoji(l.flag).setLabel(l.apply).setCustomId(`recruitment:open:${l.code}`)));}
+
 async function refreshWelcomePanelNow(client:any,member:any|null=null,force=false){
   const s=await settings();if(!s?.welcome_enabled||!s?.welcome_channel_id)return null;const guild=client.guilds.cache.get(guildId);if(!guild)return null;const channel=await guild.channels.fetch(String(s.welcome_channel_id)).catch(()=>null);if(!channel||!channel.isTextBased()||channel.isDMBased?.())return null;await cleanupLegacyWelcomePinNotices(channel,client);
   const {existing,hasNewer}=await welcomePanelPosition(channel,s.welcome_panel_message_id);
   if(existing?.pinned)await existing.unpin('Welcome panel uses soft-sticky placement').catch(()=>{});
   // Routine sweeps do not regenerate artwork or repost an already-last panel.
-  // A panel from before the alliance button is drawn again once.
-  const current=!existing||JSON.stringify((existing.components??[]).map((c:any)=>c.toJSON?.()??c)).includes('alliance:start');
+  const recruitment=await oneOrNone<any>(`SELECT enabled FROM recruitment_settings WHERE guild_id=$1`,[guildId]).catch(()=>null);
+  const recruitmentOn=Boolean(recruitment?.enabled);
+  // A panel with older buttons is drawn again once.
+  const current=!existing||JSON.stringify((existing.components??[]).map((c:any)=>c.toJSON?.()??c)).includes(recruitmentOn?'recruitment:open:zh':'alliance:start');
   if(existing&&!hasNewer&&!force&&current)return existing;
   let joiner=member;if(!joiner&&s.welcome_last_joiner_id)joiner=await guild.members.fetch(String(s.welcome_last_joiner_id)).catch(()=>null);
   const banner=await renderWelcomeBanner(joiner,s),file=new AttachmentBuilder(banner,{name:WELCOME_RENDERER_FILE});
-  const recruitment=await oneOrNone<any>(`SELECT enabled FROM recruitment_settings WHERE guild_id=$1`,[guildId]).catch(()=>null);
-  const container:any={type:17,accent_color:0xD9AA3C,components:[{type:12,items:[{media:{url:`attachment://${WELCOME_RENDERER_FILE}`},description:`Welcome ${String(joiner?.displayName??s?.welcome_last_joiner_name??'Captain')} to Band of Misfits`}]} ,welcomeButtons(s,Boolean(recruitment?.enabled)).toJSON()]};
+  const container:any={type:17,accent_color:0xD9AA3C,components:[{type:12,items:[{media:{url:`attachment://${WELCOME_RENDERER_FILE}`},description:`Welcome ${String(joiner?.displayName??s?.welcome_last_joiner_name??'Captain')} to Band of Misfits`}]} ,welcomeButtons(s,recruitmentOn).toJSON(),...(recruitmentOn?[applyButtons().toJSON()]:[])]};
   const payload={flags:MessageFlags.IsComponentsV2,components:[container],files:[file],allowedMentions:{parse:[]}};
   // Settings/manual refreshes edit in place if channel order has not changed.
   if(existing&&!hasNewer)return existing.edit({...payload,content:null,embeds:[],attachments:[]});

@@ -2,8 +2,13 @@ import {sendBotDm} from './dmDelivery.js';
 
 import {db,many,oneOrNone} from '@bom/db';
 import {canDiscordDm} from './notifications.js';
+import {notice} from './recruitmentPanels.js';
+import {asLang,words} from './recruitmentText.js';
+import {translated} from './recruitmentTranslate.js';
 const terminal=['ACCEPTED','DECLINED','WITHDRAWN','CLOSED'];
 const fail=(e:any)=>String(e?.message??e).slice(0,1500);
+/** What the recruiter wrote. When the applicant withdrew, there is nothing to add. */
+const reasonFor=(a:any)=>a.status==='WITHDRAWN'?'':String(a.decision_reason??'');
 async function channel(guild:any,id:string){try{return await guild.channels.fetch(id);}catch(e:any){if(Number(e.code)===10003)return null;throw e;}}
 async function step(appId:string,patch:string,args:any[]=[]){await db.query(`UPDATE recruitment_completion_jobs SET ${patch},updated_at=now() WHERE application_id=$1`,[appId,...args]);}
 export async function sweepRecruitmentCompletion(client:any,guildId:string){
@@ -35,7 +40,7 @@ export async function sweepRecruitmentCompletion(client:any,guildId:string){
    await step(a.id,"role_state='COMPLETE'");
   }
   if(claim.dm_state==='PENDING'){
-   let state='SENT';try{if(await canDiscordDm(String(a.user_id),'recruitment')){const u=await client.users.fetch(a.user_id);await sendBotDm(u,`**Application ${a.status.toLowerCase()}**\n${a.status==='ACCEPTED'?`Welcome to ${a.target_guild_tag==='BoM'?'BoM 2':'BOM'}!\n`:''}${a.decision_reason??''}\n${process.env.PUBLIC_DASHBOARD_URL??'https://dashboard.bandofmisfits.org'}/dashboard/recruitment`);}else state='SUPPRESSED';}catch(e){state='FAILED';await db.query(`INSERT INTO recruitment_application_events(application_id,event_type,visibility,message) VALUES($1,'delivery.failed','INTERNAL',$2)`,[a.id,fail(e)]);}
+   let state='SENT';try{if(await canDiscordDm(String(a.user_id),'recruitment')){const u=await client.users.fetch(a.user_id);const w=words(a.language),said=reasonFor(a),reason=asLang(a.language)==='en'?said:await translated(said,asLang(a.language))??said;await sendBotDm(u,`**${(w as any)[a.status]}**${reason?`\n${reason}`:''}`);}else state='SUPPRESSED';}catch(e){state='FAILED';await db.query(`INSERT INTO recruitment_application_events(application_id,event_type,visibility,message) VALUES($1,'delivery.failed','INTERNAL',$2)`,[a.id,fail(e)]);}
    await step(a.id,'dm_state=$2',[state]);
   }
   // Remove any interview voice rooms for this application.
@@ -53,12 +58,12 @@ export async function sweepRecruitmentCompletion(client:any,guildId:string){
     if(batch.size===100){await step(a.id,'lease_until=NULL,next_attempt_at=now()');continue;}
    }
    await step(a.id,"transcript_state='COMPLETE',delete_after=now()+($2::text||' seconds')::interval,status='COUNTDOWN'",[Number(s?.cleanup_delay_seconds??60)]);
-   if(ch)await ch.send({content:`Application ${a.status.toLowerCase()}. The transcript is preserved in the recruiter dashboard. This ticket will be deleted in ${Number(s?.cleanup_delay_seconds??60)} seconds. Staff can cancel deletion in the dashboard.`,allowedMentions:{parse:[]}});
+   if(ch){const w=words(a.language),said=reasonFor(a),reason=asLang(a.language)==='en'?said:await translated(said,asLang(a.language))??said;await ch.send(notice(`**${(w as any)[a.status]}**${reason?`\n${reason}`:''}\n${w.deleted(Number(s?.cleanup_delay_seconds??60))}`));}
 
    await step(a.id,'lease_until=NULL,next_attempt_at=now()+interval \'10 seconds\'');continue;
   }
   if(claim.archive_state!=='COMPLETE'){
-   if(s?.archive_channel_id){const archive=await channel(guild,s.archive_channel_id);if(!archive?.isTextBased())throw new Error('Recruitment archive channel is unavailable.');await archive.send({content:`Application ${a.id} · ${a.status} · transcript retained in the recruiter dashboard.`,allowedMentions:{parse:[]}});}
+   if(s?.archive_channel_id){const archive=await channel(guild,s.archive_channel_id);if(!archive?.isTextBased())throw new Error('Recruitment archive channel is unavailable.');await archive.send({content:`Application ${a.id} · ${a.status} · transcript kept.`,allowedMentions:{parse:[]}});}
    await step(a.id,"archive_state='COMPLETE'");
   }
   const fresh=await oneOrNone<any>('SELECT * FROM recruitment_completion_jobs WHERE application_id=$1',[a.id]);
