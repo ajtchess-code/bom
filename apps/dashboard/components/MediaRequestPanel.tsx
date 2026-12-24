@@ -7,48 +7,11 @@ const kinds: Record<Kind, string> = {
   STICKER: "Sticker",
   SOUNDBOARD: "Soundboard clip",
 };
-async function readMedia(file: File, kind: Kind) {
-  const max = kind === "SOUNDBOARD" ? 512 * 1024 : kind === "ANIMATED_EMOJI" ? 1024 * 1024 : 1024 * 1024;
-  if (file.size > max) throw new Error(`File exceeds the ${Math.round(max / 1024)} KiB upload limit.`);
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  if (kind === "ANIMATED_EMOJI" && file.type !== "image/gif")
-    throw new Error("Animated emoji requires a GIF file.");
-  if (kind === "SOUNDBOARD" && file.type !== "audio/mpeg")
-    throw new Error("Soundboard requires an MP3 file under 512 KiB and five seconds.");
-  if (kind === "EMOJI" || kind === "STICKER") {
-    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type))
-      throw new Error("Choose a PNG, JPEG, WebP or GIF image.");
-    const blobUrl = URL.createObjectURL(file);
-    try {
-      const image = new Image();
-      await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error("Could not decode image."));
-        image.src = blobUrl;
-      });
-      const edge = kind === "STICKER" ? 320 : 128,
-        scale = Math.min(edge / image.naturalWidth, edge / image.naturalHeight),
-        canvas = document.createElement("canvas");
-      canvas.width = edge;
-      canvas.height = edge;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Image conversion unavailable.");
-      ctx.clearRect(0, 0, edge, edge);
-      ctx.drawImage(
-        image,
-        (edge - image.naturalWidth * scale) / 2,
-        (edge - image.naturalHeight * scale) / 2,
-        image.naturalWidth * scale,
-        image.naturalHeight * scale,
-      );
-      return { data: canvas.toDataURL("image/png").split(",")[1], mime: "image/png" };
-    } finally {
-      URL.revokeObjectURL(blobUrl);
-    }
-  }
+async function readSound(file: File) {
+  if (file.type !== "audio/mpeg" || file.size > 512 * 1024) throw new Error("Choose an MP3 under 512 KB and five seconds.");
   let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return { data: btoa(binary), mime: file.type };
+  for (const byte of new Uint8Array(await file.arrayBuffer())) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 async function api(path: string, init: RequestInit = {}) {
   const r = await fetch(`/api/internal/membership/media-requests${path}`, {
@@ -61,16 +24,11 @@ async function api(path: string, init: RequestInit = {}) {
   return json;
 }
 export default function MediaRequestPanel({ admin = false }: { admin?: boolean }) {
-  const [selectedKinds, setSelectedKinds] = useState<Kind[]>(["EMOJI"]),
-    [kind, setKind] = useState<Kind>("EMOJI"),
-    [name, setName] = useState(""),
-    [description, setDescription] = useState(""),
-    [tags, setTags] = useState("🏴‍☠️"),
+  const [name, setName] = useState(""),
     [file, setFile] = useState<File | null>(null),
     [list, setList] = useState<any[]>([]),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
-    [preview, setPreview] = useState(""),
     [notes, setNotes] = useState<Record<string, string>>({});
   async function refresh() {
     try {
@@ -81,59 +39,18 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
   }
   useEffect(() => {
     void refresh();
-    const value = new URLSearchParams(location.search).get("type")?.toUpperCase() as Kind;
-    if (value && ["EMOJI", "ANIMATED_EMOJI", "STICKER", "SOUNDBOARD"].includes(value)) {
-      setKind(value);
-      setSelectedKinds([value]);
-    }
   }, []);
-  useEffect(() => {
-    if (!file) {
-      setPreview("");
-      return;
-    }
-    if (!file.type.startsWith("image/")) {
-      setPreview("");
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
   async function submit() {
-    if (!file || !name.trim() || !selectedKinds.length) return;
+    if (!file || name.trim().length < 2) return;
     setBusy(true);
-    let remaining = [...selectedKinds];
     try {
-      const prepared = await Promise.all(
-        selectedKinds.map(async (kind) => ({ kind, ...(await readMedia(file, kind)) })),
-      );
-      for (const media of prepared) {
-        await api("", {
-          method: "POST",
-          body: JSON.stringify({
-            kind: media.kind,
-            name: name.trim(),
-            description,
-            tags,
-            mime: media.mime,
-            data: media.data,
-          }),
-        });
-        remaining = remaining.filter((k) => k !== media.kind);
-        setSelectedKinds(remaining);
-      }
+      await api("", { method: "POST", body: JSON.stringify({ kind: "SOUNDBOARD", name: name.trim(), data: await readSound(file) }) });
       setName("");
       setFile(null);
-      setSelectedKinds(["EMOJI"]);
-      setKind("EMOJI");
-      setNotice("All requested media types sent for separate Admiralty approval.");
+      setNotice("Sent to Admiralty for approval.");
       await refresh();
     } catch (e: any) {
-      setNotice(
-        `${e.message} ${remaining.length < selectedKinds.length ? "Some requests were already submitted. Retry submits only the remaining types." : ""}`,
-      );
-      await refresh();
+      setNotice(e.message);
     } finally {
       setBusy(false);
     }
@@ -158,92 +75,28 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
   return (
     <section className="membershipPanel mediaRequestsPanel">
       <header>
-        <span className="eyebrow">GUILD EXPRESSIONS</span>
-        <h2>{admin ? "Admiralty Media Approval Queue" : "Request an Emoji, Sticker or Soundboard Clip"}</h2>
+        <h2>{admin ? "Admiralty Media Approval Queue" : "Request a soundboard clip"}</h2>
         <p>
           {admin
             ? "Review and publish submissions to Discord. Uploads are never published before you approve them."
-            : "Submit a Discord-ready image or sound. The dashboard centers and scales supported images; Admiralty reviews each request."}
+            : "Send a short MP3. Admiralty listens to it before it is added."}
         </p>
       </header>
       {!admin && (
         <div className="mediaRequestForm">
-          <fieldset>
-            <legend>Requested Media Types · Select All That Apply</legend>
-            {(Object.keys(kinds) as Kind[]).map((v) => (
-              <label className="checkLine" key={v}>
-                <input
-                  type="checkbox"
-                  checked={selectedKinds.includes(v)}
-                  onChange={(e) => {
-                    const next = e.target.checked
-                      ? [...selectedKinds, v]
-                      : selectedKinds.filter((k) => k !== v);
-                    setSelectedKinds(next);
-                    setKind(
-                      next.includes("SOUNDBOARD")
-                        ? "SOUNDBOARD"
-                        : next.includes("ANIMATED_EMOJI")
-                          ? "ANIMATED_EMOJI"
-                          : (next[0] ?? "EMOJI"),
-                    );
-                  }}
-                />
-                {kinds[v]}
-              </label>
-            ))}
-            <small>
-              One image can become both an emoji and a sticker. Submit audio separately from images.
-            </small>
-          </fieldset>
           <label>
             Name
-            <input
-              value={name}
-              maxLength={32}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="my_ship_emoji"
-            />
+            <input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="ex: broadside" />
           </label>
           <label>
-            Upload file
-            <input
-              type="file"
-              accept={
-                kind === "ANIMATED_EMOJI"
-                  ? "image/gif"
-                  : kind === "SOUNDBOARD"
-                    ? "audio/mpeg"
-                    : "image/png,image/jpeg,image/webp,image/gif"
-              }
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            />
-            {preview && <img className="mediaRequestPreview" src={preview} alt="Selected upload preview" />}
+            MP3, at most five seconds and 512 KB
+            <input type="file" accept="audio/mpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </label>
-          {selectedKinds.includes("STICKER") && (
-            <label>
-              Sticker tags
-              <input value={tags} onChange={(e) => setTags(e.target.value)} />
-            </label>
-          )}
-          <label className="mediaFormSpan">
-            Description (optional)
-            <textarea
-              rows={2}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={100}
-            />
-          </label>
-          <p className="mediaFormSpan muted">
-            Images are centered into {kind === "STICKER" ? "320×320" : "128×128"} pixels. Animated GIFs are
-            resized while retaining motion. Soundboard clips must be MP3, at most five seconds and 512 KiB.
-          </p>
           <button
             type="button"
             className="goldButton"
             onClick={() => void submit()}
-            disabled={busy || !file || !name.trim() || !selectedKinds.length}
+            disabled={busy || !file || name.trim().length < 2}
           >
             {busy ? "Submitting…" : "Send for approval"}
           </button>
@@ -261,7 +114,7 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
             Refresh
           </button>
         </div>
-        {(admin ? pending : list).map((r) => (
+        {(admin ? pending : list.filter((r) => r.kind === "SOUNDBOARD")).map((r) => (
           <article key={r.id}>
             <span>
               <b>
@@ -318,8 +171,8 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
             )}
           </article>
         ))}
-        {!(admin ? pending : list).length && (
-          <p className="muted">{admin ? "No submissions awaiting approval." : "No media requests yet."}</p>
+        {!(admin ? pending : list.filter((r) => r.kind === "SOUNDBOARD")).length && (
+          <p className="muted">{admin ? "No submissions awaiting approval." : "No requests yet."}</p>
         )}
       </div>
     </section>

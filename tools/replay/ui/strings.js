@@ -53,7 +53,7 @@ const WORDS = {
   folder: ["Clip folder", "클립 폴더", "Carpeta de clips", "Папка клипов", "片段文件夹"],
   share: ["Make a share link for every clip", "모든 클립에 공유 링크 만들기", "Crear un enlace para cada clip", "Создавать ссылку для каждого клипа", "为每个片段创建分享链接"],
   shareHint: ["Anyone with the link can watch. The full clip plays from this computer while it is on.", "링크가 있으면 누구나 볼 수 있습니다. 전체 클립은 이 컴퓨터가 켜져 있을 때 재생됩니다.", "Cualquiera con el enlace puede verlo. El clip completo se reproduce desde este equipo mientras esté encendido.", "Смотреть может любой, у кого есть ссылка. Полный клип доступен, пока включён этот компьютер.", "任何有链接的人都能观看。完整片段在这台电脑开机时播放。"],
-  accent: ["Discord embed colour", "디스코드 임베드 색상", "Color en Discord", "Цвет в Discord", "Discord 嵌入颜色"],
+  accent: ["Discord embed color", "디스코드 임베드 색상", "Color en Discord", "Цвет в Discord", "Discord 嵌入颜色"],
   startup: ["Start with the computer", "컴퓨터를 켤 때 시작", "Iniciar con el equipo", "Запускать вместе с компьютером", "开机时启动"],
   game: ["Other game program", "다른 게임 프로그램", "Otro programa del juego", "Другая программа игры", "其他游戏程序"],
   gameHint: ["Only if the game is not found. Program name or window title.", "게임을 찾지 못할 때만 입력하세요. 프로그램 이름 또는 창 제목.", "Solo si no se encuentra el juego. Nombre del programa o título de la ventana.", "Только если игра не найдена. Имя программы или заголовок окна.", "仅在找不到游戏时填写。程序名或窗口标题。"],

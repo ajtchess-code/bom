@@ -2,9 +2,10 @@ import {discordDmsMuted} from '@bom/db';
 import {sendApiDm} from './dmDelivery.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import sharp from 'sharp';
 import {db,many,oneOrNone} from '@bom/db';
 import {discordAccess,discordContext,hasDashboardAdminAccess} from './authz.js';
+import {convertInBackground} from './media.js';
+import {HOLOGRAPHIC,checkNewName,customizationContext,emojiPicture,finishReview,forget,logApproval,postReview,roleColours,swatch} from './customization.js';
 import {checkAssignableRoles,getRoleAuthorityContext,validateRoleAuthority} from './roleAssign.js';
 import {collapseDuplicateLeadingTags,nicknameBase,proposedNickname} from './prefixHygiene.js';
 
@@ -29,7 +30,15 @@ async function settings(guildId:string){await db.query(`INSERT INTO membership_s
 async function reviewer(userId:string,guildId:string){if(await hasDashboardAdminAccess(userId))return true;const s=await settings(guildId),access=await discordAccess(userId);return Boolean(s?.custom_role_approval_role_id&&access.roles.includes(String(s.custom_role_approval_role_id)));}
 async function rosterManager(userId:string,guildId:string){if(await hasDashboardAdminAccess(userId))return true;const s=await settings(guildId),access=await discordAccess(userId);return Boolean(s?.profile_reminder_role_id&&access.roles.includes(String(s.profile_reminder_role_id)));}
 
-async function postRoleReview(guildId:string,request:any){const s=await settings(guildId);if(!s?.custom_role_approval_channel_id)return null;const body={content:s?.custom_role_approval_role_id?`<@&${s.custom_role_approval_role_id}>`:undefined,embeds:[{title:'Custom Role Request',color:0xD9AA3C,description:`**Member:** <@${request.user_id}>\n**Role name:** ${escapeDiscord(request.requested_name)}\n**Primary:** #${Number(request.primary_color).toString(16).padStart(6,'0').toUpperCase()}${request.secondary_color!=null?`\n**Secondary:** #${Number(request.secondary_color).toString(16).padStart(6,'0').toUpperCase()}`:''}${request.unicode_emoji?`\n**Icon:** ${request.unicode_emoji}`:''}`,footer:{text:'Band of Misfits · Membership'}}],components:[{type:1,components:[{type:2,style:3,label:'Approve',custom_id:`membership:role:approve:${request.id}`},{type:2,style:4,label:'Decline',custom_id:`membership:role:decline:${request.id}`}]}],allowed_mentions:{users:[request.user_id],roles:s?.custom_role_approval_role_id?[s.custom_role_approval_role_id]:[],parse:[]}};const msg=await discord(`/channels/${s.custom_role_approval_channel_id}/messages`,{method:'POST',body:JSON.stringify(body)});if(msg?.id)await db.query(`UPDATE custom_role_requests SET discord_message_id=$2,updated_at=NOW() WHERE id=$1`,[request.id,msg.id]);return msg?.id??null;}
+async function postRoleReview(guildId:string,request:any){
+  const s=await settings(guildId);if(!s?.custom_role_approval_channel_id)return null;
+  const icon=request.icon_data?Buffer.from(String(request.icon_data).split(',')[1],'base64'):null;
+  const id=await postReview(guildId,s,{kind:'role',id:request.id,userId:request.user_id,title:'Custom role request',
+    fields:[['Role name',escapeDiscord(request.requested_name)],['Color',roleColours(request).text],...(request.unicode_emoji?[['Icon',request.unicode_emoji]] as [string,string][]:[])],
+    colour:request.primary_color,thumbnail:icon,image:await swatch(roleColours(request).stops)});
+  if(id)await db.query(`UPDATE custom_role_requests SET discord_message_id=$2,review_channel_id=$3,updated_at=NOW() WHERE id=$1`,[request.id,id,s.custom_role_approval_channel_id]);
+  return id;
+}
 
 async function decideCustomRole(guildId:string,requestId:string,reviewerId:string,approved:boolean,note:string|null){
   const claimed=await db.query<any>(`UPDATE custom_role_requests SET status='PROCESSING',updated_at=NOW() WHERE guild_id=$1 AND id=$2 AND status='PENDING' RETURNING *`,[guildId,requestId]);
@@ -39,7 +48,7 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
     if(!existing)throw Object.assign(new Error('Role request not found.'),{statusCode:404});
     throw Object.assign(new Error(existing.status==='PROCESSING'?'Another officer is deciding this request. Refresh in a moment.':'This request has already been decided.'),{statusCode:409});
   }
-  let roleId:string|null=req.discord_role_id??null;
+  let roleId:string|null=req.discord_role_id??null,applied='';
   try{
     if(approved){
       const s=await settings(guildId);if(!s?.custom_roles_enabled)throw new Error('Custom role requests are disabled.');
@@ -47,11 +56,18 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
       const owned=await oneOrNone<any>(`SELECT discord_role_id FROM member_custom_roles WHERE guild_id=$1 AND user_id=$2`,[guildId,req.user_id]),roles:any[]=await discord(`/guilds/${guildId}/roles`);
       const duplicate=roles.find((r:any)=>String(r.name??'').trim().toLowerCase()===String(req.requested_name).trim().toLowerCase()&&String(r.id)!==String(owned?.discord_role_id??''));if(duplicate)throw Object.assign(new Error('Another Discord role already uses that name.'),{statusCode:409});
       const requestedPrimary=Number(req.primary_color)||0,requestedSecondary=req.secondary_color==null?null:Number(req.secondary_color);const reverse=req.gradient_direction==='RIGHT_TO_LEFT'&&requestedSecondary!=null;const first=reverse?requestedSecondary:requestedPrimary,second=reverse?requestedPrimary:requestedSecondary;
-      const rolePayload:any={name:req.requested_name,colors:{primary_color:first,secondary_color:second,tertiary_color:null},mentionable:false,hoist:false};if(req.icon_data)rolePayload.icon=req.icon_data;else if(req.unicode_emoji)rolePayload.unicode_emoji=req.unicode_emoji;
+      const rolePayload:any={name:req.requested_name,colors:req.tertiary_color!=null?HOLOGRAPHIC:{primary_color:first,secondary_color:second,tertiary_color:null},mentionable:false,hoist:false};if(req.icon_data)rolePayload.icon=req.icon_data;else if(req.unicode_emoji)rolePayload.unicode_emoji=req.unicode_emoji;
       const fallbackPayload:any={name:req.requested_name,color:requestedPrimary,mentionable:false,hoist:false};if(req.icon_data)fallbackPayload.icon=req.icon_data;else if(req.unicode_emoji)fallbackPayload.unicode_emoji=req.unicode_emoji;
-      const createRole=async()=>{let created:any;try{created=await discord(`/guilds/${guildId}/roles`,{method:'POST',body:JSON.stringify(rolePayload)});}catch{try{created=await discord(`/guilds/${guildId}/roles`,{method:'POST',body:JSON.stringify(fallbackPayload)});}catch{created=await discord(`/guilds/${guildId}/roles`,{method:'POST',body:JSON.stringify({name:req.requested_name,color:requestedPrimary,mentionable:false,hoist:false})});}}return String(created.id);};
-      if(owned?.discord_role_id&&roles.some((r:any)=>String(r.id)===String(owned.discord_role_id))){roleId=String(owned.discord_role_id);try{await discord(`/guilds/${guildId}/roles/${roleId}`,{method:'PATCH',body:JSON.stringify(rolePayload)});}catch{try{await discord(`/guilds/${guildId}/roles/${roleId}`,{method:'PATCH',body:JSON.stringify(fallbackPayload)});}catch{await discord(`/guilds/${guildId}/roles/${roleId}`,{method:'PATCH',body:JSON.stringify({name:req.requested_name,color:requestedPrimary,mentionable:false,hoist:false})});}}}
-      else roleId=await createRole();
+      // A custom role is only a look. Discord copies the permissions of @everyone unless it is told to give none.
+      // Without enough server boosts Discord refuses gradients or icons. Use as much as it allows, and say what was left out.
+      const attempts:[any,string][]=[[rolePayload,''],[fallbackPayload,'as one solid color, because the server cannot use gradients now'],[{name:req.requested_name,color:requestedPrimary,mentionable:false,hoist:false},'as one solid color without the icon, because the server cannot use them now']];
+      const existing=owned?.discord_role_id&&roles.some((r:any)=>String(r.id)===String(owned.discord_role_id))?String(owned.discord_role_id):null;
+      for(const [i,[payload,what]] of attempts.entries()){
+        try{
+          const done=await discord(existing?`/guilds/${guildId}/roles/${existing}`:`/guilds/${guildId}/roles`,{method:existing?'PATCH':'POST',body:JSON.stringify({...(existing&&i<2?{icon:null,unicode_emoji:null}:{}),...payload,permissions:'0'})});
+          roleId=existing??String(done.id);applied=what;break;
+        }catch(e){if(i===attempts.length-1)throw e;}
+      }
       if(s?.custom_role_anchor_role_id&&roleId){const anchor=roles.find((r:any)=>String(r.id)===String(s.custom_role_anchor_role_id));if(anchor&&Number(anchor.position)>1)await discord(`/guilds/${guildId}/roles`,{method:'PATCH',body:JSON.stringify([{id:roleId,position:Number(anchor.position)-1}])}).catch(()=>{});}
       if(roleId)await discord(`/guilds/${guildId}/members/${req.user_id}/roles/${roleId}`,{method:'PUT',body:''});
       await db.query(`INSERT INTO member_custom_roles(guild_id,user_id,discord_role_id,last_request_id) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,user_id) DO UPDATE SET discord_role_id=EXCLUDED.discord_role_id,last_request_id=EXCLUDED.last_request_id,updated_at=NOW()`,[guildId,req.user_id,roleId,requestId]);
@@ -61,36 +77,25 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
     await db.query(`UPDATE custom_role_requests SET status='PENDING',updated_at=NOW() WHERE id=$1 AND status='PROCESSING'`,[requestId]).catch(()=>{});
     throw err;
   }
-  await dm(req.user_id,approved?`Your **${req.requested_name}** custom role request was approved.${dashboard?`\n${dashboard}/dashboard/members`:''}`:`Your custom role request for **${req.requested_name}** was declined.${note?`\nReason: ${note}`:''}`);
-  if(req.discord_message_id){const s=await settings(guildId);if(s?.custom_role_approval_channel_id)await discord(`/channels/${s.custom_role_approval_channel_id}/messages/${req.discord_message_id}`,{method:'PATCH',body:JSON.stringify({content:`Custom role request **${approved?'approved':'declined'}** by <@${reviewerId}>.`,components:[],allowed_mentions:{parse:[]}})}).catch(()=>{});}
-  return {ok:true,status:approved?'APPROVED':'DECLINED',roleId};
+  await dm(req.user_id,approved?`Your **${req.requested_name}** custom role request was approved, and you have the role now.`:`Your custom role request for **${req.requested_name}** was declined.${note?`\nReason: ${note}`:''}`);
+  await finishReview(req.review_channel_id??(await settings(guildId))?.custom_role_approval_channel_id,req.discord_message_id,approved,reviewerId,note);
+  if(approved)await logApproval('role',{userId:req.user_id,reviewerId,title:'Custom role approved',colour:req.primary_color,
+    fields:[['Role',`<@&${roleId}>`],['Color',roleColours(req).text],...(req.unicode_emoji?[['Icon',req.unicode_emoji]] as [string,string][]:[]),...(applied?[['Applied',applied]] as [string,string][]:[])],
+    thumbnail:req.icon_data?Buffer.from(String(req.icon_data).split(',')[1],'base64'):null,image:await swatch(roleColours(req).stops)});
+  return {ok:true,status:approved?'APPROVED':'DECLINED',roleId,applied};
 }
 
 
-const MEDIA_KINDS=['EMOJI','ANIMATED_EMOJI','STICKER','SOUNDBOARD'] as const;
-type MediaKind=(typeof MEDIA_KINDS)[number];
-async function prepareGuildMedia(kind:MediaKind,mime:string,data:string){
-  const raw=Buffer.from(data,'base64');
-  if(raw.length===0||raw.length>1024*1024)throw new Error('File must be smaller than 1 MB before processing.');
-  const header=raw.subarray(0,12).toString('latin1');
-  if(kind==='ANIMATED_EMOJI'){
-    if(mime!=='image/gif'||!/^GIF8[79]a/.test(header))throw new Error('Animated emoji requires a valid GIF file.');
-    const metadata=await sharp(raw,{animated:true,limitInputPixels:12_000_000}).metadata();
-    if(Number(metadata.pages??1)>80)throw new Error('Animated emoji can contain at most 80 frames.');
-    const gif=await sharp(raw,{animated:true,limitInputPixels:12_000_000}).resize(128,128,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).gif({effort:5}).toBuffer();
-    if(gif.length>256*1024)throw new Error('Converted GIF is too large; use a shorter animation or fewer colors (256 KiB limit).');
-    return {bytes:gif,mime:'image/gif'};
-  }
-  if(kind==='SOUNDBOARD'){
-    if(mime!=='audio/mpeg'||(!header.startsWith('ID3')&&!/^\xff[\xfb\xf3\xf2]/.test(header))||raw.length>512*1024)throw new Error('Soundboard clips must be MP3 under 512 KiB (5 seconds max).');
-    return {bytes:raw,mime:'audio/mpeg'};
-  }
-  if(!['image/png','image/jpeg','image/webp'].includes(mime))throw new Error('Upload a PNG, JPEG, or WebP image.');
-  const edge=kind==='STICKER'?320:128;
-  const image=await sharp(raw,{limitInputPixels:12_000_000}).resize(edge,edge,{fit:'contain',background:{r:0,g:0,b:0,alpha:0}}).png({palette:kind==='EMOJI',compressionLevel:9}).toBuffer();
-  if(image.length>(kind==='STICKER'?512:256)*1024)throw new Error('Converted image exceeds Discord size limits.');
-  return {bytes:image,mime:'image/png'};
+const MEDIA_KINDS=['EMOJI','STICKER','SOUNDBOARD'] as const;
+const editSchema=z.object({x:z.number().min(-20000).max(20000),y:z.number().min(-20000).max(20000),size:z.number().min(4).max(40000),rotate:z.union([z.literal(0),z.literal(90),z.literal(180),z.literal(270)]),flip:z.boolean()}).nullable().default(null);
+const fileSchema=z.string().min(8).max(11_200_000).regex(/^[a-zA-Z0-9+/]+={0,2}$/);
+function soundClip(data:string){
+  const raw=Buffer.from(data,'base64'),header=raw.subarray(0,12).toString('latin1');
+  if((!header.startsWith('ID3')&&!/^\xff[\xfb\xf3\xf2]/.test(header))||raw.length>512*1024)throw Object.assign(new Error('Soundboard clips must be MP3 under 512 KB and five seconds.'),{statusCode:400});
+  return {bytes:raw,mime:'audio/mpeg',animated:false};
 }
+const mediaName:Record<string,string>={EMOJI:'emoji',ANIMATED_EMOJI:'animated emoji',STICKER:'sticker',SOUNDBOARD:'soundboard clip'};
+const mediaFields=(row:any):[string,string][]=>[['Name',escapeDiscord(row.name)],...(row.tags?[['Related emoji',/^\d{17,20}$/.test(row.tags)?`<:e:${row.tags}>`:row.tags]] as [string,string][]:[]),...(row.description?[['Description',escapeDiscord(row.description)]] as [string,string][]:[])];
 async function publishGuildMedia(guildId:string,row:any){
  const bytes:Buffer=Buffer.isBuffer(row.content)?row.content:Buffer.from(row.content?.data??row.content??[]);
  if(row.kind==='EMOJI'||row.kind==='ANIMATED_EMOJI'){
@@ -179,7 +184,7 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     // Return a request to the queue if a restart interrupted its decision.
     if(admin)await db.query(`UPDATE custom_role_requests r SET status='PENDING',updated_at=NOW() WHERE guild_id=$1 AND status='PROCESSING' AND updated_at<NOW()-INTERVAL '5 minutes' AND NOT EXISTS(SELECT 1 FROM custom_role_requests p WHERE p.guild_id=r.guild_id AND p.user_id=r.user_id AND p.status='PENDING')`,[guildId]);
     return admin?many<any>(`SELECT * FROM custom_role_requests WHERE guild_id=$1 ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END,created_at DESC LIMIT 250`,[guildId]):many<any>(`SELECT * FROM custom_role_requests WHERE guild_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 25`,[guildId,userId(req)]);});
-  app.post('/v1/membership/custom-roles',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const s=await settings(guildId);if(!s?.custom_roles_enabled)return reply.code(409).send({error:'custom_roles_disabled'});const b=z.object({name:z.string().trim().min(2).max(80),primaryColor:z.string().regex(/^#?[0-9a-fA-F]{6}$/),secondaryColor:z.string().regex(/^#?[0-9a-fA-F]{6}$/).nullable().optional(),gradientDirection:z.enum(['LEFT_TO_RIGHT','RIGHT_TO_LEFT']).nullable().optional(),unicodeEmoji:z.string().max(40).nullable().optional(),iconData:z.string().max(150000).regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).nullable().optional()}).parse(req.body??{});if(/@(?:everyone|here)/i.test(b.name))return reply.code(400).send({error:'reserved_role_name'});const uid=userId(req),existing=await oneOrNone<any>(`SELECT id FROM custom_role_requests WHERE guild_id=$1 AND user_id=$2 AND status='PENDING'`,[guildId,uid]);if(existing)return reply.code(409).send({error:'request_already_pending',id:existing.id});const id=randomUUID(),primary=colorInt(b.primaryColor),secondary=b.secondaryColor?colorInt(b.secondaryColor):null;if(primary==null)return reply.code(400).send({error:'invalid_color'});await db.query(`INSERT INTO custom_role_requests(id,guild_id,user_id,requested_name,primary_color,secondary_color,gradient_direction,unicode_emoji,icon_data) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,guildId,uid,b.name,primary,secondary,b.gradientDirection??null,b.unicodeEmoji??null,b.iconData??null]);const row=await oneOrNone<any>(`SELECT * FROM custom_role_requests WHERE id=$1`,[id]);await postRoleReview(guildId,row).catch(()=>{});return {ok:true,id};});
+  app.post('/v1/membership/custom-roles',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const s=await settings(guildId);if(!s?.custom_roles_enabled)return reply.code(409).send({error:'custom_roles_disabled'});const b=z.object({name:z.string().trim().min(2).max(80),primaryColor:z.string().regex(/^#?[0-9a-fA-F]{6}$/),secondaryColor:z.string().regex(/^#?[0-9a-fA-F]{6}$/).nullable().optional(),gradientDirection:z.enum(['LEFT_TO_RIGHT','RIGHT_TO_LEFT']).nullable().optional(),unicodeEmoji:z.string().max(40).nullable().optional(),iconData:z.string().max(360000).regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).nullable().optional(),holographic:z.boolean().optional()}).parse(req.body??{});if(/@(?:everyone|here)/i.test(b.name))return reply.code(400).send({error:'reserved_role_name'});const uid=userId(req),existing=await oneOrNone<any>(`SELECT id FROM custom_role_requests WHERE guild_id=$1 AND user_id=$2 AND status='PENDING'`,[guildId,uid]);if(existing)return reply.code(409).send({error:'request_already_pending',id:existing.id});const id=randomUUID(),primary=b.holographic?HOLOGRAPHIC.primary_color:colorInt(b.primaryColor),secondary=b.holographic?HOLOGRAPHIC.secondary_color:b.secondaryColor?colorInt(b.secondaryColor):null;if(primary==null)return reply.code(400).send({error:'invalid_color'});await db.query(`INSERT INTO custom_role_requests(id,guild_id,user_id,requested_name,primary_color,secondary_color,gradient_direction,unicode_emoji,icon_data,tertiary_color) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[id,guildId,uid,b.name,primary,secondary,b.holographic?null:b.gradientDirection??null,b.unicodeEmoji??null,b.iconData??null,b.holographic?HOLOGRAPHIC.tertiary_color:null]);const row=await oneOrNone<any>(`SELECT * FROM custom_role_requests WHERE id=$1`,[id]);await postRoleReview(guildId,row).catch(()=>{});return {ok:true,id};});
   app.post('/v1/membership/custom-roles/:id/decision',async(req:any,reply:any)=>{if(!await reviewer(userId(req),guildId))return reply.code(403).send({error:'reviewer_required'});const b=z.object({approved:z.boolean(),note:z.string().max(500).nullable().optional()}).parse(req.body??{});try{return await decideCustomRole(guildId,String(req.params.id),userId(req),b.approved,b.note??null);}catch(e:any){return reply.code(e.statusCode??500).send({error:e.message??'decision_failed'});}});
 
 
@@ -188,23 +193,46 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
   app.get('/v1/membership/media-requests',async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;
     const uid=userId(req),canReview=await reviewer(uid,guildId);
+    // Return a request to the queue if a restart interrupted its decision.
+    if(canReview)await db.query(`UPDATE guild_media_requests SET status='PENDING',updated_at=NOW() WHERE guild_id=$1 AND status='PROCESSING' AND updated_at<NOW()-INTERVAL '5 minutes'`,[guildId]);
     return canReview?many<any>(`SELECT id,user_id,kind,name,description,tags,status,reviewer_id,reviewer_note,discord_asset_id,created_at FROM guild_media_requests WHERE guild_id=$1 ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, created_at DESC LIMIT 150`,[guildId]):many<any>(`SELECT id,user_id,kind,name,description,tags,status,reviewer_note,discord_asset_id,created_at FROM guild_media_requests WHERE guild_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 60`,[guildId,uid]);
   });
-  app.post('/v1/membership/media-requests',{bodyLimit:2_100_000},async(req:any,reply:any)=>{
+  app.get('/v1/membership/customization',async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;
-    const b=z.object({kind:z.enum(MEDIA_KINDS),name:z.string().trim().min(2).max(32).regex(/^[a-zA-Z0-9_ -]+$/),description:z.string().max(100).default(''),tags:z.string().max(80).default(''),mime:z.enum(['image/png','image/jpeg','image/webp','image/gif','audio/mpeg']),data:z.string().min(8).max(1_500_000).regex(/^[a-zA-Z0-9+/=]+$/)}).parse(req.body??{});
+    const s=await settings(guildId);return {...await customizationContext(guildId,userId(req)),rolesOpen:Boolean(s?.custom_roles_enabled)};
+  });
+  // The finished picture, so that the page can show exactly what Discord will get.
+  app.post('/v1/membership/media-requests/prepare',{bodyLimit:12_000_000},async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;
+    const b=z.object({target:z.enum(['ROLE_ICON','EMOJI','STICKER']),data:fileSchema.optional(),emojiId:z.string().regex(/^\d{17,20}$/).optional(),edit:editSchema}).parse(req.body??{});
+    if(!b.data&&!b.emojiId)return reply.code(400).send({error:'Choose a picture first.'});
+    try{
+      const source=b.emojiId?await emojiPicture(guildId,userId(req),b.emojiId):Buffer.from(b.data!,'base64'),r=await convertInBackground(b.target,source,b.edit);
+      return {data:r.bytes.toString('base64'),mime:r.mime,animated:r.animated,trimmed:r.trimmed,bytes:r.bytes.length,edge:r.edge};
+    }catch(e:any){return reply.code(e.statusCode??500).send({error:e.message});}
+  });
+  app.post('/v1/membership/media-requests',{bodyLimit:12_000_000},async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;
+    const b=z.object({kind:z.enum(MEDIA_KINDS),name:z.string().trim().min(2).max(32).regex(/^[a-zA-Z0-9_ -]+$/),description:z.string().trim().max(100).default(''),tags:z.string().trim().max(80).default(''),data:fileSchema,edit:editSchema}).parse(req.body??{});
     const uid=userId(req),pending=await oneOrNone<any>(`SELECT COUNT(*)::int AS count FROM guild_media_requests WHERE guild_id=$1 AND user_id=$2 AND status='PENDING'`,[guildId,uid]);
-    if(Number(pending?.count??0)>=3)return reply.code(429).send({error:'Maximum of three pending requests per member.'});
-    const requestedName=b.name.trim();
-    if(b.kind==='EMOJI'||b.kind==='ANIMATED_EMOJI'){
-      if(!/^[a-zA-Z0-9_]{2,32}$/.test(requestedName))return reply.code(400).send({error:'Emoji names must be 2–32 letters, numbers, or underscores.'});
-    }else if(b.kind==='STICKER'&&requestedName.length>30){
-      return reply.code(400).send({error:'Sticker names must be at most 30 characters.'});
+    if(Number(pending?.count??0)>=3)return reply.code(429).send({error:'You already have three requests waiting. Try again when one is decided.'});
+    if(b.kind==='EMOJI'&&!/^[a-zA-Z0-9_]{2,32}$/.test(b.name))return reply.code(400).send({error:'Emoji names are 2 to 32 letters, numbers or underscores.'});
+    if(b.kind==='STICKER'){
+      if(b.name.length>30)return reply.code(400).send({error:'Sticker names are at most 30 characters.'});
+      if(!b.tags)return reply.code(400).send({error:'Choose a related emoji.'});
+      if(b.description.length===1)return reply.code(400).send({error:'A description needs at least 2 characters.'});
     }
-    const converted=await prepareGuildMedia(b.kind,b.mime,b.data);
-    const id=randomUUID();await db.query(`INSERT INTO guild_media_requests(id,guild_id,user_id,kind,name,description,tags,mime,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[id,guildId,uid,b.kind,requestedName,b.description,b.tags,converted.mime,converted.bytes]);
-    const mediaSettings=await settings(guildId);if(mediaSettings?.custom_role_approval_channel_id){await discord(`/channels/${mediaSettings.custom_role_approval_channel_id}/messages`,{method:'POST',body:JSON.stringify({content:mediaSettings.custom_role_approval_role_id?`<@&${mediaSettings.custom_role_approval_role_id}>`:undefined,embeds:[{title:'New Guild Media Request',description:`**Member:** <@${uid}>\n**Type:** ${b.kind.replace('_',' ')}\n**Name:** ${b.name}\nReview requests on the Membership & Welcome dashboard.`,color:0xd9aa3c}],allowed_mentions:{parse:[],roles:mediaSettings.custom_role_approval_role_id?[mediaSettings.custom_role_approval_role_id]:[]}})}).catch(()=>{});}
-    return {ok:true,id};
+    let made:{bytes:Buffer;mime:string;animated:boolean};
+    try{
+      if(b.kind!=='SOUNDBOARD')await checkNewName(guildId,b.kind,b.name);
+      made=b.kind==='SOUNDBOARD'?soundClip(b.data):await convertInBackground(b.kind,Buffer.from(b.data,'base64'),b.edit);
+    }catch(e:any){return reply.code(e.statusCode??500).send({error:e.message});}
+    const kind=b.kind==='EMOJI'&&made.animated?'ANIMATED_EMOJI':b.kind,row={id:randomUUID(),user_id:uid,kind,name:b.name,description:b.description,tags:b.kind==='STICKER'?b.tags:''};
+    await db.query(`INSERT INTO guild_media_requests(id,guild_id,user_id,kind,name,description,tags,mime,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[row.id,guildId,uid,kind,row.name,row.description,row.tags,made.mime,made.bytes]);
+    const s=await settings(guildId),picture=b.kind==='SOUNDBOARD'?null:made.bytes;
+    const message=s?.custom_role_approval_channel_id?await postReview(guildId,s,{kind:'media',id:row.id,userId:uid,title:`New ${mediaName[kind]} request`,fields:mediaFields(row),colour:0x5865f2,image:picture,imageType:made.mime==='image/gif'?'gif':'png'}):null;
+    if(message)await db.query(`UPDATE guild_media_requests SET discord_message_id=$2,review_channel_id=$3 WHERE id=$1`,[row.id,message,s.custom_role_approval_channel_id]);
+    return {ok:true,id:row.id};
   });
   app.get('/v1/membership/media-requests/:id/preview',async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;
@@ -223,10 +251,15 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     if(!row)return reply.code(409).send({error:'Request not found or already being reviewed.'});
     let assetId:string|null=null;
     if(b.approved){
-      try{const created=await publishGuildMedia(guildId,row);assetId=String(created?.id??'');if(!assetId)throw new Error('Discord did not return an asset ID.');}
-      catch(e:any){await db.query(`UPDATE guild_media_requests SET status='PENDING',updated_at=NOW() WHERE guild_id=$1 AND id=$2 AND status='PROCESSING'`,[guildId,id]);return reply.code(502).send({error:`Discord rejected the upload: ${String(e?.message??e)}`});}
+      try{if(row.kind!=='SOUNDBOARD')await checkNewName(guildId,String(row.kind),String(row.name),id);const created=await publishGuildMedia(guildId,row);assetId=String(created?.id??'');if(!assetId)throw new Error('Discord did not return an asset ID.');}
+      catch(e:any){await db.query(`UPDATE guild_media_requests SET status='PENDING',updated_at=NOW() WHERE guild_id=$1 AND id=$2 AND status='PROCESSING'`,[guildId,id]);return reply.code(e?.statusCode??502).send({error:e?.statusCode?e.message:`Discord refused it: ${String(e?.message??e)}`});}
+      forget(guildId);
     }
     await db.query(`UPDATE guild_media_requests SET status=$3,reviewer_id=$4,reviewer_note=$5,discord_asset_id=$6,content=NULL,updated_at=NOW() WHERE guild_id=$1 AND id=$2 AND status='PROCESSING'`,[guildId,id,b.approved?'APPROVED':'DECLINED',moderator,b.note??null,assetId]);
+    await finishReview(row.review_channel_id,row.discord_message_id,b.approved,moderator,b.note??null);
+    if(b.approved)await logApproval('media',{userId:String(row.user_id),reviewerId:moderator,title:`New ${mediaName[row.kind]??'item'} added`,colour:0x23a55a,
+      fields:[...(/EMOJI/.test(row.kind)?[['Emoji',`<${row.kind==='ANIMATED_EMOJI'?'a':''}:${row.name}:${assetId}>`]] as [string,string][]:[]),...mediaFields(row)],
+      image:row.kind==='SOUNDBOARD'?null:Buffer.from(row.content),imageType:row.mime==='image/gif'?'gif':'png'});
     await dm(String(row.user_id),`Your ${String(row.kind).toLowerCase().replace('_',' ')} request **${row.name}** was ${b.approved?'approved':'declined'}.${b.note?`\nAdmiralty note: ${b.note}`:''}`);
     return {ok:true,status:b.approved?'APPROVED':'DECLINED',assetId};
   });

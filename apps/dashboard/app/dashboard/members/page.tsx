@@ -2,7 +2,12 @@ import { internalFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import MembershipDashboard from "@/components/MembershipDashboard";
 
-export default async function MembersPage() {
+// Addresses in older Discord messages and bookmarks.
+const moved: Record<string, string> = { role: "customization", sticker: "stickers", emoji: "emojis", animated_emoji: "emojis" };
+export default async function MembersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const { view, type } = await searchParams;
+  const target = moved[view === "media" ? (type ?? "") : view === "role" ? "role" : ""];
+  if (target) redirect("/dashboard/" + target);
   const [summaryRes, rosterRes, catRes, requestsRes, accessRes] = await Promise.all([
     internalFetch("/v1/membership/summary"),
     internalFetch("/v1/membership/roster"),

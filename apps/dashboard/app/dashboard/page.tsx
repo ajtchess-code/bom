@@ -10,8 +10,9 @@ const TASKS: [string, IconName, string, string][] = [
   ["/dashboard/members?view=profile", "ship", "Update my ships", "Captain name, owned ships and timezone"],
   ["/dashboard/guild-ledger?new=donation", "database", "Record a donation", "Fort and treasury donations"],
   ["/dashboard/members/leave", "history", "Request leave", "Tell officers when you'll be away"],
-  ["/dashboard/members?view=role", "palette", "Get a custom role", "Your own Discord role"],
-  ["/dashboard/members?view=media", "plus", "Add an emoji, sticker or sound", "Send it to officers for approval"],
+  ["/dashboard/customization", "palette", "Get a custom role", "Your own Discord role"],
+  ["/dashboard/emojis", "smile", "Add an emoji", "Send it to officers for approval"],
+  ["/dashboard/stickers", "image", "Add a sticker", "Send it to officers for approval"],
   ["/dashboard/feedback?new=suggestion", "feedback", "Suggest an improvement", "Ideas for the server, bot or dashboard"],
 ];
 
