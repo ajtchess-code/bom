@@ -10,7 +10,7 @@ static D checkRelease(H unused){
  D size=0,n=0,code=0;W checksum[66];D len=sizeof checksum;
  unsigned char hash[32];
  if(!conn)goto end;
- req=request(conn,L"/api/misfit/download",token,64,L"Content-Type: text/plain\r\nX-Misfit-Version: 0.4.0\r\n",&code);
+ req=request(conn,L"/api/misfit/download",token,64,L"Content-Type: text/plain\r\nX-Misfit-Version: 0.5.0\r\n",&code);
  if(!req||code!=200||!WinHttpQueryHeaders(req,65535,L"X-Misfit-SHA256",checksum,&len,0)||len!=128)goto end;
  while(size<sizeof package){
   if(!WinHttpReadData(req,package+size,sizeof package-size,&n))goto end;

@@ -75,3 +75,20 @@ test('Korean caption is delivered before a second language finishes decoding',{t
  await results[1];assert.deepEqual(seen,['내 말 들려?']);
  release();await results[0];assert.deepEqual(seen,['내 말 들려?','¿Me oyes?']);
 });
+test('live speech overtakes typed messages, including one already being translated',{timeout:3000},async t=>{
+ const order=[];
+ const infer=async(audio,targets,cancel,spoken)=>{order.push('voice '+spoken);return {ko:'가'};};
+ infer.text=async(line,lang,cancel,pause)=>{
+  for(const part of line.split('|')){await pause();order.push(part);await new Promise(resolve=>setTimeout(resolve,60));}
+  return {[lang]:'done'};
+ };
+ const server=service('order-key',{stage:'ready',infer});
+ server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
+ const post=(path,body,extra={})=>fetch('http://127.0.0.1:'+server.address().port+path,{method:'POST',body,headers:{Authorization:'Bearer order-key','X-Languages':'ko',...extra}});
+ const first=post('/text','one|two');await new Promise(resolve=>setTimeout(resolve,20));
+ const second=post('/text','three');await new Promise(resolve=>setTimeout(resolve,10));
+ const voice=post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':'en,ko'});
+ for(const response of await Promise.all([first,second,voice]))assert.equal(response.status,200);
+ assert.deepEqual(order,['one','voice en,ko','two','three']);
+ for(const hint of ['de','en,de','en,'])assert.equal((await post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':hint})).status,400);
+});

@@ -127,6 +127,15 @@ const commands=[
 ].map(x=>x.toJSON());
 
 async function syncCommands(){ const rest=new REST({version:"10"}).setToken(token!); await rest.put(Routes.applicationGuildCommands(clientId!,guildId!),{body:commands}); }
+// A failed registration must not stop the rest of startup. Discord keeps the previous commands meanwhile.
+async function registerCommands(attempt=0):Promise<void>{
+  try{await syncCommands();}
+  catch(error){
+    const wait=Math.min(600_000,15_000*2**attempt);
+    console.warn(`[commands] registration failed; retrying in ${wait/1000}s`,error);
+    setTimeout(()=>void registerCommands(attempt+1),wait).unref();
+  }
+}
 async function wikiApi(path:string,userId:string,init:RequestInit={}){
   const base=(process.env.INTERNAL_API_URL??"http://127.0.0.1:4100").replace(/\/$/,"");
   const headers=new Headers(init.headers);headers.set("x-internal-token",process.env.INTERNAL_API_TOKEN??"");headers.set("x-discord-user-id",userId);if(init.body&&!headers.has("content-type"))headers.set("content-type","application/json");
@@ -917,7 +926,7 @@ client.once("clientReady",()=>{
 });
 client.once("clientReady",()=>startCourier(client,pool,guildId!,pbDashboardUrl(),sendBotDm));
 client.on("clientReady",async()=>{
-  console.log(`Controller logged in as ${client.user?.tag}`); await syncCommands(); startEphemeralJanitor(); startFeedbackAutomation(client,guildId!);
+  console.log(`Controller logged in as ${client.user?.tag}`); await registerCommands(); startEphemeralJanitor(); startFeedbackAutomation(client,guildId!);
   await ensureGuild();
   void ensureEventTrophyEmojis(client,guildId!);
   void applyMisfitBranding(client,guildId!).catch(error=>console.warn('[misfit-branding] Branding deferred',error));
@@ -1087,6 +1096,13 @@ client.on("interactionCreate",async interaction=>{
       const path=new URL("../../../tools/misfit/reactions.mjs",import.meta.url).href;
       const {translateMessage}=await import(path);
       await translateMessage(interaction,redis);
+      return;
+    }
+    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("misfit:lang:")){
+      await interaction.deferUpdate();
+      const path=new URL("../../../tools/misfit/reactions.mjs",import.meta.url).href;
+      const {chooseLanguage}=await import(path);
+      await chooseLanguage(interaction,redis);
       return;
     }
     if(await pbOperations.interaction(interaction))return;

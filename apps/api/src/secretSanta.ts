@@ -72,16 +72,18 @@ export function registerSecretSantaRoutes(
     return { uid, access, admin: await hasDashboardAdminAccess(uid) };
   }
 
-  async function activeEventForMember(eventId?: string) {
+  async function activeEventForMember(eventId?: string, memberId = "") {
     if (eventId) {
       return oneOrNone<any>(`SELECT * FROM secret_santa_events WHERE guild_id=$1 AND id=$2`, [guildId, eventId]);
     }
     return oneOrNone<any>(
-      `SELECT * FROM secret_santa_events
+      // A new signup must not hide the match someone still has to deliver.
+      `SELECT e.* FROM secret_santa_events e
        WHERE guild_id=$1 AND status IN ('SIGNUPS_OPEN','MATCHED','REVEALED')
-       ORDER BY CASE status WHEN 'SIGNUPS_OPEN' THEN 0 WHEN 'MATCHED' THEN 1 ELSE 2 END, created_at DESC
+       ORDER BY (status='MATCHED' AND EXISTS(SELECT 1 FROM secret_santa_participants p WHERE p.event_id=e.id AND p.user_id=$2)) DESC,
+         CASE status WHEN 'SIGNUPS_OPEN' THEN 0 WHEN 'MATCHED' THEN 1 ELSE 2 END, created_at DESC
        LIMIT 1`,
-      [guildId],
+      [guildId, memberId],
     );
   }
 
@@ -90,7 +92,7 @@ export function registerSecretSantaRoutes(
     const ctx = await requireGuildUser(req, reply);
     if (!ctx) return;
     const { uid, access, admin } = ctx;
-    const event = await activeEventForMember();
+    const event = await activeEventForMember(undefined, uid);
     const dCtx = await discordContext().catch(() => ({ roles: [] as any[], textChannels: [] as any[] }));
     const roleMap = new Map<string, string>((dCtx.roles ?? []).map((r: any) => [String(r.id), String(r.name)]));
 

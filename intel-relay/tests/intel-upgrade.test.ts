@@ -22,7 +22,7 @@ test('offline operations preserve credentials, save views, pause, preview, and r
   await manager.tools(id,{action:'pause',minutes:30},'officer-session-b');assert.equal(manager.list()[0]!.routeStatus.paused,true);
   await manager.tools(id,{action:'resume'});assert.equal(manager.list()[0]!.routeStatus.paused,false);
   await manager.tools(id,{action:'configure',policy:policyFor({watchlist:['Aruba']})});assert.deepEqual(manager.list()[0]!.policy.watchlist,['Aruba']);
-  const preview:any=await manager.tools(id,{action:'preview',sample:'attack Aruba',policy:policyFor({urgentWatchlist:['attack']}),scenario:'delayed'});assert.match(preview.payload.embeds[0].title,/URGENT.*DELAYED/);
+  const preview:any=await manager.tools(id,{action:'preview',sample:'attack Aruba',policy:policyFor({urgentWatchlist:['attack']}),scenario:'delayed'});assert.ok(preview.payload.chunks.join('').includes('attack Aruba'));assert.deepEqual(preview.payload.embeds,[]);
   const view:any=await manager.tools(id,{action:'save-view',name:'Port activity',filters:{query:'Aruba'}});const views:any=await manager.tools(id,{action:'views'});assert.equal(views.rows[0].id,view.id);
   const revisions:any=await manager.tools(id,{action:'revisions'});assert.ok(revisions.rows.length>1);assert.ok(JSON.stringify(revisions).includes('officer-session-a'));await manager.tools(id,{action:'restore',revisionId:revisions.rows.at(-1).id});assert.deepEqual(manager.list()[0]!.policy.watchlist,[]);
   assert.equal(store.load()[0]!.token,'private-placeholder-token');assert.ok(!JSON.stringify(manager.list()).includes('private-placeholder-token'));

@@ -23,8 +23,11 @@ static void trayIcon(int add){
  }
  Shell_NotifyIconW(add?0:1,&tray);
 }
+#include "language.h"
 static void menu(){
  H popup=CreatePopupMenu();if(!popup)return;
+ languageMenu(popup);
+ AppendMenuW(popup,0x800,0,0);
  AppendMenuW(popup,0,1,hidden?L"Show captions":L"Hide captions");
  AppendMenuW(popup,0,6,paused?L"Resume translation":L"Pause translation");
  AppendMenuW(popup,0,2,L"Open Misfit Companion");
@@ -47,6 +50,8 @@ static void menu(){
  DestroyMenu(popup);PostMessageW(win,0,0,0);
  if(action>=100)snapTo(action-100,position);
  else if(action>=20&&action<=23){opacity=25*(action-19);fade();savePlacement();}
+ else if(action>=30&&action<=33)chooseLanguage(0,action-30);
+ else if(action>=40&&action<=44)chooseLanguage(1,action-40);
  else if(action==8)toggleLock();
  else if(action==9){fullLock=0;wide=580;tall=112;opacity=75;applyLock();repaint();for(int i=0;i<countScreens;i++)if(screens[i].flags&1){snapTo(i,0);break;}}
  else if(action==7)launchUpdate();

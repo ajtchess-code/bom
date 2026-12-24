@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import {join} from 'node:path';
 import {detect} from 'tinyld';
 import {loadRuntime,modelOptions} from './runtime.mjs';
-import {koreanModel,routeTranslation} from './korean.mjs';
+import {koreanModel} from './korean.mjs';
+import {router} from './translate.mjs';
 import {render} from './battle.mjs';
 
 const {library,runtime}=await loadRuntime();
 library.env.cacheDir=join(process.cwd(),'data','misfit-models');
 const korean=await koreanModel(library,modelOptions(runtime));
-const translate=routeTranslation(()=>assert.fail('Dedicated Korean route fell back'),korean);
+const translate=router(new Map([['en-ko',korean]]),()=>assert.fail('Dedicated Korean route fell back'));
 const samples=[
  'Can you hear me now?',
  'We need to move before they see us.',

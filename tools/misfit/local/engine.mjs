@@ -1,6 +1,8 @@
-import {koreanModel,routeTranslation} from './korean.mjs';
+import {koreanModel} from './korean.mjs';
+import {englishModel} from './english.mjs';
+import {pairs,bilingual,router} from './translate.mjs';
 import {render} from './battle.mjs';
-import {loadRuntime,modelOptions} from './runtime.mjs';
+import {loadRuntime,modelOptions,threadCount} from './runtime.mjs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
@@ -28,8 +30,10 @@ async function dependencies(){
 
 // Transformers.js 3 defaults to English unless supplied a language. Let Whisper
 // choose the most likely language token, then force transcription without timestamps.
+// spoken is one code, a list of codes to choose between, or undefined for all four.
 export function languagePrefix(config,spoken){
- const ids=new Map(Object.entries(config.lang_to_id).map(([tag,id])=>[id,tag.slice(2,-2)]).filter(([,language])=>languages.has(language)&&(!spoken||spoken===language)));
+ const wanted=spoken===undefined?languages:new Set([spoken].flat());
+ const ids=new Map(Object.entries(config.lang_to_id).map(([tag,id])=>[id,tag.slice(2,-2)]).filter(([,language])=>languages.has(language)&&wanted.has(language)));
  const force=(history,logits)=>{
   const step=history[0].length;
   if(step>3)return logits;
@@ -49,10 +53,11 @@ export function languagePrefix(config,spoken){
 export async function createEngine(progress){
  progress('installing');
  const {library,runtime}=await dependencies();
+ const threads=threadCount();
  const {pipeline,env}=library;
- console.info('[misfit-local] ONNX backend',runtime);
+ console.info('[misfit-local] ONNX backend',runtime,'threads',threads);
  env.cacheDir=join(process.cwd(),'data','misfit-models');
- const options=modelOptions(runtime);
+ const options=modelOptions(runtime,threads);
  const {detect}=await import('tinyld');
  progress('speech');
  const preferred=process.env.MISFIT_WHISPER_MODEL||'base';
@@ -67,35 +72,65 @@ export async function createEngine(progress){
  }
  const config={...asr.model.config,...asr.model.generation_config};
  if(!config.lang_to_id||!config.task_to_id||!config.decoder_start_token_id)throw Error('Whisper multilingual tokens unavailable');
- const automatic=languagePrefix(config);
- const fixed=new Map([...languages].map(code=>[code,languagePrefix(config,code)]));
- progress('translation');
- const general=await pipeline('translation','Xenova/m2m100_418M',options);
- let translate=general;
- const memory=process.availableMemory?.();
- if(process.env.MISFIT_KOREAN_MODEL==='multilingual'||(memory!==undefined&&memory<1536*1024*1024)){
-  console.info('[misfit-local] Korean using multilingual model due to configuration or available memory');
- }else{
-  try{
-   const korean=await koreanModel(library,options);
-   translate=routeTranslation(general,korean);
-   console.info('[misfit-local] English to Korean OPUS-MT ready');
-  }catch(error){
-   console.warn('[misfit-local] Korean model unavailable. Using multilingual model.',String(error.message).slice(0,160));
-  }
+ // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all four.
+ const prefixes=new Map();
+ const prefix=hint=>{
+  if(!prefixes.has(hint))prefixes.set(hint,languagePrefix(config,hint==='auto'?undefined:hint.split(',')));
+  return prefixes.get(hint);
+ };
+ const attempt=async(name,load)=>{
+  try{const model=await load();console.info('[misfit-local]',name,'ready');return model;}
+  catch(error){console.warn('[misfit-local]',name,'unavailable.',String(error.message).slice(0,160));return null;}
+ };
+ const free=()=>process.availableMemory?.()??Infinity,GiB=1024**3;
+ let english=null;
+ if(process.env.MISFIT_ENGLISH_MODEL!=='whisper'&&free()>1.25*GiB){
+  english=await attempt('English Moonshine',()=>englishModel(library,options));
  }
- async function infer(audio,targets,cancelled=()=>false,spoken,emit){
-  const {ids,force}=fixed.get(spoken)??automatic;
+ progress('translation');
+ const direct=new Map();
+ // The six pairs are about 850 MB of weights. Do not begin a set the host could
+ // not finish, since it would then need the multilingual model as well.
+ const fast=process.env.MISFIT_TRANSLATION_MODEL!=='multilingual'&&free()>2.5*GiB;
+ const korean=process.env.MISFIT_KOREAN_MODEL!=='multilingual'&&process.env.MISFIT_TRANSLATION_MODEL!=='multilingual';
+ let general;
+ // Share one load between callers, and let a failed download be tried again.
+ const loadGeneral=()=>general??=pipeline('translation','Xenova/m2m100_418M',options).catch(error=>{general=undefined;throw error;});
+ // Without the pairs, reserve room for the model that covers everything first.
+ if(!fast)await loadGeneral();
+ if(korean&&(fast||free()>1.5*GiB)){
+  const run=await attempt('English to Korean OPUS-MT',()=>koreanModel(library,options));
+  if(run)direct.set('en-ko',run);
+ }
+ if(fast)for(const pair of pairs){
+  const run=await attempt(pair.src+' to '+pair.tgt+' OPUS-MT',()=>bilingual(library,options,pair));
+  if(run)direct.set(pair.src+'-'+pair.tgt,run);
+ }
+ if(fast&&direct.size<pairs.length+1)await loadGeneral();
+ const translate=router(direct,async(text,opts)=>(await loadGeneral())(text,opts));
+ async function transcribe(audio,spoken){
+  if(spoken==='en'&&english){
+   try{
+    const line=await english(audio);
+    if(line!==null)return {line,src:'en'};
+   }catch{
+    english=null;
+    console.warn('[misfit-local] English Moonshine failed. Using Whisper until restart.');
+   }
+  }
+  const {ids,force}=prefix(spoken);
   const {input_features}=await asr.processor(audio);
   const output=await asr.model.generate({inputs:input_features,decoder_input_ids:[config.decoder_start_token_id],
    logits_processor:[force],max_new_tokens:64,num_beams:1,do_sample:false});
   const tokens=Array.from(output.data,Number);
-  const src=ids.get(tokens[1]);
-  const line=asr.tokenizer.decode(tokens.slice(4),{skip_special_tokens:true}).trim();
+  return {src:ids.get(tokens[1]),line:asr.tokenizer.decode(tokens.slice(4),{skip_special_tokens:true}).trim()};
+ }
+ async function infer(audio,targets,cancelled=()=>false,spoken='auto',emit){
+  const {line,src}=await transcribe(audio,spoken);
   const results={};
   if(!line||!languages.has(src))return results;
-  // Deliver the transcript and the fast bilingual path before slower decodes.
-  const rank=lang=>lang===src?0:src==='en'&&lang==='ko'?1:2;
+  // Deliver the transcript, then direct pairs, before anything that needs two passes.
+  const rank=lang=>lang===src?0:direct.has(src+'-'+lang)?1:2;
   for(const lang of [...targets].sort((a,b)=>rank(a)-rank(b))){
    if(cancelled())break;
    if(!languages.has(lang))continue;
@@ -111,6 +146,6 @@ export async function createEngine(progress){
   const check=await translate('Turn left.',{src_lang:'en',tgt_lang:lang,max_new_tokens:20});
   if(!check[0]?.translation_text)throw Error('Translation self-test failed');
  }
- const text=async (line,lang,cancelled)=>({[lang]:await render(line,lang,translate,detect,cancelled)});
+ const text=async (line,lang,cancelled,pause)=>({[lang]:await render(line,lang,translate,detect,cancelled,undefined,pause)});
  return Object.assign(infer,{text,runtime});
 }

@@ -102,9 +102,10 @@ static int fetch(H conn){
    total+=n;
   }
  }
+ if(total)readLanguage(req);
  WinHttpCloseHandle(req);raw[total]=0;return total;
 }
-static W next[4096];
+static W next[4096],shown[4096];
 static D network(H unused){
  if(!remember(1)){status(L"Windows could not save the Misfit device key.");return 1;}
  H ses=0,conn=connectDashboard(&ses);I nextCheck=0;
@@ -112,6 +113,7 @@ static D network(H unused){
  W last[40]={0};int retry=2,opened=0;
  for(;;){
   if(paused){Sleep(500);continue;}
+  I sent=GetTickCount64();
   int n=fetch(conn);
   if(!n||!MultiByteToWideChar(65001,8,raw,-1,next,4096)){
    status(L"Dashboard unavailable   ·   Retrying automatically\nCtrl + Alt + F12 to close");Sleep(retry*1000);if(retry<20)retry*=2;continue;
@@ -134,7 +136,11 @@ static D network(H unused){
     H task=CreateThread(0,0,checkRelease,0,0,0);
     if(task)CloseHandle(task);else checking=0;
    }
-   status(next);Sleep(*next=='#'?550:2500);
+   // The dashboard holds a repeat request until the caption changes, so ask again
+   // at once. If unchanged text came straight back it is not holding, so wait.
+   int same=!lstrcmpiW(next,shown),spent=(int)(GetTickCount64()-sent);
+   lstrcpyW(shown,next);status(next);
+   Sleep(*next!='#'?2500:same&&spent<520?550-spent:30);
   }
  }
 }

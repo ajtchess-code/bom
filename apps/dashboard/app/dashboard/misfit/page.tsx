@@ -5,14 +5,15 @@ type Pref={lang:string,spoken?:string,roles:string[],speak:boolean};
 const langs={en:'English',es:'Español',ko:'한국어',ru:'Русский'};
 export default function Misfit(){
  const [p,set]=useState<Pref>({lang:'en',roles:[],speak:true});
- const voiceChanged=useRef(false);
+ const voiceChanged=useRef(false),spokenChanged=useRef(false);
  const [msg,status]=useState('Connecting…'),[code,pair]=useState(''),[ready,enable]=useState(false);
  async function send(action:string){
   enable(false);
   try{
-   const res=await fetch('/api/misfit/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,code,voiceChanged:voiceChanged.current})});
+   const res=await fetch('/api/misfit/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code,
+    ...(voiceChanged.current?{speak:p.speak,voiceChanged:true}:{}),...(spokenChanged.current?{spoken:p.spoken}:{})})});
    const v=await res.json();if(!res.ok)throw Error(v.error||'Misfit unavailable. Check your membership and server settings.');
-   set(v.pref);voiceChanged.current=false;
+   set(v.pref);voiceChanged.current=false;spokenChanged.current=false;
    if(action==='save'){pair('');history.replaceState(null,'','/dashboard/misfit');}
    status(action==='save'?'Settings saved':action==='disconnect'?'Device disconnected':v.connected?'Device paired':'Open Misfit on your PC for voice captions');enable(true);
   }catch(e){status(String(e));}
@@ -82,8 +83,8 @@ export default function Misfit(){
  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
  Download Misfit</a>
  <p>Windows x64 · v{release.version} · {release.bytes/1024} KiB</p>
- <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Your saved language loads automatically.</p>
- <p>Drag anywhere inside the box to move it. Drag an edge or corner to resize. Right-click the box or the tray icon to adjust opacity or lock it for click-through. Use the tray icon to unlock, switch displays, reset or exit.</p>
+ <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Then right-click the caption box to choose your language.</p>
+ <p>Drag anywhere inside the box to move it. Drag an edge or corner to resize. Right-click the box or the tray icon to choose a language, adjust opacity or lock it for click-through. Use the tray icon to unlock, switch displays, reset or exit.</p>
  <details><summary style={{cursor:'pointer'}}>Verify installer (SHA-256)</summary><code style={{overflowWrap:'anywhere'}}>{release.sha256}</code></details>
  </section>
  <h2 style={{fontSize:22}}>Device and captions</h2>
@@ -102,11 +103,15 @@ export default function Misfit(){
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
  {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
  <h3>Translation language</h3>
- <p>Voice captions and message translations use the language below. Translation is available across the server unless a channel is blocked. Right-click a player’s message and select <strong>Apps → Translate</strong>. Misfit replies publicly and tries to remove the reply after 10 minutes. No desktop app is required for text.</p>
- <select aria-label="Translation language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
+ <p>Misfit currently translates into <strong>{langs[p.lang as keyof typeof langs]??langs.en}</strong>. Choose another language where you use it:</p>
+ <ul style={{paddingLeft:22,margin:'0 0 14px',listStyle:'disc'}}>
+ <li><strong>Voice captions:</strong> right-click the caption box or the Misfit tray icon and select <strong>Translate into</strong>.</li>
+ <li><strong>Discord messages:</strong> right-click a player’s message, select <strong>Apps → Translate</strong>, then pick a language on the private reply. No desktop app is required.</li>
+ </ul>
+ <p>Both share one choice. Message translations are posted publicly, and Misfit tries to remove them after 10 minutes.</p>
  <h3>Language I speak</h3>
- <p>Misfit expects English by default. If you are a designated speaker, select another language or choose Auto when you switch languages. This setting only affects your microphone.</p>
- <select aria-label="Language I speak" value={p.spoken||'en'} onChange={e=>set({...p,spoken:e.target.value})}>
+ <p>Misfit recognizes English, plus the language you read. If you are a designated speaker and always speak one language, select it for the quickest captions. This setting only affects your microphone. You can also change it from the desktop right-click menu.</p>
+ <select aria-label="Language I speak" value={p.spoken||(p.lang==='en'?'en':'auto')} onChange={e=>{spokenChanged.current=true;set({...p,spoken:e.target.value});}}>
  <option value="auto">Auto</option>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}
  </select>
  <h3>My voice</h3><label><input type="checkbox" checked={!p.speak} onChange={e=>{voiceChanged.current=true;set({...p,speak:!e.target.checked});}}/> Exclude my voice from other players’ captions</label>

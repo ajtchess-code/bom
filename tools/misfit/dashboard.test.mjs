@@ -15,6 +15,7 @@ class Redis {
  set(k,v,...opts){if(opts.includes('NX')&&values.has(k))return null;values.set(k,v);return this;}
  mget(...keys){return keys.map(k=>this.get(k));}
  del(k){values.delete(k);return this;}
+ eval(script,n,key,prior,next){if((values.get(key)??'')!==prior)return 0;values.set(key,next);return 1;}
  getdel(k){const v=this.get(k);this.del(k);return v;}
  multi(){return this;}exec(){}expire(){}zadd(k,score,id){values.set(k+id,score);}zscore(k,id){return values.get(k+id);}zrem(k,id){values.delete(k+id);}incr(){return 1;}
 }
@@ -23,7 +24,7 @@ let user=null,guest=false;
 const handler=runInNewContext(stripTypeScriptTypes(readFileSync(path,'utf8'),{mode:'transform'})
  .replace(/^import .*$/gm,'').replaceAll('export ','')+'\nPOST',{
  Redis,Date:{now:()=>Date.now()+clockOffset},setInterval:cb=>{sweep=cb;return {unref(){}};},process:{env:{MISFIT_LOCAL_TOKEN:'fake',MISFIT_LOCAL_PORT:'4167',REDIS_URL:'mock',DISCORD_GUILD_ID:'123',INTERNAL_API_TOKEN:'test',PUBLIC_DASHBOARD_URL:origin}},
- fetch:async(url,opts)=>url==='http://127.0.0.1:4167/status'?new Response(engineState,{status:opts.headers.Authorization==='Bearer fake'?200:401}):Response.json({access:{},guestOnly:guest}),getSession:async()=>user,createHash,randomBytes,Response,AbortSignal,URL
+ fetch:async(url,opts)=>url==='http://127.0.0.1:4167/status'?new Response(engineState,{status:opts.headers.Authorization==='Bearer fake'?200:401}):Response.json({access:{},guestOnly:guest}),getSession:async()=>user,createHash,randomBytes,Response,AbortSignal,URL,setTimeout,clearTimeout
 });
 async function call(action,body,from=origin){
  const data=typeof body==='string'?body:JSON.stringify(body);
@@ -155,4 +156,51 @@ test('spoken language can be set independently, preserved by older clients and r
  assert.equal((await (await save({})).json()).pref.spoken,'ru');
  assert.equal((await save({spoken:'xx'})).status,400);
  assert.equal((await (await save({spoken:'auto'})).json()).pref.spoken,'auto');
+});
+
+async function paired(id,key,channel='70'){
+ const hash=createHash('sha256').update(key).digest('hex'),prefix='misfit:123:';
+ values.set(prefix+'device:'+hash,id);values.set(prefix+'linked:'+id,hash);values.set('music:user-voice:'+id,channel);
+ return prefix+'pref:'+id;
+}
+test('the desktop menu changes languages for its own account without touching other settings',async()=>{
+ values.clear();guest=false;user=null;
+ const key='d'.repeat(64),settings=await paired('501',key);
+ values.set(settings,JSON.stringify({lang:'en',roles:[],speak:false}));
+ const live=await call('live',key);
+ assert.equal(live.headers.get('x-misfit-language'),'en');assert.equal(live.headers.get('x-misfit-spoken'),'en');
+ const chosen=await call('choose',key+'oko');
+ assert.equal(await chosen.text(),'OK');
+ assert.equal(chosen.headers.get('x-misfit-language'),'ko');assert.equal(chosen.headers.get('x-misfit-spoken'),'auto');
+ await call('choose',key+'sru');
+ assert.deepEqual(JSON.parse(values.get(settings)),{lang:'ko',roles:[],speak:false,spoken:'ru'});
+ for(const body of [key+'oauto',key+'ode',key+'xko',key,'z'+key.slice(1)+'oko'])assert.equal((await call('choose',body)).status,400);
+ assert.equal((await call('choose','e'.repeat(64)+'oko')).status,401);
+ guest=true;assert.equal((await call('choose',key+'oes')).status,403);guest=false;
+ user={id:'501'};await call('disconnect',{});
+ assert.equal((await call('choose',key+'oes')).status,401);
+ assert.equal(JSON.parse(values.get(settings)).lang,'ko');
+});
+test('saving the companion page leaves a language chosen elsewhere alone',async()=>{
+ values.clear();user={id:'502'};guest=false;
+ const settings='misfit:123:pref:502';
+ values.set(settings,JSON.stringify({lang:'ru',roles:[],speak:true,spoken:'ko'}));
+ const {pref}=await (await call('save',{code:'',speak:false,voiceChanged:true})).json();
+ assert.deepEqual(pref,{lang:'ru',roles:[],speak:false,spoken:'ko'});
+});
+test('a waiting desktop receives a new caption at once and unchanged text only after the hold',{timeout:9000},async()=>{
+ values.clear();guest=false;user=null;
+ const key='f'.repeat(64);await paired('503',key);
+ await call('live',key);
+ const show=text=>message('live',JSON.stringify({id:'503',time:Date.now(),channel:'70',text}));
+ show('# a');assert.equal(await (await call('live',key)).text(),'# a');
+ const start=Date.now(),held=call('live',key);
+ const repeat=setInterval(()=>show('# a'),100);
+ setTimeout(()=>show('# a\nCaptain   ·   Left'),350);
+ assert.match(await (await held).text(),/Left/);
+ clearInterval(repeat);
+ const took=Date.now()-start;assert(took>=330&&took<700,took+' ms');
+ const idle=Date.now(),again=setInterval(()=>show('# a\nCaptain   ·   Left'),100);
+ await call('live',key);clearInterval(again);
+ assert(Date.now()-idle>=1900);
 });

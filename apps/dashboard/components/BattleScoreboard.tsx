@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./port-battles/helpers";
 import styles from "./BattleScoreboard.module.css";
@@ -27,8 +28,6 @@ type ScoreboardRow = {
   matchMethod: string;
 };
 
-type MemberOption = { userId: string; name: string; username: string | null; captainName: string | null };
-
 const fmtNum = (n: number) => Number(n || 0).toLocaleString();
 const fmtDmg = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
 
@@ -37,13 +36,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [linkingRow, setLinkingRow] = useState<ScoreboardRow | null>(null);
-  const [members, setMembers] = useState<MemberOption[]>([]);
-  const [memberSearch, setMemberSearch] = useState("");
-  const [selectedUid, setSelectedUid] = useState("");
-  const [guestName, setGuestName] = useState("");
-  const [linkGuildTag, setLinkGuildTag] = useState("");
-
   const reqIdRef = useRef(0);
 
   const load = useCallback(() => {
@@ -69,45 +61,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
     const t = setInterval(() => void load(), 3000);
     return () => clearInterval(t);
   }, [data?.meta?.status, load]);
-
-  async function openLink(row: ScoreboardRow) {
-    setLinkingRow(row);
-    setMemberSearch(row.ign);
-    setSelectedUid("");
-    setGuestName("");
-    setLinkGuildTag(row.guildTag ?? "");
-    if (!members.length) {
-      try {
-        const res = await api("/rankings/unmatched");
-        setMembers(res.members ?? []);
-      } catch {}
-    }
-  }
-
-  async function submitLink(e: React.FormEvent) {
-    e.preventDefault();
-    if (!linkingRow) return;
-    setBusy(true);
-    setError("");
-    try {
-      await api("/rankings/link", {
-        method: "POST",
-        body: JSON.stringify({
-          ign: linkingRow.ign,
-          side: linkingRow.side,
-          ...(selectedUid ? { discordUserId: selectedUid } : guestName.trim() ? { guestName: guestName.trim() } : {}),
-          ...(linkGuildTag.trim() ? { guildTag: linkGuildTag.trim().toUpperCase() } : {}),
-        }),
-      });
-      setNotice(`Linked ${linkingRow.ign} across all battles.`);
-      setLinkingRow(null);
-      await load();
-    } catch (err: any) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function rescan() {
     setBusy(true);
@@ -161,11 +114,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
   const enemyRows: ScoreboardRow[] = data?.enemyRows ?? [];
   const shipOptions: { name: string; rate: number | null }[] = data?.shipOptions ?? [];
 
-  const q = memberSearch.trim().toLowerCase();
-  const filteredMembers = q
-    ? members.filter((m) => `${m.name} ${m.username ?? ""} ${m.captainName ?? ""}`.toLowerCase().includes(q)).slice(0, 25)
-    : members.slice(0, 25);
-
   const renderSide = (title: string, rows: ScoreboardRow[], isAlly: boolean) => (
     <div className={styles.side}>
       <div className={styles.sideHead}>
@@ -195,11 +143,6 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
                       {r.isFleetAdmiral && <span className={styles.admiralTag}>Fleet Admiral</span>}
                       {isAlly && !r.discordUserId && r.matchMethod === "unmatched" && (
                         <span className={styles.unlinkedTag}>Unlinked</span>
-                      )}
-                      {officer && (
-                        <button type="button" className={`outlineButton ${styles.inlineBtn}`} onClick={() => void openLink(r)}>
-                          {r.discordUserId ? "Relink" : "Link"}
-                        </button>
                       )}
                     </span>
                     {r.discordName && r.discordName.toLowerCase() !== r.ign.toLowerCase() && (
@@ -301,64 +244,10 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
       {error && <p className={styles.error} role="alert">{error}</p>}
       {notice && <p className={styles.muted} role="status">{notice}</p>}
       {meta?.error && <p className={styles.error}>{meta.error}</p>}
-
-      {linkingRow && (
-        <div className={styles.linkBox}>
-          <strong>
-            Link captain “{linkingRow.ign}” ({linkingRow.side === "ALLY" ? "Friendly" : "Enemy"})
-          </strong>
-          <form onSubmit={submitLink}>
-            <label>
-              Search Discord member
-              <input
-                type="search"
-                value={memberSearch}
-                onChange={(e) => setMemberSearch(e.target.value)}
-                placeholder="Search Discord name…"
-              />
-            </label>
-            <label>
-              Discord member
-              <select value={selectedUid} onChange={(e) => setSelectedUid(e.target.value)}>
-                <option value="">Select Discord member…</option>
-                {filteredMembers.map((m) => (
-                  <option key={m.userId} value={m.userId}>
-                    {m.captainName ? `${m.captainName} (${m.name})` : m.name}
-                    {m.username ? ` · @${m.username}` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Or guest name
-              <input
-                type="text"
-                value={guestName}
-                onChange={(e) => {
-                  setGuestName(e.target.value);
-                  if (e.target.value) setSelectedUid("");
-                }}
-                placeholder="Non-Discord ally"
-              />
-            </label>
-            <label>
-              Guild tag
-              <input
-                type="text"
-                maxLength={12}
-                value={linkGuildTag}
-                onChange={(e) => setLinkGuildTag(e.target.value)}
-                placeholder="e.g. BOM, DED"
-              />
-            </label>
-            <button type="submit" className="goldButton" disabled={busy || (!selectedUid && !guestName.trim() && !linkGuildTag.trim())}>
-              Save link
-            </button>
-            <button type="button" className="outlineButton" onClick={() => setLinkingRow(null)}>
-              Cancel
-            </button>
-          </form>
-        </div>
+      {officer && meta?.status === "parsed" && (
+        <p className={styles.muted}>
+          Wrong or unlinked name? Correct it in the <Link href="/dashboard/rankings">OCR Review Center on Rankings</Link>.
+        </p>
       )}
 
       {allyRows.length > 0 || enemyRows.length > 0 ? (
