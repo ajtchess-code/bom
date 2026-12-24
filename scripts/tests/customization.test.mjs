@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 process.env.DATABASE_URL ??= 'postgresql://localhost/none';
-const { HOLOGRAPHIC, finishReview, logApproval, postReview, roleColours, swatch } = await import('../../apps/api/dist/customization.js');
+const { HOLOGRAPHIC, finishReview, logApproval, placeBelow, postReview, roleColours, swatch } = await import('../../apps/api/dist/customization.js');
 
 const calls = [];
 globalThis.fetch = async (url, init = {}) => {
@@ -50,4 +50,15 @@ test('colors are described as they will look', async () => {
 test('custom roles never get permissions', async () => {
   const code = await readFile(new URL('../../apps/api/src/membership.ts', import.meta.url), 'utf8');
   assert.match(code, /\.\.\.payload,permissions:'0'\}\)/);
+});
+test('a custom role goes directly below the chosen role', () => {
+  const roles = (o) => Object.entries(o).map(([id, position]) => ({ id, position }));
+  const after = (list, moves) => { const m = new Map(moves.map((x) => [x.id, x.position])); return list.map((r) => ({ ...r, position: m.get(r.id) ?? r.position })).sort((a, b) => b.position - a.position).map((r) => r.id); };
+  const list = roles({ 1: 0, 90: 1, 20: 2, 30: 3, 40: 4, 50: 5 });
+  const moves = placeBelow(list, '90', '40');
+  assert.deepEqual(after(list, moves), ['50', '40', '90', '30', '20', '1']);
+  assert.ok(!moves.some((m) => m.id === '40' || m.id === '50'), 'roles above it are not touched');
+  assert.deepEqual(after(list, placeBelow(list, '50', '30')), ['40', '30', '50', '20', '90', '1']);
+  assert.deepEqual(placeBelow(list, '30', '40'), [], 'already there');
+  assert.deepEqual(placeBelow(list, '90', '77'), [], 'the role above no longer exists');
 });

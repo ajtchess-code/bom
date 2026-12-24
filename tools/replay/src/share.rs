@@ -136,7 +136,7 @@ fn answer(app: &App, job: Job) -> Result<(), Failed> {
         _ => app.site.send("data", &headers, 0, io::empty()),
     }.map(|_| ())
 }
-pub fn details(c: &crate::app::Clip, accent: &str) -> Value {
-    json!({ "id": c.id, "title": c.title, "seconds": c.seconds.round(), "bytes": c.bytes, "width": c.width, "height": c.height, "accent": accent,
+pub fn details(c: &crate::app::Clip, accent: &str, post: bool) -> Value {
+    json!({ "id": c.id, "title": c.title, "seconds": c.seconds.round(), "bytes": c.bytes, "width": c.width, "height": c.height, "accent": accent, "post": post,
         "previewBytes": c.preview_bytes, "previewSeconds": c.preview_seconds.round() })
 }

@@ -138,3 +138,13 @@ export async function logApproval(kind:'role'|'media',c:Card&{reviewerId:string;
     await send(LOGS[kind],{embeds:[embed],allowed_mentions:{parse:[]}},files);
   }catch(e:any){console.warn('[customization] the approval could not be logged',e?.message);}
 }
+
+/** The moves that put a role directly below another one. Discord orders roles from the bottom, starting at 0. */
+export function placeBelow(roles:{id:string;position:number}[],roleId:string,anchorId:string){
+  // Roles can share a position. Discord then shows the older one higher.
+  const order=[...roles].sort((a,b)=>a.position-b.position||(BigInt(a.id)<BigInt(b.id)?1:-1)),role=order.find(r=>r.id===roleId),anchor=order.find(r=>r.id===anchorId);
+  if(!role||!anchor||role===anchor)return [];
+  if(order[order.indexOf(anchor)-1]===role&&role.position<anchor.position)return [];
+  const next=order.filter(r=>r!==role);next.splice(next.indexOf(anchor),0,role);
+  return next.map((r,position)=>({id:r.id,position,was:r.position})).filter(r=>r.position!==r.was).map(({id,position})=>({id,position}));
+}

@@ -7,6 +7,7 @@ Neither app sends anything to Band of Misfits until you connect it to your dashb
 - Records only the World of Sea Battle window, and the sound that your computer plays. The recording stays on your computer and is recorded over all the time.
 - Reads only the keys you chose as your hotkey. It reads the whole keyboard for the few seconds while you set a new hotkey, and keeps nothing else.
 - After you connect it, each clip you save gets a link. **Anyone with the link can watch that clip.** The dashboard keeps the clip's title, your Discord name, a picture and up to two minutes of video. The full clip plays from your computer while it is on.
+- The link is also posted in the clip channel of the Band of Misfits Discord, with your name. You can turn this off with "Post clips in the BOM Discord".
 - If you or another member opens a clip in Video Review, the dashboard keeps a full copy for 48 hours and then deletes it.
 - Turn off "Make a share link for every clip" and nothing is sent. Deleting a clip in the app also removes its link and copies.
 

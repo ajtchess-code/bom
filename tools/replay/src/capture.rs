@@ -68,6 +68,7 @@ pub fn size(window: &Window, tallest: u32) -> (u32, u32) {
     let w = (window.width as u64 * h as u64 / window.height.max(1) as u64) as u32;
     ((w.clamp(2, 7680) / 2) * 2, (h / 2) * 2)
 }
+fn test_capture() -> bool { env::var_os("MISFIT_REPLAY_TEST_CAPTURE").is_some() }
 fn encoder(name: &str, bitrate: u64) -> Vec<String> {
     let (b, max, buffer) = (bitrate.to_string(), (bitrate * 3 / 2).to_string(), (bitrate * 2).to_string());
     let extra: &[&str] = match name {
@@ -92,8 +93,12 @@ fn arguments(name: &'static str, window: &Window, (w, h): (u32, u32), bitrate: u
         let clock = format!("setpts='if(eq(N,0),st(0,RTCTIME),0)*0+PTS+(ld(0)/1000000-{start:.6})/TB'");
         // The three hardware encoders read the captured picture where it is. Others need a copy.
         let copy = if name == "h264_nvenc" || name == "h264_amf" { "" } else { ",hwdownload,format=bgra,format=nv12" };
-        a.extend(["-filter_complex".into(), format!("gfxcapture=hwnd={}:max_framerate=60:width={w}:height={h}:resize_mode=scale_aspect,{clock}{copy}[v]", window.id),
-            "-map".into(), "[v]".into(), "-map".into(), "0:a".into()]);
+        if test_capture() {
+            // Build machines have no graphics card, which the real capture needs.
+            a.extend(["-f", "gdigrab", "-framerate", "60", "-i"].map(String::from));
+            a.extend([format!("hwnd={}", window.id), "-filter_complex".into(), format!("[1:v]scale={w}:{h},{clock},format=nv12[v]")]);
+        } else { a.extend(["-filter_complex".into(), format!("gfxcapture=hwnd={}:max_framerate=60:width={w}:height={h}:resize_mode=scale_aspect,{clock}{copy}[v]", window.id)]); }
+        a.extend(["-map", "[v]", "-map", "0:a"].map(String::from));
     } else {
         let mut before: Vec<String> = Vec::new();
         let filter = if name == "h264_vaapi" {
@@ -189,7 +194,12 @@ impl Recording {
         Ok(Recording { kind, session, window, started: Instant::now(), width: w, height: h, child, log, saved, #[cfg(windows)] _audio: audio })
     }
     pub fn running(&mut self) -> bool { matches!(self.child.try_wait(), Ok(None)) }
-    pub fn last_words(&self) -> String { self.log.lock().unwrap().iter().rev().take(3).rev().cloned().collect::<Vec<_>>().join(" · ") }
+    /// What the recorder said when it stopped, starting with the first failure: what follows it is only the result.
+    pub fn last_words(&self) -> String {
+        let log = self.log.lock().unwrap();
+        let first = log.iter().position(|l| { let l = l.to_lowercase(); ["fail", "error", "cannot", "unable"].iter().any(|w| l.contains(w)) });
+        log.iter().skip(first.unwrap_or(log.len().saturating_sub(3))).take(3).cloned().collect::<Vec<_>>().join(" · ")
+    }
     /// True once real video has reached the disk.
     pub fn healthy(&self) -> bool {
         match self.kind { Kind::Gsr => self.started.elapsed() > Duration::from_secs(4), _ => !pieces(&self.session).is_empty() }

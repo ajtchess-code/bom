@@ -3,8 +3,8 @@ import { appendFile, rename, rm, writeFile } from "node:fs/promises";
 import { getSession } from "@/lib/session";
 import { internalFetch } from "@/lib/api";
 import {
-  CHUNK, PREVIEW_LIMIT, askForCopy, db, deliver, file, fileSize, getClip, hash, hosted, isId, listClips, member, nextJob, online,
-  prefix, putClip, removeClip, trimPreviews, uploadState, type Clip,
+  CHUNK, PREVIEW_LIMIT, announce, askForCopy, db, deliver, file, fileSize, getClip, hash, hosted, isId, listClips, member, nextJob, online,
+  patchClip, prefix, putClip, removeClip, trimPreviews, uploadState, type Clip,
 } from "@/lib/replay";
 import { replayRelease } from "@/lib/replayRelease";
 
@@ -103,9 +103,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
       created: old?.created ?? Date.now(), seconds: number(b.seconds, 86400), bytes: number(b.bytes, 1e12),
       width: number(b.width, 16384) || 1920, height: number(b.height, 16384) || 1080,
       accent: /^#[0-9a-f]{6}$/i.test(b.accent) ? b.accent : "#5865f2",
-      wanted: old?.wanted, full: old?.full, until: old?.until, preview: old?.preview ?? 0, ready: number(b.previewBytes, PREVIEW_LIMIT), previewSeconds: number(b.previewSeconds, 600),
+      wanted: old?.wanted, full: old?.full, until: old?.until, posted: old?.posted, preview: old?.preview ?? 0, ready: number(b.previewBytes, PREVIEW_LIMIT), previewSeconds: number(b.previewSeconds, 600),
     };
     await putClip(clip);
+    if (clip.ready && !clip.posted && b.post === true) void announce(clip).catch(() => {});
     return json({ ok: true, url: new URL("/replay/" + clip.id, env.PUBLIC_DASHBOARD_URL).href });
   }
   const id = req.headers.get("x-replay-id") ?? "", clip = await getClip(id);
@@ -138,7 +139,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
     await appendFile(part, body);
     if (offset + body.length === total) {
       await rename(part, file(id, "mp4"));
-      await putClip({ ...clip, preview: total });
+      await patchClip(id, { preview: total });
       await trimPreviews();
     }
     return json({ ok: true });

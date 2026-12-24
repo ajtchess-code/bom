@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {db,many,oneOrNone} from '@bom/db';
 import {discordAccess,discordContext,hasDashboardAdminAccess} from './authz.js';
 import {convertInBackground} from './media.js';
-import {HOLOGRAPHIC,checkNewName,customizationContext,emojiPicture,finishReview,forget,logApproval,postReview,roleColours,swatch} from './customization.js';
+import {HOLOGRAPHIC,checkNewName,customizationContext,emojiPicture,finishReview,forget,logApproval,postReview,roleColours,placeBelow,swatch} from './customization.js';
 import {checkAssignableRoles,getRoleAuthorityContext,validateRoleAuthority} from './roleAssign.js';
 import {collapseDuplicateLeadingTags,nicknameBase,proposedNickname} from './prefixHygiene.js';
 
@@ -48,7 +48,7 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
     if(!existing)throw Object.assign(new Error('Role request not found.'),{statusCode:404});
     throw Object.assign(new Error(existing.status==='PROCESSING'?'Another officer is deciding this request. Refresh in a moment.':'This request has already been decided.'),{statusCode:409});
   }
-  let roleId:string|null=req.discord_role_id??null,applied='';
+  let roleId:string|null=req.discord_role_id??null,applied='',placed='';
   try{
     if(approved){
       const s=await settings(guildId);if(!s?.custom_roles_enabled)throw new Error('Custom role requests are disabled.');
@@ -68,7 +68,12 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
           roleId=existing??String(done.id);applied=what;break;
         }catch(e){if(i===attempts.length-1)throw e;}
       }
-      if(s?.custom_role_anchor_role_id&&roleId){const anchor=roles.find((r:any)=>String(r.id)===String(s.custom_role_anchor_role_id));if(anchor&&Number(anchor.position)>1)await discord(`/guilds/${guildId}/roles`,{method:'PATCH',body:JSON.stringify([{id:roleId,position:Number(anchor.position)-1}])}).catch(()=>{});}
+      if(s?.custom_role_anchor_role_id&&roleId)try{
+        // Read the roles again: a new role moves the others up.
+        const now:any[]=await discord(`/guilds/${guildId}/roles`),moves=placeBelow(now,roleId,String(s.custom_role_anchor_role_id));
+        if(!now.some((r:any)=>String(r.id)===String(s.custom_role_anchor_role_id)))throw new Error('that role no longer exists');
+        if(moves.length)await discord(`/guilds/${guildId}/roles`,{method:'PATCH',body:JSON.stringify(moves)});
+      }catch(e:any){placed=`Not moved below <@&${s.custom_role_anchor_role_id}>: ${String(e.message??e).slice(0,200)}. The bot's own role must be above it.`;}
       if(roleId)await discord(`/guilds/${guildId}/members/${req.user_id}/roles/${roleId}`,{method:'PUT',body:''});
       await db.query(`INSERT INTO member_custom_roles(guild_id,user_id,discord_role_id,last_request_id) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,user_id) DO UPDATE SET discord_role_id=EXCLUDED.discord_role_id,last_request_id=EXCLUDED.last_request_id,updated_at=NOW()`,[guildId,req.user_id,roleId,requestId]);
     }
@@ -80,7 +85,7 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
   await dm(req.user_id,approved?`Your **${req.requested_name}** custom role request was approved, and you have the role now.`:`Your custom role request for **${req.requested_name}** was declined.${note?`\nReason: ${note}`:''}`);
   await finishReview(req.review_channel_id??(await settings(guildId))?.custom_role_approval_channel_id,req.discord_message_id,approved,reviewerId,note);
   if(approved)await logApproval('role',{userId:req.user_id,reviewerId,title:'Custom role approved',colour:req.primary_color,
-    fields:[['Role',`<@&${roleId}>`],['Color',roleColours(req).text],...(req.unicode_emoji?[['Icon',req.unicode_emoji]] as [string,string][]:[]),...(applied?[['Applied',applied]] as [string,string][]:[])],
+    fields:[['Role',`<@&${roleId}>`],['Color',roleColours(req).text],...(req.unicode_emoji?[['Icon',req.unicode_emoji]] as [string,string][]:[]),...(applied?[['Applied',applied]] as [string,string][]:[]),...(placed?[['Position',placed]] as [string,string][]:[])],
     thumbnail:req.icon_data?Buffer.from(String(req.icon_data).split(',')[1],'base64'):null,image:await swatch(roleColours(req).stops)});
   return {ok:true,status:approved?'APPROVED':'DECLINED',roleId,applied};
 }
