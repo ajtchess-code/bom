@@ -363,12 +363,6 @@ export default function WikiManage() {
   }, []);
   return (
     <section className="wmManage">
-      <header className="pageHeading">
-        <div>
-          <h1>Wiki & Knowledge</h1>
-          <p>Keep the wiki copy current, and manage the guild guides Misfit uses to answer questions in Discord.</p>
-        </div>
-      </header>
       <div className="scTabs" role="tablist" aria-label="Manage">
         {[
           ["copy", "Wiki copy"],

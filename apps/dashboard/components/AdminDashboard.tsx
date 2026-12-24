@@ -184,43 +184,23 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
 
   return (
     <div className="adminExperience adminV34">
-      <h1>
-        {section === "music"
-          ? "Music"
-          : section === "diagnostics"
-            ? "Diagnostics"
-            : section === "brand-kit"
-              ? "Branding"
-              : "Platform & Access"}
-      </h1>
       {notice && (
         <div className="notice" onClick={() => setNotice("")}>
           {notice}
         </div>
       )}
 
-      <section className="adminOverview">
-        <div>
-          <span className="adminAccessIcon">
-            <CommandIcon name="shield" size={22} />
-          </span>
-          <span>
-            <b>Administrator access</b>
-            <small>
-              {adminRole
-                ? `Controlled by @${adminRole.name}`
-                : "Guild owner / Manage Server fallback is active"}
-            </small>
-          </span>
-        </div>
-        <span className={`statusPill ${data.adminRoleId ? "healthy" : ""}`}>
-          <i /> {data.adminRoleId ? "Protected by role" : "Fallback access"}
+      <div className="adminAccess">
+        <CommandIcon name="shield" size={18} />
+        <span>
+          {adminRole
+            ? `Administrator access is controlled by @${adminRole.name}.`
+            : "No admin role is set, so the server owner and Manage Server members have access."}
         </span>
-      </section>
-
-      <button type="button" className="outlineButton" onClick={() => void refreshDiscordOptions()}>
-        Refresh Discord Roles & Channels
-      </button>
+        <button type="button" className="tinyButton" onClick={() => void refreshDiscordOptions()}>
+          Refresh Discord roles and channels
+        </button>
+      </div>
 
       {mode === "basic" && (
         <>

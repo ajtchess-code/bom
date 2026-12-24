@@ -1,4 +1,4 @@
-.gameWiki{--gw-line:rgba(170,193,201,.18);--gw-muted:#9eafb9;color:#e9eef0;max-width:1600px;margin:auto;padding:24px;line-height:1.6}.gameWiki small{color:var(--gw-muted)}.gameWiki button{font:inherit;cursor:pointer;border:1px solid var(--gw-line);border-radius:7px;padding:8px 12px;background:#182936;color:inherit}.gameWiki button:hover,.gameWiki button[aria-pressed=true],.gameWiki button[aria-current=page]{background:#2a4653;border-color:#8caaae}.gameWiki button:disabled{opacity:.45;cursor:default}.gameWiki input:not([type=checkbox]),.gameWiki select{background:#0e1b25;color:#e9eef0;border:1px solid #49606e;border-radius:6px;padding:10px;max-width:100%;font:inherit}.gwOverflow{overflow:auto;max-width:100%;margin:18px 0}.gameWiki table{border-collapse:collapse;width:100%;font-size:12px}.gameWiki td,.gameWiki th{text-align:left;vertical-align:top;border-bottom:1px solid var(--gw-line);padding:10px;min-width:110px;max-width:380px;overflow-wrap:anywhere}.gameWiki th{color:#d8bc81}.gameWiki td{white-space:pre-wrap}.gameWiki details:not(.gwSidebar details){border-top:1px solid var(--gw-line);padding:16px 0}.gameWiki summary{cursor:pointer}.gameWiki pre{overflow:auto;font-size:11px;padding:14px;background:#0b1720;max-height:600px}.gameWiki section>label{display:grid;gap:6px;margin:14px 0}.gwError{padding:14px;border:1px solid #b96b61;background:#492b2b;border-radius:8px}.gameWiki button:focus-visible,.gameWiki input:focus-visible,.gameWiki select:focus-visible,.gameWiki summary:focus-visible{outline:2px solid #f2d390;outline-offset:3px}@media(max-width:850px){.gameWiki{padding:12px}}
+.gameWiki{--gw-line:color-mix(in srgb, var(--cc-border) 18%, transparent);--gw-muted:var(--cc-text-soft);color:var(--cc-text);max-width:1600px;margin:auto;padding:24px;line-height:1.6}.gameWiki small{color:var(--gw-muted)}.gameWiki button{font:inherit;cursor:pointer;border:1px solid var(--gw-line);border-radius:7px;padding:8px 12px;background:var(--cc-surface-2);color:inherit}.gameWiki button:hover,.gameWiki button[aria-pressed=true],.gameWiki button[aria-current=page]{background:var(--cc-surface-3);border-color:var(--cc-border-strong)}.gameWiki button:disabled{opacity:.45;cursor:default}.gameWiki input:not([type=checkbox]),.gameWiki select{background:var(--cc-surface);color:var(--cc-text);border:1px solid var(--cc-border-strong);border-radius:6px;padding:10px;max-width:100%;font:inherit}.gwOverflow{overflow:auto;max-width:100%;margin:18px 0}.gameWiki table{border-collapse:collapse;width:100%;font-size:12px}.gameWiki td,.gameWiki th{text-align:left;vertical-align:top;border-bottom:1px solid var(--gw-line);padding:10px;min-width:110px;max-width:380px;overflow-wrap:anywhere}.gameWiki th{color:var(--cc-accent-text)}.gameWiki td{white-space:pre-wrap}.gameWiki details:not(.gwSidebar details){border-top:1px solid var(--gw-line);padding:16px 0}.gameWiki summary{cursor:pointer}.gameWiki pre{overflow:auto;font-size:11px;padding:14px;background:var(--cc-bg);max-height:600px}.gameWiki section>label{display:grid;gap:6px;margin:14px 0}.gwError{padding:14px;border:1px solid var(--cc-danger);background:var(--cc-surface-3);border-radius:8px}.gameWiki button:focus-visible,.gameWiki input:focus-visible,.gameWiki select:focus-visible,.gameWiki summary:focus-visible{outline:2px solid var(--cc-accent);outline-offset:3px}@media(max-width:850px){.gameWiki{padding:12px}}
 
 /* Reuse the five bands of the original client atlas without altering its pixels. */.gwMuted{color:var(--gw-muted);font-size:12px}.gameWiki section>label select{width:100%}
 
@@ -15,7 +15,7 @@
 .gameWiki pre{background:var(--cc-surface-2);border:1px solid var(--cc-border);border-radius:8px}
 .gameWiki .gwError{background:color-mix(in srgb,var(--cc-danger) 14%,transparent);border-color:var(--cc-danger);color:var(--cc-text)}
 .gameWiki .gwMuted{color:var(--cc-muted)}
-.gameWiki a{color:var(--cc-accent)}
+.gameWiki a{color:var(--cc-accent-text)}
 .gameWiki button:focus-visible,.gameWiki input:focus-visible,.gameWiki select:focus-visible,.gameWiki summary:focus-visible,.gameWiki svg:focus-visible{outline:2px solid var(--cc-accent);outline-offset:3px}
 
 /* Tool bar: one scrollable row of pills instead of a wrapping wall of buttons. */
@@ -27,9 +27,9 @@
 /* Wiki shell: one header, home, guides, tools hub and comparison charts. */
 .whChips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
 .gameWiki .whChips button{white-space:nowrap;border-radius:999px;padding:6px 14px;font-size:13px}
-.gameWiki .whChips button.active{background:var(--cc-accent);border-color:var(--cc-accent);color:#fff}
+.gameWiki .whChips button.active{background:var(--cc-accent);border-color:var(--cc-accent);color:var(--cc-on-accent)}
 .whLead{font-size:17px;color:var(--cc-text-soft,var(--cc-text));margin:0}
-.gameWiki .whCta{margin-top:14px;background:var(--cc-accent);border-color:var(--cc-accent);color:#fff;font-weight:700;border-radius:999px;padding:9px 18px}
+.gameWiki .whCta{margin-top:14px;background:var(--cc-accent);border-color:var(--cc-accent);color:var(--cc-on-accent);font-weight:700;border-radius:999px;padding:9px 18px}
 .whProse{font-size:16px;line-height:1.75}
 .whProse p{margin:0 0 14px;max-width:72ch}
 .whProse h3{margin:24px 0 8px;font-size:18px}
@@ -41,14 +41,14 @@
 .whTerm:focus-visible{outline:2px solid var(--cc-accent);outline-offset:1px}
 .whTerm::after{content:attr(data-tip);display:none;position:absolute;left:0;bottom:calc(100% + 8px);width:max-content;max-width:min(280px,70vw);padding:8px 11px;border-radius:9px;background:var(--cc-text);color:var(--cc-bg);font-size:13px;line-height:1.4;font-weight:500;text-align:left;white-space:normal;box-shadow:var(--cc-shadow);pointer-events:none;z-index:30}
 .whTerm:hover::after,.whTerm:focus::after{display:block}
-.gameWiki .whLink{display:inline;padding:0;border:0;background:none;color:var(--cc-accent);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.gameWiki .whLink{display:inline;padding:0;border:0;background:none;color:var(--cc-accent-text);font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .gameWiki .whLink.tool::before{content:'⚙ ';font-size:.85em;text-decoration:none}
 .whProse h2{font-size:22px;margin:30px 0 10px}
 .whProse ol{margin:0 0 14px;padding-left:24px}
 .whCallout{display:flex;gap:10px;align-items:baseline;margin:16px 0;padding:12px 14px;border-radius:10px;border-left:4px solid var(--cc-accent);background:var(--cc-accent-soft);font-size:15px;line-height:1.6;max-width:72ch}
 .whCallout b{flex:0 0 auto;font-size:12px;letter-spacing:1px;text-transform:uppercase}
 .whCallout.warning{border-left-color:var(--cc-danger);background:color-mix(in srgb,var(--cc-danger) 12%,transparent)}
-.whCallout.bom{border-left-color:#9a68d8;background:color-mix(in srgb,#9a68d8 14%,transparent)}
+.whCallout.bom{border-left-color:var(--cc-accent);background:color-mix(in srgb,var(--cc-accent) 14%,transparent)}
 .whFigures{display:grid;gap:12px;margin:16px 0 20px;grid-template-columns:repeat(var(--n,1),minmax(0,1fr));max-width:760px}
 .whFigures figure{margin:0;display:grid;gap:6px;justify-items:center;padding:10px;border:1px solid var(--cc-border);border-radius:12px;background:var(--cc-surface-2)}
 .whFigures img{max-width:100%;max-height:220px;object-fit:contain}
@@ -59,7 +59,7 @@
 /* Special crew. */
 .scTabs{display:flex;gap:4px;flex-wrap:wrap;margin:14px 0 6px;padding:4px;border:1px solid var(--cc-border);border-radius:12px;background:var(--cc-surface-2);width:fit-content;max-width:100%}
 .gameWiki .scTabs button{border:0;background:transparent;border-radius:9px;padding:8px 16px;font-weight:700}
-.gameWiki .scTabs button.active{background:var(--cc-accent);color:#fff}
+.gameWiki .scTabs button.active{background:var(--cc-accent);color:var(--cc-on-accent)}
 .scTabs small{opacity:.8;font-weight:500;margin-left:3px;color:inherit}
 
 /* Cannon showdown and port battle checklist. */
@@ -115,8 +115,8 @@
 .pwFooter{display:grid;grid-template-columns:1fr auto;gap:10px 24px;align-items:center;padding:22px clamp(12px,3vw,28px);border-top:1px solid var(--cc-border);background:var(--cc-surface)}
 .pwFooter p{margin:4px 0 0;color:var(--cc-muted);font-size:14px}
 .pwFooter small{grid-column:1/-1;color:var(--cc-muted);font-size:12px}
-.pwDonate{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:#0070ba;color:#fff;font-weight:700;text-decoration:none;box-shadow:var(--cc-shadow)}
-.pwDonate:hover{background:#005ea6}
+.pwDonate{display:inline-flex;align-items:center;gap:8px;padding:11px 20px;border-radius:999px;background:#0070ba;color:#fff;font-weight:500;text-decoration:none;box-shadow:var(--cc-shadow)}
+.pwDonate:hover{background:#005c99}
 @media(max-width:700px){.pwBar nav{order:3;width:100%;overflow-x:auto;flex-wrap:nowrap}.pwFooter{grid-template-columns:1fr}.pwBrand small{display:none}}
 .ppPublic .prSidebar{padding:16px}
 .pwLogin{white-space:nowrap}

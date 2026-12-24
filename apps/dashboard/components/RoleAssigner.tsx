@@ -97,7 +97,6 @@ export default function RoleAssigner({
 
   return (
     <section className="panel raPanel">
-      <h2>Assign roles</h2>
       <p>Find a member, then tick or untick roles. Changes apply in Discord straight away and are logged.</p>
       {loadError && (
         <p role="alert" className="raError">

@@ -137,15 +137,15 @@ export default function RankingsAdmin() {
     <section className={`panel ${styles.wrap}`}>
       <header className={styles.head}>
         <div>
-          <h2>Rankings — Player Guild Assignments</h2>
+          <h2>Player guild assignments</h2>
           <p>Choose a guild for each in-game name. The assignment applies to rankings and the ratings roster across battles.</p>
         </div>
         <div className={styles.headActions}>
           <Link href="/dashboard/rankings" className="outlineButton">
-            Open Rankings
+            Open rankings
           </Link>
           <Link href="/dashboard/admin/port-battles#ratings" className="outlineButton">
-            Letter Ratings Roster
+            Letter ratings
           </Link>
         </div>
       </header>

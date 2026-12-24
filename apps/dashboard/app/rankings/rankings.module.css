@@ -1,10 +1,9 @@
 .page {
   min-height: 100dvh;
-  background: radial-gradient(ellipse at 0 0, #193a50, transparent 60%), #08141f;
-  color: #f4f6f8;
+  background: var(--cc-bg);
+  color: var(--cc-text);
   padding: clamp(18px, 5vw, 80px) max(5vw, calc((100vw - 1220px) / 2));
-  font: 16px/1.5 system-ui;
-  color-scheme: dark;
+  font: 16px/1.5 var(--cc-font);
 }
 .page header,
 .page nav {
@@ -20,30 +19,30 @@
 }
 .page a,
 .page strong {
-  color: #ffcf6f;
+  color: var(--cc-accent-text);
   font-weight: 750;
   text-decoration: none;
 }
 .page a {
-  letter-spacing: 0.15em;
+  letter-spacing: 0;
   font-size: 14px;
 }
 .page h1 {
-  font:
-    600 clamp(34px, 5vw, 64px)/1.1 Georgia,
-    serif;
+  font-family: var(--cc-display) !important; font-weight: 400 !important; letter-spacing: -0.085em !important; word-spacing: -0.16em;
+  font-size: clamp(34px, 5vw, 60px);
+  line-height: 1.1;
   margin: 52px 0 12px;
-  color: white;
+  color: var(--cc-text);
 }
 .page p {
-  color: #bed2df;
+  color: var(--cc-text);
   margin: 10px 0;
 }
 .page :is(button, select, input) {
   font: inherit;
-  background: #102334;
-  color: white;
-  border: 1px solid #486175;
+  background: var(--cc-surface);
+  color: var(--cc-text);
+  border: 1px solid var(--cc-border);
   padding: 10px 15px;
   border-radius: 8px;
   max-width: 100%;
@@ -51,23 +50,29 @@
 }
 .page button {
   cursor: pointer;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 20px;
+  background: var(--cc-button);
+  font-weight: 500;
 }
-.page button:hover,
+.page button:hover {
+  background: var(--cc-button-hover);
+}
 .page button[aria-pressed="true"] {
-  border-color: #ffcf6f;
-  color: #ffcf6f;
+  background: var(--cc-accent);
+  color: var(--cc-on-accent);
 }
 .page button.action {
-  background: #ffcf6f;
-  color: #102334;
-  font-weight: 700;
+  background: var(--cc-accent);
+  color: var(--cc-on-accent);
   margin-inline-start: auto;
 }
 .page form {
   display: grid;
   gap: 18px;
   padding: 20px;
-  border: 1px solid #486175;
+  border: 1px solid var(--cc-border-strong);
   border-radius: 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   margin-bottom: 30px;
@@ -85,8 +90,8 @@
 }
 .scroll {
   overflow: auto;
-  background: #102334;
-  border: 1px solid #324b60;
+  background: var(--cc-surface);
+  border: 1px solid var(--cc-border);
   border-radius: 12px;
   margin-top: 20px;
 }
@@ -100,16 +105,16 @@
 .page td {
   padding: 15px;
   text-align: end;
-  border-bottom: 1px solid #294157;
+  border-bottom: 1px solid var(--cc-border);
 }
 .page th {
-  color: #bdd2e2;
+  color: var(--cc-text);
   font-size: 14px;
-  background: #122a3e;
+  background: var(--cc-surface-2);
 }
 .page :is(td, th):nth-child(-n + 3) {
   text-align: start;
 }
 .page tbody tr:hover {
-  background: #18374d;
+  background: var(--cc-surface-3);
 }

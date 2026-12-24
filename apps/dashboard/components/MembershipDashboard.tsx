@@ -539,27 +539,24 @@ export default function MembershipDashboard({
 
   return (
     <div className="membershipExperience">
-      <header className="membershipHeader">
-        <div>
-          <span className="eyebrow">BAND OF MISFITS</span>
-          <h1>{adminOnly ? "Membership & Welcome" : "Guild Members"}</h1>
-          <p>
-            {adminOnly
-              ? "Configure onboarding, roster membership, personal roles, nickname prefixes and connected Discord roles."
-              : "Roster profiles, ships, custom roles and member automation in one place."}
-          </p>
-        </div>
-        <div className="membershipStats">
-          <span>
-            <b>{roster.total ?? 0}</b>
-            <small>Members</small>
-          </span>
-          <span>
-            <b>{roster.incomplete ?? 0}</b>
-            <small>Profiles to update</small>
-          </span>
-        </div>
-      </header>
+      {!adminOnly && (
+        <header className="membershipHeader">
+          <div>
+            <h1>Guild Members</h1>
+            <p>Roster profiles, ships, custom roles and member automation in one place.</p>
+          </div>
+          <div className="membershipStats">
+            <span>
+              <b>{roster.total ?? 0}</b>
+              <small>Members</small>
+            </span>
+            <span>
+              <b>{roster.incomplete ?? 0}</b>
+              <small>Profiles to update</small>
+            </span>
+          </div>
+        </header>
+      )}
       {notice && (
         <button className="notice membershipNotice" onClick={() => setNotice("")}>
           {notice}

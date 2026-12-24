@@ -87,7 +87,7 @@ function Toggle({
         {sub && <small>{sub}</small>}
       </span>
       <input type="checkbox" checked={checked} onChange={(e: any) => onChange(e.target.checked)} />
-      <span className={`aiConfigSwitch ${checked ? "enabled" : "disabled"}`}>{checked ? "ON" : "OFF"}</span>
+      <span className={`uiSwitch ${checked ? "on" : ""}`}><i /></span>
     </label>
   );
 }
@@ -166,19 +166,15 @@ export default function AiProvidersDashboard({ initial }: { initial: Initial }) 
   }, [usage]);
   return (
     <main className="aiConfigPage">
-      <header className="experienceHero aiConfigHero">
-        <div>
-          <span className="eyebrow">ADMINISTRATION · AI SERVICES</span>
-          <h1>AI Providers</h1>
-          <p>
-            Choose a primary AI and a backup independently for Banter, Wiki and AARs. API keys stay on the
-            server; prompts are never saved to usage logs.
-          </p>
-        </div>
+      <div className="adminIntro">
+        <p>
+          Choose a primary AI and a backup independently for Banter, Wiki and AARs. API keys stay on the
+          server; prompts are never saved to usage logs.
+        </p>
         <button type="button" className="outlineButton" onClick={() => void reload()} disabled={loading}>
-          ↻ Refresh status
+          Refresh status
         </button>
-      </header>
+      </div>
       <section className="aiConfigProviders">
         {(["groq", "gemini", "openai"] as const).map((p) => (
           <article className="panel aiConfigProvider" key={p}>

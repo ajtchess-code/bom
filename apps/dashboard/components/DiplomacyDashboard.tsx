@@ -130,12 +130,12 @@ export default function DiplomacyDashboard({admin = false}: {admin?: boolean}) {
   const editable = admin && !!snapshot?.canManage;
   return <div className="opsPage">
     <header>
-      <div><h1>Guilds &amp; Alliances</h1>{editable && <p>Place guilds by faction, assign memberships, and connect chart nodes.</p>}</div>
+      {admin ? <p>Place guilds by faction, assign memberships, and connect chart nodes.</p> : <h1>Guilds &amp; Alliances</h1>}
       <div className="opsActions">
-        <a href="/api/internal/community/diplomacy/chart" target="_blank" rel="noreferrer">Open chart image</a>
-        {snapshot?.canManage && !admin && <Link href="/dashboard/admin/diplomacy">Edit chart in Admin</Link>}
-        {editable && <><button type="button" disabled={busy || !dirty} onClick={() => void save()}>Save chart</button>
-          <button type="button" disabled={busy} onClick={() => {if (!dirty || window.confirm("Discard unsaved chart changes?")) {
+        <a className="outlineButton" href="/api/internal/community/diplomacy/chart" target="_blank" rel="noreferrer">Open chart image</a>
+        {snapshot?.canManage && !admin && <Link className="outlineButton" href="/dashboard/admin/diplomacy">Edit chart in Admin</Link>}
+        {editable && <><button type="button" className="goldButton" disabled={busy || !dirty} onClick={() => void save()}>Save chart</button>
+          <button type="button" className="outlineButton" disabled={busy} onClick={() => {if (!dirty || window.confirm("Discard unsaved chart changes?")) {
             setBusy(true);
             void load().then(() => setNotice("Chart reloaded.")).catch(e => setNotice(e.message)).finally(() => setBusy(false));
           }}}>Reload chart</button></>}

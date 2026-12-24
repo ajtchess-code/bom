@@ -8,9 +8,9 @@ export default async function Page() {
   if (r.status === 403) redirect("/dashboard");
   if (!r.ok) throw new Error("Unable to load configuration");
   return (
-    <>
-      <ConfigDiagnostics />
+    <div className="adminSection">
       <AdminDashboard section="diagnostics" initial={await r.json()} />
-    </>
+      <ConfigDiagnostics />
+    </div>
   );
 }

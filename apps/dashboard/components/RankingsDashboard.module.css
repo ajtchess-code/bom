@@ -38,15 +38,15 @@
   gap: 12px;
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid #c98b2b;
-  background: rgb(201 139 43 / 0.12);
-  color: #f6d58f;
+  border: 1px solid var(--cc-accent);
+  background: color-mix(in srgb, var(--cc-accent) 12%, transparent);
+  color: var(--cc-accent-text);
 }
 .banner strong {
   display: block;
 }
 .banner small {
-  color: #e3c98d;
+  color: var(--cc-accent-text);
 }
 .summaryGrid {
   display: grid;
@@ -136,11 +136,11 @@
 }
 .table td {
   padding: 9px 12px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.06);
+  border-bottom: 1px solid color-mix(in srgb, var(--cc-text) 6%, transparent);
   vertical-align: middle;
 }
 .table tbody tr:hover {
-  background: rgb(255 255 255 / 0.03);
+  background: color-mix(in srgb, var(--cc-text) 3%, transparent);
 }
 .num {
   text-align: right !important;
@@ -161,7 +161,7 @@
 }
 .playerBtn:hover {
   text-decoration: underline;
-  color: var(--cc-accent) !important;
+  color: var(--cc-accent-text) !important;
 }
 .subLine {
   display: block;
@@ -180,44 +180,44 @@
   color: var(--cc-muted);
 }
 .rating[data-rating="S+"] {
-  background: #f5c542;
-  color: #2a1d00;
-  border-color: #f5c542;
+  background: var(--cc-accent);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-accent);
 }
 .rating[data-rating="S"] {
-  background: #f0a83a;
-  color: #2a1600;
-  border-color: #f0a83a;
+  background: var(--cc-accent);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-accent);
 }
 .rating[data-rating="A"] {
-  background: #5cc47a;
-  color: #08240f;
-  border-color: #5cc47a;
+  background: var(--cc-good);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-good);
 }
 .rating[data-rating="B"] {
-  background: #4aa8d8;
-  color: #04202e;
-  border-color: #4aa8d8;
+  background: var(--cc-info);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-info);
 }
 .rating[data-rating="C"] {
-  background: #8a92a6;
-  color: #11151d;
-  border-color: #8a92a6;
+  background: var(--cc-border-strong);
+  color: var(--cc-text);
+  border-color: var(--cc-border-strong);
 }
 .rating[data-rating="D"] {
-  background: #c98a4a;
-  color: #241303;
-  border-color: #c98a4a;
+  background: var(--cc-warn);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-warn);
 }
 .rating[data-rating="F"] {
-  background: #d9534f;
-  color: #fff;
-  border-color: #d9534f;
+  background: var(--cc-danger);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-danger);
 }
 .rating[data-rating="F-"] {
-  background: #8b1e1e;
-  color: #fff;
-  border-color: #8b1e1e;
+  background: var(--cc-danger);
+  color: var(--cc-on-accent);
+  border-color: var(--cc-danger);
 }
 .sourceTag {
   font-size: 0.68rem;
@@ -258,7 +258,7 @@
   align-content: start;
 }
 .top10CardNegative {
-  border-color: rgba(217, 83, 79, 0.35);
+  border-color: color-mix(in srgb, var(--cc-danger) 35%, transparent);
 }
 .top10CardHead {
   display: grid;
@@ -305,7 +305,7 @@
   font-size: 0.85rem;
 }
 .top10Player:hover {
-  color: var(--cc-accent);
+  color: var(--cc-accent-text);
 }
 .top10Player > span {
   overflow: hidden;
@@ -331,7 +331,7 @@
   font-variant-numeric: tabular-nums;
 }
 .top10CardNegative .top10Metric {
-  color: #eb8480;
+  color: var(--cc-danger);
 }
 .chips {
   display: flex;
@@ -407,11 +407,11 @@
   margin: 0;
 }
 .error {
-  color: #e5605b;
+  color: var(--cc-danger);
   margin: 0;
 }
 .notice {
-  color: #8fdcaa;
+  color: var(--cc-good);
   margin: 0;
 }
 .muted {

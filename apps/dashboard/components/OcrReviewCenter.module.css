@@ -38,7 +38,7 @@
   background: Canvas;
 }
 .center input[type='checkbox'] {
-  accent-color: #c59948;
+  accent-color: var(--cc-accent);
   width: 17px;
   height: 17px;
   vertical-align: middle;
@@ -49,8 +49,8 @@
 }
 .center button:hover,
 .center button[aria-pressed='true'] {
-  background: color-mix(in srgb, #e6b55f 20%, transparent);
-  border-color: #c59948;
+  background: color-mix(in srgb, var(--cc-accent) 20%, transparent);
+  border-color: var(--cc-accent);
 }
 .center button:disabled {
   opacity: 0.5;
@@ -101,11 +101,11 @@
   font-size: 0.76rem;
   border-radius: 6px;
   padding: 4px 8px;
-  background: color-mix(in srgb, #ba883a 18%, transparent);
+  background: color-mix(in srgb, var(--cc-accent) 18%, transparent);
 }
 .warning {
   font-weight: 600;
-  border-left: 3px solid #df8646;
+  border-left: 3px solid var(--cc-warn);
   padding-left: 10px;
 }
 .columns,
