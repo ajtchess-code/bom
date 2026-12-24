@@ -1327,3 +1327,13 @@ html[data-theme="light"] .commandNav a:hover { background: var(--cc-surface-3) !
 
 /* Where a Misfit Replay clip is playing from, under the video in a review. */
 .prClipCopy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--cc-surface-2); color: var(--cc-muted); font-size: 0.82rem; }
+
+/* The narrow menu shows icons only. A line stands for each heading, which screen readers still get. */
+@media (min-width: 761px) and (max-width: 1280px) {
+  .commandDeck .commandNavLabel { height: 1px; margin: 10px 14px; padding: 0; overflow: hidden; background: var(--cc-border); color: transparent; font-size: 0; }
+  .commandDeck .commandBrand .brandWords { display: none !important; }
+  .commandDeck .commandBrand { justify-content: center; padding-inline: 0; }
+}
+.commandDeck.sidebarCollapsed .commandNavLabel { height: 1px; margin: 10px 14px; padding: 0; overflow: hidden; background: var(--cc-border); color: transparent; font-size: 0; }
+.commandDeck.sidebarCollapsed .commandBrand .brandWords { display: none !important; }
+.commandDeck.sidebarCollapsed .commandBrand { justify-content: center; padding-inline: 0; }

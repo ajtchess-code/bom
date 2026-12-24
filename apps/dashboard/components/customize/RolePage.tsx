@@ -108,7 +108,7 @@ export default function RolePage({ context, me }: { context: Context; me: string
   const missing = [style !== "solid" && !context.server.roleGradients && "gradient colors", icon && !context.server.roleIcons && "role icons"].filter(Boolean);
   return (
     <div className={s.page}>
-      <header className={s.top}><h1>Customization</h1><p>Design your own role. Admiralty approves it, and then your name in Discord changes.</p></header>
+      <header className={s.top}><h1>Custom Role</h1><p>Design your own role. Admiralty approves it, and then your name in Discord changes.</p></header>
       {!context.rolesOpen && <p className={s.problem}>Custom roles are closed at the moment.</p>}
       <div className={s.columns}>
         <div className={s.form}>

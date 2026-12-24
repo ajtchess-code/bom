@@ -1,35 +1,48 @@
 /** One message with the guild's links. It is posted once, and edited when the text below changes. */
-import {ActionRowBuilder,AttachmentBuilder,ButtonBuilder,ButtonStyle,EmbedBuilder,type Client} from 'discord.js';
+import {AttachmentBuilder,MessageFlags,type Client} from 'discord.js';
 import {readFile} from 'node:fs/promises';
 import {redis} from '@bom/redis';
 
 const CHANNEL=process.env.GUILD_LINKS_CHANNEL_ID||'1580647270033137704';
 const LOGO='bom-logo.png';
 export const GUILD_LINKS=[
-  [['🌐','Website','https://bandofmisfits.org'],['📊','Dashboard','https://dashboard.bandofmisfits.org'],['📖','WoSB Wiki','https://wosbwiki.org']],
-  [['💛','Donate to Support Guild Hosting/Services',process.env.PUBLIC_DONATE_URL?.trim()||'https://paypal.me/litefootz']],
-] as const;
+  {emoji:'🌐',label:'Website',url:'https://bandofmisfits.org',about:'Who we are, and how to join'},
+  {emoji:'📊',label:'Dashboard',url:'https://dashboard.bandofmisfits.org',about:'Port battles, events, guides and guild tools for members'},
+  {emoji:'📖',label:'WoSB Wiki',url:'https://wosbwiki.org',about:'Ships, weapons, ports and crafting'},
+];
+const DONATE={emoji:'💛',label:'Donate to Support Guild Hosting/Services',url:process.env.PUBLIC_DONATE_URL?.trim()||'https://paypal.me/litefootz'};
+const text=(content:string)=>({type:10,content}),line={type:14,divider:true,spacing:1};
+const button=(l:{emoji:string;label:string;url:string})=>({type:2,style:5,label:l.label,url:l.url,emoji:{name:l.emoji}});
+/** A Components V2 panel: the logo on top, and each link with its button beside it. */
 export function guildLinksMessage(){
-  const embed=new EmbedBuilder().setColor(0xd9a441).setTitle('Band of Misfits').setThumbnail(`attachment://${LOGO}`)
-    .setDescription('Everything we run, in one place.\n\n🌐 **Website**\nWho we are, and how to join\n\n📊 **Dashboard**\nPort battles, events, guides and guild tools for members\n\n📖 **WoSB Wiki**\nShips, weapons, ports and crafting\n\n💛 **Donate**\nHelps pay for the bot, the dashboard and the wiki');
-  const components=GUILD_LINKS.map(row=>new ActionRowBuilder<ButtonBuilder>().addComponents(...row.map(([emoji,label,url])=>new ButtonBuilder().setStyle(ButtonStyle.Link).setEmoji(emoji).setLabel(label).setURL(url))));
-  return {embeds:[embed],components};
+  return {flags:MessageFlags.IsComponentsV2 as const,allowedMentions:{parse:[]},components:[{type:17,accent_color:0xd9a441,components:[
+    {type:9,components:[text('# Band of Misfits\nEverything we run, in one place.')],accessory:{type:11,media:{url:`attachment://${LOGO}`},description:'Band of Misfits logo'}},
+    line,
+    ...GUILD_LINKS.map(l=>({type:9,components:[text(`### ${l.label}\n${l.about}`)],accessory:button(l)})),
+    line,
+    text('### Donate\nHelps pay for the bot, the dashboard and the wiki'),
+    {type:1,components:[button(DONATE)]},
+  ]}]};
 }
-/** What a reader sees, without the details that Discord adds. */
-const shown=(m:any)=>JSON.stringify([m.embeds?.[0]?.title,m.embeds?.[0]?.description,m.embeds?.[0]?.color,Boolean(m.embeds?.[0]?.thumbnail),
-  (m.components??[]).map((r:any)=>(r.components??[]).map((c:any)=>[c.label,c.url,c.emoji?.name]))]);
 const plain=(x:any)=>x?.toJSON?.()??x;
+/** The texts and buttons that a reader sees, without the details that Discord adds. */
+function shown(components:any):string{
+  const out:any[]=[],walk=(x:any)=>{if(Array.isArray(x))return x.forEach(walk);const c=plain(x);if(!c||typeof c!=='object')return;if(c.type===10)out.push(c.content);if(c.type===2)out.push([c.label,c.url]);walk(c.components??[]);if(c.accessory)walk(c.accessory);};
+  walk(components);return JSON.stringify(out);
+}
 export async function syncGuildLinks(client:Client,store:{get(k:string):Promise<string|null>;set(k:string,v:string):Promise<unknown>}=redis as any){
   const channel:any=await client.channels.fetch(CHANNEL);if(!channel?.isTextBased?.())throw new Error('The links channel cannot hold messages');
   const key=`guild-links:${CHANNEL}`,saved=await store.get(key);
   const gone=(e:any)=>{if(Number(e.code)!==10008)throw e;return null;};
   let message:any=saved?await channel.messages.fetch({message:saved,force:true}).catch(gone):null;
   // The remembered message can be lost with the cache. Look for it before posting a second one.
-  message??=(await channel.messages.fetch({limit:100})).find((m:any)=>m.author?.id===client.user?.id&&JSON.stringify((m.components??[]).map(plain)).includes(GUILD_LINKS[0][0][2]))??null;
-  const next=guildLinksMessage(),want=shown({embeds:next.embeds.map(plain),components:next.components.map(plain)});
-  if(!message||shown({embeds:message.embeds.map(plain),components:message.components.map(plain)})!==want){
-    const body={...next,files:[new AttachmentBuilder(await readFile(new URL('../assets/'+LOGO,import.meta.url)),{name:LOGO})]};
-    message=message?await message.edit({...body,attachments:[]}):await channel.send(body);
+  message??=(await channel.messages.fetch({limit:100})).find((m:any)=>m.author?.id===client.user?.id&&shown(m.components).includes(GUILD_LINKS[0]!.url))??null;
+  const next=guildLinksMessage();
+  if(!message||shown(message.components)!==shown(next.components)||message.embeds?.length){
+    const body={...next,files:[new AttachmentBuilder(await readFile(new URL('../assets/'+LOGO,import.meta.url)),{name:LOGO})]},old=message;
+    // An older message with an embed becomes a panel. If Discord does not take that, a new one replaces it.
+    message=old?await old.edit({...body,content:null,embeds:[],attachments:[]}).catch((e:any)=>{if(old.flags?.has?.(MessageFlags.IsComponentsV2))throw e;return null;}):null;
+    if(!message){message=await channel.send(body);if(old)await old.delete().catch(()=>{});}
   }
   if(message.id!==saved)await store.set(key,message.id);
   return message;
