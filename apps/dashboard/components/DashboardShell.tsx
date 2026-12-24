@@ -108,7 +108,7 @@ function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/prep-review"))
     return { title: "Prep & Review", subtitle: "Tactical planning and VOD analysis" };
   if (pathname.startsWith("/dashboard/feedback"))
-    return { title: "Feedback", subtitle: "Bug reports, suggestions and releases" };
+    return { title: "Feedback", subtitle: "Bug reports and suggestions" };
   if (pathname.startsWith("/dashboard/admin/ai-providers"))
     return { title: "AI Providers", subtitle: "Groq, Gemini and feature-level routing" };
   if (pathname.startsWith("/dashboard/admin/banter"))
@@ -173,7 +173,7 @@ export default function DashboardShell({
     [online, setOnline] = useState(true),
     [lastSync, setLastSync] = useState<number | null>(null),
     [noticeFilter, setNoticeFilter] = useState<"all" | "unread">("all"),
-    [noticeCategory, setNoticeCategory] = useState<"all" | "feedback" | "updates" | "battles">("all");
+    [noticeCategory, setNoticeCategory] = useState<"all" | "feedback" | "battles">("all");
   const [theme, setTheme] = useState<"dark" | "light">("dark"),
     [platform, setPlatform] = useState<any>({ featureFlags: {} }),
     [notificationPrefs, setNotificationPrefs] = useState<any>(null),
@@ -684,7 +684,7 @@ export default function DashboardShell({
     search.trim().length >= 2 ? [...actionResults, ...staticResults, ...searchResults].slice(0, 28) : [];
   const snoozes = prefs.notificationSnoozes ?? {};
   const noticeCategoryOf = (n: any) =>
-    n.kind === "release" ? "updates" : n.kind === "battle" ? "battles" : "feedback";
+    n.kind === "battle" ? "battles" : "feedback";
   const shownNotifications = experience.notifications
     .filter((n: any) => Number(snoozes[n.key] ?? 0) <= Date.now())
     .filter((n: any) => noticeFilter === "all" || !n.read)
@@ -881,7 +881,7 @@ export default function DashboardShell({
                   >
                     <span className="noticeKind">
                       <CommandIcon
-                        name={n.kind === "battle" ? "battle" : n.kind === "release" ? "activity" : "feedback"}
+                        name={n.kind === "battle" ? "battle" : "feedback"}
                         size={15}
                       />
                     </span>

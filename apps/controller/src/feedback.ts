@@ -12,7 +12,6 @@ import {db,many,oneOrNone} from "@bom/db";
 import {canDiscordDm} from './notifications.js';
 
 const here=dirname(fileURLToPath(import.meta.url));
-const releaseDir=join(here,"../../../data/releases");
 const dashboardAdminRoleId=(process.env.DASHBOARD_ADMIN_ROLE_ID??"").trim();
 const dashboardBase=(process.env.PUBLIC_DASHBOARD_URL??"").replace(/\/$/,"");
 const clean=(v:any,max=5000)=>String(v??'').replace(/\0/g,'').trim().slice(0,max);
@@ -20,11 +19,10 @@ const json=(v:any,f:any)=>{if(v==null)return f;if(typeof v==='string')try{return
 
 export const feedbackCommands=[
   new SlashCommandBuilder().setName("feedback").setDescription("Open the BOM bug, suggestion and feedback center"),
-  new SlashCommandBuilder().setName("feedback-admin").setDescription("Configure BOM feedback and automated changelog delivery")
-    .addSubcommand((sc:any)=>sc.setName("setup").setDescription("Configure Feedback Center Discord channels")
-      .addChannelOption((o:any)=>o.setName("feedback_channel").setDescription("Channel for the permanent Feedback Center panel").setRequired(true).addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement))
-      .addChannelOption((o:any)=>o.setName("changelog_channel").setDescription("Channel where new release changelogs are posted automatically").setRequired(true).addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)))
-    .addSubcommand((sc:any)=>sc.setName("refresh").setDescription("Refresh the Feedback Center panel and post any pending changelogs"))
+  new SlashCommandBuilder().setName("feedback-admin").setDescription("Set up the Feedback Center")
+    .addSubcommand((sc:any)=>sc.setName("setup").setDescription("Choose the Feedback Center channel")
+      .addChannelOption((o:any)=>o.setName("feedback_channel").setDescription("Channel for the permanent Feedback Center panel").setRequired(true).addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)))
+    .addSubcommand((sc:any)=>sc.setName("refresh").setDescription("Refresh the Feedback Center panel"))
 ];
 
 function isAdmin(interaction:any){
@@ -45,9 +43,9 @@ function centerComponents(){
     {type:2,style:1,label:"Suggest Something",emoji:{name:"💡"},custom_id:"feedback:new:suggestion"},
     {type:2,style:2,label:"Leave Feedback",emoji:{name:"💬"},custom_id:"feedback:new:feedback"}
   ];
-  const links:any[]=[];if(dashboardBase){links.push({type:2,style:5,label:"Open Feedback Center",url:`${dashboardBase}/dashboard/feedback`});links.push({type:2,style:5,label:"Releases",url:`${dashboardBase}/dashboard/feedback?tab=releases`});}
+  const links:any[]=[];if(dashboardBase){links.push({type:2,style:5,label:"Open Feedback Center",url:`${dashboardBase}/dashboard/feedback`});}
   return [{type:17,accent_color:0xd8a93a,components:[
-    {type:10,content:"### BOM Feedback Center\nReport problems, suggest improvements, leave private feedback, and follow what changes in each release."},
+    {type:10,content:"### BOM Feedback Center\nReport problems, suggest improvements, and leave private feedback."},
     {type:14,divider:true,spacing:1},{type:1,components:actions},...(links.length?[{type:1,components:links}]:[])
   ]}];
 }
@@ -95,35 +93,11 @@ async function publishPanel(client:Client,guildId:string){
   await db.query(`UPDATE feedback_settings SET discord_panel_message_id=$2,updated_at=CURRENT_TIMESTAMP WHERE guild_id=$1`,[guildId,String(message.id)]);return message;
 }
 
-async function importReleaseManifests(guildId:string){
-  let names:string[]=[];try{names=(await readdir(releaseDir)).filter((n:string)=>n.endsWith('.json')).sort();}catch{return;}
-  for(const name of names){try{const m=json(await readFile(join(releaseDir,name),'utf8'),{}),version=clean(m.version,80),title=clean(m.title,180);if(!version||!title)continue;await db.query(`INSERT INTO feedback_releases(id,guild_id,version,title,summary,sections,source,released_at,created_by) VALUES($1,$2,$3,$4,$5,$6::jsonb,'MANIFEST',$7,'release-manifest') ON CONFLICT(guild_id,version) DO UPDATE SET title=EXCLUDED.title,summary=EXCLUDED.summary,sections=EXCLUDED.sections,source='MANIFEST',released_at=EXCLUDED.released_at,updated_at=CURRENT_TIMESTAMP`,[randomUUID(),guildId,version,title,clean(m.summary,6000),JSON.stringify(Array.isArray(m.sections)?m.sections:[]),m.releasedAt?new Date(m.releasedAt):new Date()]);}catch(err){console.warn('[feedback-release] manifest import failed',name,err);}}
-}
-
-function releaseEmbed(row:any){
-  const sections=json(row.sections,[]);const embed=new EmbedBuilder().setColor(0xd8a93a).setTitle(`${row.version} · ${row.title}`).setDescription(clean(row.summary,4000)||'BOM update').setTimestamp(new Date(row.released_at));
-  for(const s of sections.slice(0,8)){const items=Array.isArray(s.items)?s.items:[];embed.addFields({name:clean(s.title,250)||'Changes',value:(items.length?items.slice(0,12).map((x:any)=>`• ${clean(x,220)}`).join('\n'):'No additional notes.').slice(0,1024)});}
-  if(dashboardBase)embed.setURL(`${dashboardBase}/dashboard/feedback?tab=releases`);embed.setFooter({text:'BOM Command Deck · Automated Changelog'});return embed;
-}
-
-// The startup, minute and /feedback-admin runs can meet. Overlapping runs would post twice.
-let publishReleases:(()=>Promise<number>)|undefined;
-export function publishPendingReleases(client:Client,guildId:string){
-  publishReleases??=coalesce(()=>postPendingReleases(client,guildId));
-  return publishReleases();
-}
-async function postPendingReleases(client:Client,guildId:string){
-  await importReleaseManifests(guildId);const settings=await oneOrNone<any>(`SELECT * FROM feedback_settings WHERE guild_id=$1`,[guildId]);const channelId=String(settings?.changelog_channel_id??process.env.CHANGELOG_CHANNEL_ID??'');if(!channelId||settings?.auto_release_posts===false)return 0;const guild=client.guilds.cache.get(guildId),channel=guild?.channels.cache.get(channelId)??await guild?.channels.fetch(channelId).catch(()=>null);if(!channel?.isTextBased()||!("send" in channel))return 0;
-  const pending=await many<any>(`SELECT * FROM feedback_releases WHERE guild_id=$1 AND discord_message_id IS NULL ORDER BY released_at ASC`,[guildId]);let count=0;for(const r of pending){try{const msg=await (channel as any).send({embeds:[releaseEmbed(r)]});await db.query(`UPDATE feedback_releases SET discord_message_id=$3,discord_posted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE guild_id=$1 AND id=$2`,[guildId,r.id,String(msg.id)]);count++;}catch(err){console.warn('[feedback-release] Discord changelog post failed',r.version,err);break;}}return count;
-}
-
 async function deliverNotifications(client:Client,guildId:string){
   const rows=await many<any>(`SELECT * FROM feedback_notifications WHERE guild_id=$1 AND delivered_at IS NULL ORDER BY created_at LIMIT 50`,[guildId]);for(const row of rows){const p=json(row.payload,{});try{if(!await canDiscordDm(String(row.recipient_id),'feedback')){await db.query(`UPDATE feedback_notifications SET delivered_at=CURRENT_TIMESTAMP,delivery_error='suppressed_by_preference' WHERE id=$1`,[row.id]);continue;}const user=client.users.cache.get(String(row.recipient_id))??await client.users.fetch(String(row.recipient_id));await sendBotDm(user,`**${p.key??'BOM feedback'} updated**\n${p.title??''}\nStatus: **${String(p.status??'Updated').replaceAll('_',' ')}**${dashboardBase?`\n${dashboardBase}/dashboard/feedback`:''}`);await db.query(`UPDATE feedback_notifications SET delivered_at=CURRENT_TIMESTAMP WHERE id=$1`,[row.id]);}catch(err:any){await db.query(`UPDATE feedback_notifications SET delivered_at=CURRENT_TIMESTAMP,delivery_error=$2 WHERE id=$1`,[row.id,clean(err?.message??err,1000)]);}}
 }
 
 export function startFeedbackAutomation(client:Client,guildId:string){
-  void publishPendingReleases(client,guildId).catch(err=>console.warn('[feedback-release] startup publish failed',err));
-  const releaseTimer=setInterval(()=>void publishPendingReleases(client,guildId).catch(err=>console.warn('[feedback-release] publish sweep failed',err)),60_000);releaseTimer.unref?.();
   // Fifty DMs can take longer than the interval.
   const deliver=coalesce(()=>deliverNotifications(client,guildId));
   const notificationTimer=setInterval(()=>void deliver().catch(err=>console.warn('[feedback] notification sweep failed',err)),30_000);notificationTimer.unref?.();
@@ -131,8 +105,8 @@ export function startFeedbackAutomation(client:Client,guildId:string){
 
 export async function handleFeedbackAdminCommand(interaction:any,client:Client,guildId:string){
   if(!isAdmin(interaction))return void await interaction.reply({content:'You need the configured dashboard administrator role or Manage Server.',flags:MessageFlags.Ephemeral});const sub=interaction.options.getSubcommand();await interaction.deferReply({flags:MessageFlags.Ephemeral});
-  if(sub==='setup'){const feedback=interaction.options.getChannel('feedback_channel',true),changelog=interaction.options.getChannel('changelog_channel',true);await db.query(`INSERT INTO feedback_settings(guild_id,feedback_channel_id,changelog_channel_id,updated_by) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id) DO UPDATE SET feedback_channel_id=EXCLUDED.feedback_channel_id,changelog_channel_id=EXCLUDED.changelog_channel_id,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,[guildId,feedback.id,changelog.id,interaction.user.id]);await publishPanel(client,guildId);const posted=await publishPendingReleases(client,guildId);return void await interaction.editReply({content:`Feedback Center configured. Permanent panel: <#${feedback.id}> · automated changelog: <#${changelog.id}>.${posted?` Posted ${posted} pending release${posted===1?'':'s'}.`:''}`});}
-  if(sub==='refresh'){await publishPanel(client,guildId);const posted=await publishPendingReleases(client,guildId);return void await interaction.editReply({content:`Feedback Center refreshed.${posted?` Posted ${posted} pending release${posted===1?'':'s'}.`:' No pending releases needed posting.'}`});}
+  if(sub==='setup'){const feedback=interaction.options.getChannel('feedback_channel',true);await db.query(`INSERT INTO feedback_settings(guild_id,feedback_channel_id,updated_by) VALUES($1,$2,$3) ON CONFLICT(guild_id) DO UPDATE SET feedback_channel_id=EXCLUDED.feedback_channel_id,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,[guildId,feedback.id,interaction.user.id]);await publishPanel(client,guildId);return void await interaction.editReply({content:`Feedback Center configured: <#${feedback.id}>.`});}
+  if(sub==='refresh'){await publishPanel(client,guildId);return void await interaction.editReply({content:'Feedback Center refreshed.'});}
 }
 
 export async function handleFeedbackInteraction(interaction:any){
