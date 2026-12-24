@@ -52,11 +52,19 @@ export function languagePrefix(config,spoken){
  return {ids,force};
 }
 
+// Whisper always works through a 30 second window, however short the phrase is. One caption job runs at a time,
+// and a phrase that waits longer than 3.5 seconds is dropped. So the model has to keep up with people talking.
+export const liveMs=3000;
+// Time and free memory of the bigger models, compared with Whisper Base on the same computer.
+const bigger=[{size:'medium',cost:9,memory:3.5},{size:'small',cost:3.2,memory:2}];
+/** A model that the owner asked for by name, or null to choose the best one that is fast enough. */
 export function whisperSize(env){
- const size=env.MISFIT_WHISPER_MODEL||'medium';
- if(!['tiny','base','small','medium'].includes(size))throw Error('Choose tiny, base, small or medium for MISFIT_WHISPER_MODEL');
- return size;
+ const size=env.MISFIT_WHISPER_MODEL||'auto';
+ if(!['auto','tiny','base','small','medium'].includes(size))throw Error('Choose auto, tiny, base, small or medium for MISFIT_WHISPER_MODEL');
+ return size==='auto'?null:size;
 }
+/** Bigger models worth downloading, best first, when Base needs this long for one phrase. */
+export const worthTrying=(baseMs,freeGiB=Infinity)=>bigger.filter(m=>baseMs*m.cost<=liveMs*1.15&&freeGiB>m.memory).map(m=>m.size);
 
 // Correct only unambiguous spoken spellings. Keep ordinary words and headings intact.
 export function callout(line,src){
@@ -77,7 +85,7 @@ export async function createEngine(progress){
  const options=modelOptions(runtime,threads);
  const {detect}=await import('tinyld');
  progress('speech');
- const preferred=whisperSize(process.env);
+ const chosen=whisperSize(process.env),GiB=1024**3,free=()=>process.availableMemory?.()??Infinity;
 
  const loadSpeech=async size=>{
   if(size==='medium')await prepareMedium(env.cacheDir);
@@ -101,35 +109,47 @@ export async function createEngine(progress){
    const tokens=Array.from(output.data,Number);
    return {src:ids.get(tokens[1]),line:asr.tokenizer.decode(tokens.slice(4),{skip_special_tokens:true}).trim()};
   };
-  // Exercise real inference before loading translation weights. A backend
-  // slower than the client deadline would silently lose every caption.
-  const start=performance.now();
+  // Time real work before anything else loads. The first run also warms up, so it does not count.
   try{
-   await run(new Float32Array(16000),'auto');
-   const elapsed=Math.round(performance.now()-start);
-   console.info('[misfit-local] Whisper',size,'self-test ms',elapsed);
-   if(size!=='tiny'&&elapsed>=19500)throw Error('Inference exceeded the live caption deadline');
-   return run;
+   const sample=new Float32Array(48000);
+   await run(sample,'auto');
+   const start=performance.now();
+   await run(sample,'auto');
+   const ms=Math.round(performance.now()-start);
+   console.info('[misfit-local] Whisper',size,'takes',ms,'ms for one phrase');
+   return {size,run,ms,dispose:()=>asr.dispose()};
   }catch(error){
    await asr.dispose();
    throw error;
   }
  }
- let recognize;
- try{recognize=await recognizer(preferred);}
- catch(error){
-  if(preferred==='tiny')throw error;
-  console.warn('[misfit-local] Whisper',preferred,'unavailable. Retrying Whisper Tiny.',String(error.message).slice(0,160));
-  recognize=await recognizer('tiny');
+ const load=async size=>{
+  try{return await recognizer(size);}
+  catch(error){console.warn('[misfit-local] Whisper',size,'unavailable.',String(error.message).slice(0,160));return null;}
+ };
+ let speech=chosen?await load(chosen):null;
+ if(speech&&speech.ms>liveMs)console.warn('[misfit-local] Whisper',speech.size,'is too slow for live captions here. Some phrases will be missed. Remove MISFIT_WHISPER_MODEL to let Misfit choose.');
+ if(!speech){
+  speech=await load('base');
+  // Try a more accurate model only where Base shows that it can keep up.
+  if(speech&&!chosen)for(const size of worthTrying(speech.ms,free()/GiB)){
+   const better=await load(size);
+   if(better&&better.ms<=liveMs){await speech.dispose();speech=better;break;}
+   await better?.dispose();
+  }
+  speech??=await recognizer('tiny');
  }
+ const recognize=speech.run;
+ console.info('[misfit-local] Speech model: Whisper',speech.size);
  const attempt=async(name,load)=>{
   try{const model=await load();console.info('[misfit-local]',name,'ready');return model;}
   catch(error){console.warn('[misfit-local]',name,'unavailable.',String(error.message).slice(0,160));return null;}
  };
- const free=()=>process.availableMemory?.()??Infinity,GiB=1024**3;
  let vad=await attempt('Silero VAD',()=>silero(runtime,env.cacheDir));
  let english=null;
- if(process.env.MISFIT_ENGLISH_MODEL==='moonshine'&&free()>1.25*GiB){
+ // Moonshine works only as long as the phrase is, so English stays quick. Small and Medium are better than it.
+ const small=speech.size==='tiny'||speech.size==='base',wish=process.env.MISFIT_ENGLISH_MODEL;
+ if((wish==='moonshine'||small&&wish!=='whisper')&&free()>1.25*GiB){
   english=await attempt('English Moonshine',()=>englishModel(library,options));
  }
  progress('translation');

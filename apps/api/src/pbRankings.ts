@@ -400,7 +400,8 @@ async function parseBattleAarScreenshotsInner(
     many<any>('SELECT * FROM pb_aar_image_extractions WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]),
   ]);
   const hasStaleOcr = existingExtractions.some(
-    (e) => e.model !== LOCAL_OCR_MODEL_VERSION,
+    // What AI vision read earlier stays: it also knew Korean and Russian names.
+    (e) => e.provider === 'local-ocr' && e.model !== LOCAL_OCR_MODEL_VERSION,
   );
 
   if (
@@ -427,7 +428,7 @@ async function parseBattleAarScreenshotsInner(
     const identical=new Map<string,Awaited<ReturnType<typeof extractAarScreenshot>>>();
     for (const { img, hash } of hashes) {
       const cached = extMap.get(String(img.id));
-      const cachedStale = cached?.model !== LOCAL_OCR_MODEL_VERSION;
+      const cachedStale = cached?.provider === 'local-ocr' && cached.model !== LOCAL_OCR_MODEL_VERSION;
       if (!opts.force && !cachedStale && cached && cached.image_hash === hash && cached.status === 'ok' && cached.raw_json) {
         parts.push(jsonVal<ExtractedScreenshot>(cached.raw_json, { isScoreboard: false }));
         continue;
@@ -765,7 +766,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
                OR m.status IN ('pending','error')
                OR (NOT EXISTS (SELECT 1 FROM pb_ocr_history h WHERE h.guild_id=i.guild_id AND h.battle_id=i.battle_id AND h.kind='scan' AND h.status IN ('preview','discarded','undone') AND h.after_state->'cache' @> jsonb_build_array(jsonb_build_object('model',$2::text))) AND EXISTS (
                  SELECT 1 FROM pb_aar_image_extractions e
-                 WHERE e.battle_id=i.battle_id AND e.model IS DISTINCT FROM $2
+                 WHERE e.battle_id=i.battle_id AND e.provider='local-ocr' AND e.model IS DISTINCT FROM $2
                ))
              )
              ORDER BY b.starts_at DESC NULLS LAST`,
@@ -783,6 +784,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         if (res.status === 'error') {
           backfillState.failedBattles++;
           backfillState.lastError = res.error ?? 'Unknown PaddleOCR error';
+          // Without its models no battle can be read, so stop here.
           if (res.error && /PaddleOCR failed/i.test(res.error)) break;
         }
         const gapMs = 300;

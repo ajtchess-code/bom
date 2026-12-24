@@ -1,12 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {whisperSize,callout} from './local/engine.mjs';
+import {whisperSize,worthTrying,callout} from './local/engine.mjs';
 import {voiceGate} from './local/vad.mjs';
 
-test('Medium defaults and intentional speech model overrides',()=>{
- assert.equal(whisperSize({}),'medium');
+test('the speech model is chosen by speed unless one is asked for',()=>{
+ assert.equal(whisperSize({}),null);
+ assert.equal(whisperSize({MISFIT_WHISPER_MODEL:'auto'}),null);
  for(const size of ['tiny','base','small','medium'])assert.equal(whisperSize({MISFIT_WHISPER_MODEL:size}),size);
  assert.throws(()=>whisperSize({MISFIT_WHISPER_MODEL:'unknown'}));
+});
+test('a bigger model is only tried where it can keep up with live talk',()=>{
+ assert.deepEqual(worthTrying(300),['medium','small']);
+ assert.deepEqual(worthTrying(700),['small']);
+ assert.deepEqual(worthTrying(1050),['small'],'close calls are measured');
+ assert.deepEqual(worthTrying(6500),[],'WebAssembly on a shared server');
+ assert.deepEqual(worthTrying(300,2.5),['small'],'not enough memory for Medium');
 });
 test('WoSB voice corrections preserve headings and apply only to English',()=>{
  assert.equal(callout('B.O.M. Light Foot, heavy shot 270','en'),'BOM. Litefoot, Heavy Shot 270');

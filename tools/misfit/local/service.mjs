@@ -38,8 +38,7 @@ export function service(secret,state){
     if(!reply.headersSent)reply.setHeader('Content-Type','application/x-ndjson');
     reply.write(JSON.stringify({[lang]:value})+'\n');
    }
-   // Keep the short queue deadline, but allow a running Medium inference to finish.
-   const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+16000,spoken,stream?emit:undefined);
+   const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+6000,spoken,stream?emit:undefined);
    if(reply.destroyed)return;
    if(stream){
     for(const lang of targets)emit(lang,result[lang]??'');
