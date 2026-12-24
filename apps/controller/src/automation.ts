@@ -34,36 +34,45 @@ function safeChannelName(name:string,voice=true){
   return clean|| (voice?"Temporary Voice":"temporary-room");
 }
 function hasHumanMembers(channel:any){return channel?.members?.some?.((m:GuildMember)=>!m.user.bot)??false;}
-export const JOIN_TO_CREATE_CHANNEL_ID='1554170868555448350';
+/** Joining one of these creates a room. Each hub's rooms sit under it, with its permissions. */
+export const JOIN_TO_CREATE_CHANNEL_IDS=['1554170868555448350','1573277133030035646'];
+/** Every message here gets its own thread, whoever sent it. */
+export const THREAD_EVERY_MESSAGE=new Set(['1546259650788335617']);
+const ROOM_LIMIT=99;
 const EMPTY_DELAY_MS=15*60*1000;
-async function fixedRule(guildId:string){
-  return (await db.query(`INSERT INTO voice_automation_rules(id,guild_id,creator_channel_id,created_by,name_template,number_style,owner_can_manage,delete_delay_seconds) VALUES($1,$2,$3,'0','ßǾM{number}','SUPERSCRIPT',FALSE,900) ON CONFLICT(guild_id,creator_channel_id) DO UPDATE SET enabled=TRUE,owner_can_manage=FALSE,delete_delay_seconds=900 RETURNING *`,[randomUUID(),guildId,JOIN_TO_CREATE_CHANNEL_ID])).rows[0];
+async function fixedRule(guildId:string,hub:string){
+  return (await db.query(`INSERT INTO voice_automation_rules(id,guild_id,creator_channel_id,created_by,name_template,number_style,owner_can_manage,delete_delay_seconds) VALUES($1,$2,$3,'0','ßǾM{number}','SUPERSCRIPT',FALSE,900) ON CONFLICT(guild_id,creator_channel_id) DO UPDATE SET enabled=TRUE,owner_can_manage=FALSE,delete_delay_seconds=900 RETURNING *`,[randomUUID(),guildId,hub])).rows[0];
+}
+/** Active rooms of one hub. Rooms from before there were two belong to the first. */
+async function roomsOf(guildId:string,hub:string){
+  const rows=await many<any>(`SELECT s.*,r.creator_channel_id FROM temp_voice_sessions s LEFT JOIN voice_automation_rules r ON r.id=s.rule_id WHERE s.guild_id=$1 AND s.status='ACTIVE' ORDER BY s.room_number NULLS LAST,s.created_at`,[guildId]);
+  return rows.filter(x=>(JOIN_TO_CREATE_CHANNEL_IDS.includes(String(x.creator_channel_id))?String(x.creator_channel_id):JOIN_TO_CREATE_CHANNEL_IDS[0])===hub);
 }
 async function sessionByChannel(guildId:string,channelId:string){return oneOrNone<any>(`SELECT * FROM temp_voice_sessions WHERE guild_id=$1 AND channel_id=$2 AND status='ACTIVE' LIMIT 1`,[guildId,channelId]);}
-async function positionRooms(guild:Guild){
-  const anchor=await guild.channels.fetch(JOIN_TO_CREATE_CHANNEL_ID).catch(()=>null);
+async function positionRooms(guild:Guild,hub:string){
+  const anchor=await guild.channels.fetch(hub).catch(()=>null);
   if(!anchor?.isVoiceBased())return;
-  const sessions=await many<any>(`SELECT channel_id,room_number FROM temp_voice_sessions WHERE guild_id=$1 AND status='ACTIVE' ORDER BY room_number NULLS LAST,created_at`,[guild.id]);
+  const sessions=await roomsOf(guild.id,hub);
   let position=anchor.rawPosition+1;
   for(const session of sessions){const channel=await guild.channels.fetch(session.channel_id).catch(()=>null);if(channel?.isVoiceBased()){
     if(channel.parentId!==anchor.parentId)await channel.setParent(anchor.parentId,{lockPermissions:false}).catch(()=>{});
     await channel.setPosition(position++).catch(()=>{});
   }}
 }
-async function createTemporaryVoice(guild:Guild,member:GuildMember){
+async function createTemporaryVoice(guild:Guild,member:GuildMember,hub:string){
   const lock=`automation:voice:create:${guild.id}`;
   if(!await redis.set(lock,'1','EX',60,'NX'))throw new Error('Voice creation busy. Please rejoin the creator channel.');
   let voice:any=null,sessionId:string|null=null;
   try{
-    const creator=await guild.channels.fetch(JOIN_TO_CREATE_CHANNEL_ID);
+    const creator=await guild.channels.fetch(hub);
     if(!creator?.isVoiceBased()||member.voice.channelId!==creator.id)return;
-    const rule=await fixedRule(guild.id),roomNumber=await nextRoomNumber(guild.id,rule.id);
+    const rule=await fixedRule(guild.id,hub),roomNumber=await nextRoomNumber(guild.id,rule.id);
     // Audit-log reconciliation recovers a channel if the process stops
     // between Discord creation and the session insert.
     sessionId=randomUUID();
-    voice=await guild.channels.create({name:`ßǾM${roomNumberText(roomNumber,'SUPERSCRIPT')}`,type:ChannelType.GuildVoice,parent:creator.parentId,bitrate:creator.bitrate,userLimit:creator.userLimit,permissionOverwrites:creator.permissionOverwrites.cache.map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield})),reason:`BOM temporary voice ${sessionId}`});
+    voice=await guild.channels.create({name:`ßǾM${roomNumberText(roomNumber,'SUPERSCRIPT')}`,type:ChannelType.GuildVoice,parent:creator.parentId,bitrate:creator.bitrate,userLimit:ROOM_LIMIT,permissionOverwrites:creator.permissionOverwrites.cache.map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield})),reason:`BOM temporary voice ${sessionId} ${hub}`});
     await db.query(`INSERT INTO temp_voice_sessions(id,guild_id,rule_id,owner_id,channel_id,room_number,status,empty_since) VALUES($1,$2,$3,$4,$5,$6,'ACTIVE',NOW())`,[sessionId,guild.id,rule.id,member.id,voice.id,roomNumber]);
-    await positionRooms(guild);
+    await positionRooms(guild,hub);
     if(member.voice.channelId===creator.id)await member.voice.setChannel(voice,'Join-to-create temporary room');
     if(voice.members.size)await db.query('UPDATE temp_voice_sessions SET empty_since=NULL WHERE id=$1',[sessionId]);
   }catch(error){
@@ -99,7 +108,7 @@ async function checkEmpty(guild:Guild,session:any,channel:any){
 }
 async function handleVoiceState(guildId:string,oldState:VoiceState,newState:VoiceState){
   if(newState.guild.id!==guildId||oldState.channelId===newState.channelId)return;
-  if(newState.channelId===JOIN_TO_CREATE_CHANNEL_ID&&newState.member&&!newState.member.user.bot)await createTemporaryVoice(newState.guild,newState.member).catch(error=>console.error('[automation:voice]',error));
+  if(newState.channelId&&JOIN_TO_CREATE_CHANNEL_IDS.includes(newState.channelId)&&newState.member&&!newState.member.user.bot)await createTemporaryVoice(newState.guild,newState.member,newState.channelId).catch(error=>console.error('[automation:voice]',error));
   for(const id of new Set([oldState.channelId,newState.channelId].filter(Boolean) as string[])){
     const session=await sessionByChannel(guildId,id);if(!session)continue;
     const channel=await newState.guild.channels.fetch(id).catch(()=>null);if(channel?.isVoiceBased())await checkEmpty(newState.guild,session,channel);
@@ -118,11 +127,16 @@ function messageMatchesRule(message:Message,rule:any){
 }
 async function handleMessage(guildId:string,message:Message){
   if(message.guildId!==guildId)return;
+  if(THREAD_EVERY_MESSAGE.has(message.channelId)&&!message.system&&!message.hasThread){
+    const author=message.member?.displayName??message.author.globalName??message.author.username,text=message.cleanContent.replace(/\s+/g,' ').trim();
+    await message.startThread({name:safeChannelName(`${author}${text?` — ${text}`:''}`,false),autoArchiveDuration:4320,reason:'BOM thread for every message'})
+      .catch(error=>console.warn(`[automation:thread] failed in ${message.channelId}: ${error?.message??error}`));
+  }
   const rule=await oneOrNone<any>(`SELECT * FROM channel_automation_rules WHERE guild_id=$1 AND channel_id=$2 AND enabled=TRUE LIMIT 1`,[guildId,message.channelId]);
   if(!rule||!messageMatchesRule(message,rule))return;
   const reactions=asArray(rule.reaction_emojis).slice(0,20);
   for(const emoji of reactions)await message.react(emoji).catch(err=>console.warn(`[automation:reaction] failed ${emoji} in ${message.channelId}`,err?.message??err));
-  if(Boolean(rule.auto_thread)&&message.member){
+  if(Boolean(rule.auto_thread)&&message.member&&!THREAD_EVERY_MESSAGE.has(message.channelId)){
     try{
       if((message as any).hasThread)return;
       const name=safeChannelName(renderTemplate(String(rule.thread_name_template||"{author} — {message}"),message.member,message),false).slice(0,100);
@@ -147,17 +161,20 @@ async function handleChannelDelete(guildId:string,channel:any){
 }
 
 async function normalizeTemporaryRooms(guild:Guild){
- const anchor=await guild.channels.fetch(JOIN_TO_CREATE_CHANNEL_ID).catch(()=>null);if(!anchor?.isVoiceBased())return;
- const rule=await fixedRule(guild.id),sessions=await many<any>(`SELECT * FROM temp_voice_sessions WHERE guild_id=$1 AND status='ACTIVE' ORDER BY created_at`,[guild.id]);
  const used=new Set<number>();
- for(const session of sessions){const channel=await guild.channels.fetch(session.channel_id).catch(()=>null);if(!channel?.isVoiceBased())continue;
-  let number=Number(session.room_number);if(!Number.isInteger(number)||number<1||used.has(number)){number=1;while(used.has(number))number++;}used.add(number);
-  await db.query('UPDATE temp_voice_sessions SET room_number=$2,rule_id=$3 WHERE id=$1',[session.id,number,rule.id]);
-  const name=`ßǾM${roomNumberText(number,'SUPERSCRIPT')}`;if(channel.name!==name)await channel.setName(name,'BOM temporary voice numbering');
-  await channel.permissionOverwrites.set(anchor.permissionOverwrites.cache.map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield})),'Copy join-to-create permissions');
+ for(const hub of JOIN_TO_CREATE_CHANNEL_IDS){
+  const anchor=await guild.channels.fetch(hub).catch(()=>null);if(!anchor?.isVoiceBased())continue;
+  const rule=await fixedRule(guild.id,hub);
+  for(const session of await roomsOf(guild.id,hub)){const channel=await guild.channels.fetch(session.channel_id).catch(()=>null);if(!channel?.isVoiceBased())continue;
+   // Numbers are shared by both hubs, so that no two rooms have the same name.
+   let number=Number(session.room_number);if(!Number.isInteger(number)||number<1||used.has(number)){number=1;while(used.has(number))number++;}used.add(number);
+   await db.query('UPDATE temp_voice_sessions SET room_number=$2,rule_id=$3 WHERE id=$1',[session.id,number,rule.id]);
+   const name=`ßǾM${roomNumberText(number,'SUPERSCRIPT')}`;if(channel.name!==name)await channel.setName(name,'BOM temporary voice numbering');
+   await channel.permissionOverwrites.set(anchor.permissionOverwrites.cache.map(o=>({id:o.id,type:o.type,allow:o.allow.bitfield,deny:o.deny.bitfield})),'Copy join-to-create permissions');
+  }
+  await positionRooms(guild,hub);
  }
- await db.query('UPDATE voice_automation_rules SET enabled=FALSE WHERE guild_id=$1 AND creator_channel_id<>$2',[guild.id,JOIN_TO_CREATE_CHANNEL_ID]);
- await positionRooms(guild);
+ await db.query('UPDATE voice_automation_rules SET enabled=FALSE WHERE guild_id=$1 AND NOT (creator_channel_id=ANY($2::text[]))',[guild.id,JOIN_TO_CREATE_CHANNEL_IDS]);
 }
 let reconciling=false;
 async function reconcile(client:Client,guildId:string){
@@ -165,17 +182,19 @@ async function reconcile(client:Client,guildId:string){
   try{
     const guild=await client.guilds.fetch(guildId);await guild.channels.fetch();
     // Audit evidence, rather than a matching name, proves the bot created it.
-    const rule=await fixedRule(guildId);
     const logs=await guild.fetchAuditLogs({type:10,limit:100}).catch(()=>null);
     for(const entry of logs?.entries.values()??[]){
       if(entry.executorId!==client.user?.id||!entry.reason?.startsWith('BOM temporary voice ')||!entry.targetId)continue;
       const channel=guild.channels.cache.get(entry.targetId);if(!channel?.isVoiceBased()||await sessionByChannel(guildId,channel.id))continue;
       const digits:Record<string,string>={'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9'};
       const number=Number(channel.name.slice(3).split('').map(x=>digits[x]??'').join(''))||null;
+      const hub=JOIN_TO_CREATE_CHANNEL_IDS.find(id=>entry.reason!.endsWith(id))??JOIN_TO_CREATE_CHANNEL_IDS[0]!,rule=await fixedRule(guildId,hub);
       await db.query(`INSERT INTO temp_voice_sessions(id,guild_id,rule_id,owner_id,channel_id,room_number,empty_since) VALUES($1,$2,$3,'0',$4,$5,NOW()) ON CONFLICT(channel_id) DO NOTHING`,[randomUUID(),guildId,rule.id,channel.id,number]);
     }
-    const anchor=guild.channels.cache.get(JOIN_TO_CREATE_CHANNEL_ID);
-    if(anchor?.isVoiceBased())for(const member of anchor.members.values())if(!member.user.bot)await createTemporaryVoice(guild,member).catch(error=>console.warn('[automation:voice] retry failed',error));
+    for(const hub of JOIN_TO_CREATE_CHANNEL_IDS){
+     const anchor=guild.channels.cache.get(hub);
+     if(anchor?.isVoiceBased())for(const member of [...anchor.members.values()])if(!member.user.bot)await createTemporaryVoice(guild,member,hub).catch(error=>console.warn('[automation:voice] retry failed',error));
+    }
     const sessions=await many<any>(`SELECT * FROM temp_voice_sessions WHERE guild_id=$1 AND status='ACTIVE'`,[guildId]);
     for(const session of sessions){const channel=guild.channels.cache.get(session.channel_id);if(!channel){await db.query(`UPDATE temp_voice_sessions SET status='ORPHANED',deleted_at=NOW() WHERE id=$1`,[session.id]);continue;}if(channel.isVoiceBased())await checkEmpty(guild,session,channel);}
   }finally{reconciling=false;}
@@ -187,6 +206,6 @@ export function startAutomationEngine(client:Client,guildId:string){
   client.on('channelDelete',channel=>void handleChannelDelete(guildId,channel).catch(report));
   const sweep=()=>void reconcile(client,guildId).catch(report);
   client.once('clientReady',()=>void (async()=>{await reconcile(client,guildId);const guild=await client.guilds.fetch(guildId);await normalizeTemporaryRooms(guild);})().catch(report));
-  client.on('channelUpdate',(oldChannel,newChannel)=>{if(newChannel.id===JOIN_TO_CREATE_CHANNEL_ID&&'guild' in newChannel)void normalizeTemporaryRooms(newChannel.guild).catch(report);});
+  client.on('channelUpdate',(oldChannel,newChannel)=>{if(JOIN_TO_CREATE_CHANNEL_IDS.includes(newChannel.id)&&'guild' in newChannel)void normalizeTemporaryRooms(newChannel.guild).catch(report);});
   const timer=setInterval(sweep,30_000);timer.unref();
 }
