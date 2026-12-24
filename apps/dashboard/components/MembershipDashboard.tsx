@@ -12,7 +12,7 @@ import SettingToggle from "./SettingToggle";
 import MediaRequestPanel from "./MediaRequestPanel";
 import AwayAdminPanel from "./AwayAdminPanel";
 
-type View = "roster" | "profile" | "role" | "media" | "admin";
+type View = "roster" | "profile" | "media" | "admin";
 
 type ApiError = { message?: string; error?: string };
 async function api(path: string, init: RequestInit = {}) {
@@ -111,7 +111,7 @@ export default function MembershipDashboard({
     adminOnly
       ? "admin"
       : (initialView ??
-          (queryView === "profile" || queryView === "role" || queryView === "media" || queryView === "admin"
+          (queryView === "profile" || queryView === "media" || queryView === "admin"
             ? queryView
             : "roster")),
   );
@@ -134,8 +134,6 @@ export default function MembershipDashboard({
   const [fleetShip, setFleetShip] = useState(""),
     [fleetMode, setFleetMode] = useState<"owned" | "playable">("owned");
   const [memberLayout, setMemberLayout] = useState<"cards" | "table">("cards"),
-    [roleSample, setRoleSample] = useState("Ahoy crew! Ready for tonight’s voyage?"),
-    [roleIconPreview, setRoleIconPreview] = useState(""),
     [notice, setNotice] = useState(""),
     [search, setSearch] = useState(""),
     [incompleteOnly, setIncompleteOnly] = useState(false),
@@ -145,14 +143,6 @@ export default function MembershipDashboard({
   const [rates, setRates] = useState<any>(initialSummary.pbProfile?.rates ?? {}),
     [owned, setOwned] = useState<any>(initialSummary.pbProfile?.owned_rates ?? {}),
     [horn, setHorn] = useState(Boolean(initialSummary.pbProfile?.horn_preferred));
-  const [roleDraft, setRoleDraft] = useState({
-    name: "",
-    primary: "#D9AA3C",
-    secondary: "",
-    direction: "LEFT_TO_RIGHT",
-    emoji: "",
-    iconData: "",
-  });
   const [prefixRole, setPrefixRole] = useState(""),
     [prefix, setPrefix] = useState("[BOM]"),
     [sourceRole, setSourceRole] = useState(""),
@@ -256,15 +246,12 @@ export default function MembershipDashboard({
     a.click();
     URL.revokeObjectURL(url);
   }
-  const myUserId = String(initialSummary.userId ?? summary.userId ?? "");
-  const myRequests = requests.filter((x: any) => String(x.user_id) === myUserId);
   const tabs: [View, string, string][] = adminOnly
     ? []
     : [
         ["roster", "Guild Roster", "user"],
         ["profile", "My Profile & Ships", "ship"],
-        ["role", "Custom Role", "palette"],
-        ["media", "Guild Media", "image"],
+        ["media", "Soundboard", "music"],
         ...(admin ? [["admin", "Membership Admin", "settings"] as [View, string, string]] : []),
       ];
 
@@ -396,26 +383,6 @@ export default function MembershipDashboard({
           : [...(entry.preferred ?? []), name].slice(-2);
       return { ...current, [rate]: { ...entry, preferred } };
     });
-  }
-  async function submitRole() {
-    try {
-      await api("/custom-roles", {
-        method: "POST",
-        body: JSON.stringify({
-          name: roleDraft.name.trim(),
-          primaryColor: roleDraft.primary,
-          secondaryColor: roleDraft.secondary || null,
-          gradientDirection: roleDraft.secondary ? roleDraft.direction : null,
-          unicodeEmoji: roleDraft.emoji.trim() || null,
-          iconData: roleDraft.iconData || null,
-        }),
-      });
-      toast("Custom role request sent for review.");
-      setRoleDraft({ ...roleDraft, name: "" });
-      await refresh();
-    } catch (e: any) {
-      toast(e.message);
-    }
   }
   async function decide(id: string, approved: boolean) {
     try {
@@ -868,181 +835,6 @@ export default function MembershipDashboard({
               Save Profile & Ships
             </button>
           </div>
-        </section>
-      )}
-
-      {view === "role" && (
-        <section className="roleWorkspace">
-          <article className="membershipPanel roleDesigner">
-            <header>
-              <span className="eyebrow">MEMBER SELF-SERVICE</span>
-              <h2>Request a Custom Role</h2>
-              <p>
-                Preview a personal role, then send it to Admiralty for approval. If enhanced gradients or
-                icons are unavailable in Discord, the approved role safely falls back to its primary color.
-              </p>
-            </header>
-            <div className="roleDiscordPreview">
-              <div className="roleDiscordChannel">
-                <span>⌗</span>
-                <b>general</b>
-                <small>Live preview — role name, icon and text color</small>
-              </div>
-              {["Welcome aboard, Captain!", roleSample].map((line, i) => (
-                <div className="roleDiscordMessage" key={i}>
-                  <div className="roleDiscordAvatar">
-                    {roleIconPreview ? <img src={roleIconPreview} alt="Role icon" /> : "☠"}
-                  </div>
-                  <div>
-                    <header>
-                      <span style={{ color: roleDraft.primary }}>
-                        {roleIconPreview ? (
-                          <img className="roleIconTiny" src={roleIconPreview} alt="" />
-                        ) : (
-                          roleDraft.emoji || ""
-                        )}{" "}
-                        {(roster.members ?? []).find((m: any) => String(m.userId) === myUserId)
-                          ?.displayName ?? "Your Discord name"}
-                      </span>
-                      <span className="roleMessageBadge">{roleDraft.name || "Custom role"}</span>
-                      <small>Today at 12:00</small>
-                    </header>
-                    <p>{line}</p>
-                  </div>
-                </div>
-              ))}
-              <label className="roleDiscordComposer">
-                ⌗{" "}
-                <input
-                  aria-label="Preview message text"
-                  value={roleSample}
-                  onChange={(e) => setRoleSample(e.target.value)}
-                  placeholder="Message #general"
-                />
-              </label>
-            </div>
-            <div className="roleForm">
-              <label>
-                Role name
-                <input
-                  value={roleDraft.name}
-                  onChange={(e: any) => setRoleDraft({ ...roleDraft, name: e.target.value })}
-                  maxLength={80}
-                  placeholder="Litefootz Crew"
-                />
-              </label>
-              <label>
-                Primary color
-                <input
-                  type="color"
-                  value={roleDraft.primary}
-                  onChange={(e: any) => setRoleDraft({ ...roleDraft, primary: e.target.value })}
-                />
-              </label>
-              <label>
-                Second color <small>Optional gradient</small>
-                <input
-                  type="color"
-                  value={roleDraft.secondary || roleDraft.primary}
-                  onChange={(e: any) => setRoleDraft({ ...roleDraft, secondary: e.target.value })}
-                />
-                <button
-                  className="textButton"
-                  type="button"
-                  onClick={() => setRoleDraft({ ...roleDraft, secondary: "" })}
-                >
-                  Use solid color
-                </button>
-              </label>
-              {roleDraft.secondary && (
-                <label>
-                  Gradient direction
-                  <select
-                    value={roleDraft.direction}
-                    onChange={(e: any) => setRoleDraft({ ...roleDraft, direction: e.target.value })}
-                  >
-                    <option value="LEFT_TO_RIGHT">Primary → Secondary</option>
-                    <option value="RIGHT_TO_LEFT">Secondary → Primary</option>
-                  </select>
-                </label>
-              )}
-              <label>
-                Role icon <small>Optional · centered 64×64 PNG</small>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > 5 * 1024 * 1024) {
-                      toast("Image must be smaller than 5 MB.");
-                      return;
-                    }
-                    const image = new Image();
-                    const url = URL.createObjectURL(file);
-                    try {
-                      await new Promise<void>((resolve, reject) => {
-                        image.onload = () => resolve();
-                        image.onerror = () => reject(new Error("Image could not be read"));
-                        image.src = url;
-                      });
-                      const canvas = document.createElement("canvas");
-                      canvas.width = canvas.height = 64;
-                      const ctx = canvas.getContext("2d");
-                      if (!ctx) throw new Error("Canvas unavailable");
-                      const scale = Math.max(64 / image.width, 64 / image.height),
-                        w = image.width * scale,
-                        h = image.height * scale;
-                      ctx.drawImage(image, (64 - w) / 2, (64 - h) / 2, w, h);
-                      const value = canvas.toDataURL("image/png");
-                      setRoleIconPreview(value);
-                      setRoleDraft((v: any) => ({ ...v, iconData: value, emoji: "" }));
-                    } catch (err: any) {
-                      toast(err.message);
-                    } finally {
-                      URL.revokeObjectURL(url);
-                    }
-                  }}
-                />
-                <small>
-                  {roleIconPreview
-                    ? "Icon ready to submit with request"
-                    : "PNG, JPG or WebP images supported"}
-                </small>
-              </label>
-              <label>
-                Unicode emoji <small>Optional</small>
-                <input
-                  value={roleDraft.emoji}
-                  onChange={(e: any) => setRoleDraft({ ...roleDraft, emoji: e.target.value })}
-                  maxLength={40}
-                  placeholder="☠"
-                />
-              </label>
-              <button
-                className="primaryAction"
-                disabled={!roleDraft.name.trim() || !summary.publicSettings?.customRolesEnabled}
-                onClick={() => void submitRole()}
-              >
-                {summary.publicSettings?.customRolesEnabled ? "Submit Request" : "Custom Roles Disabled"}
-              </button>
-            </div>
-          </article>
-          <article className="membershipPanel">
-            <header>
-              <h2>My Requests</h2>
-            </header>
-            <div className="requestList">
-              {myRequests.map((r: any) => (
-                <div key={r.id}>
-                  <span className={`requestState ${String(r.status).toLowerCase()}`}>{r.status}</span>
-                  <b>{r.requested_name}</b>
-                  <small>{new Date(r.created_at).toLocaleString()}</small>
-                </div>
-              ))}
-              {!myRequests.length && <p className="uiEmpty">No role requests yet.</p>}
-            </div>
-          </article>
         </section>
       )}
 

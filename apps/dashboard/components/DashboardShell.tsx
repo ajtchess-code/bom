@@ -622,7 +622,7 @@ export default function DashboardShell({
       kind: "Action",
       label: "Request A Custom Role",
       detail: "Request or update your personal Discord role",
-      href: "/dashboard/members?view=role",
+      href: "/dashboard/customization",
       key: "custom-role",
     },
     {

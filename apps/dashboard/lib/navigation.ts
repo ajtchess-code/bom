@@ -17,7 +17,7 @@ export type NavTab = {
   match?: string[];
 };
 
-export type NavGroup = "" | "Battle" | "World" | "Guild" | "Off duty" | "Run the server";
+export type NavGroup = "" | "Battle" | "World" | "Guild" | "Other" | "Run the server";
 
 export type NavSection = {
   key: string;
@@ -88,9 +88,12 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
   { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
-  { key: "misfit", label: "Misfit Apps", icon: "radio", group: "Off duty", tabs: [{ href: "/dashboard/misfit", label: "Companion" }, { href: "/dashboard/replay", label: "Replay" }] },
-  { key: "music", label: "Music", icon: "music", group: "Off duty", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
-  { key: "casino", label: "Casino", icon: "star", group: "Off duty", tabs: [{ href: "/dashboard/casino", label: "Casino" }] },
+  { key: "misfit", label: "Misfit Apps", icon: "radio", group: "Other", tabs: [{ href: "/dashboard/misfit", label: "Companion" }, { href: "/dashboard/replay", label: "Replay" }] },
+  { key: "music", label: "Music", icon: "music", group: "Other", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
+  { key: "casino", label: "Casino", icon: "star", group: "Other", tabs: [{ href: "/dashboard/casino", label: "Casino" }] },
+  { key: "customization", label: "Customization", icon: "palette", group: "Other", tabs: [{ href: "/dashboard/customization", label: "Customization", feature: "membership" }] },
+  { key: "stickers", label: "Stickers", icon: "image", group: "Other", tabs: [{ href: "/dashboard/stickers", label: "Stickers", feature: "membership" }] },
+  { key: "emojis", label: "Emojis", icon: "smile", group: "Other", tabs: [{ href: "/dashboard/emojis", label: "Emojis", feature: "membership" }] },
   { key: "feedback", label: "Feedback", icon: "feedback", group: "Run the server", tabs: [{ href: "/dashboard/feedback", label: "Feedback" }] },
   {
     key: "admin",
