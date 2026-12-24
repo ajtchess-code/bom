@@ -1149,7 +1149,8 @@ html[data-theme="light"] .commandNav a:hover { background: var(--cc-surface-3) !
 .adminSectionContent input[type="color"] { width: 64px !important; min-height: 40px !important; height: 40px; padding: 4px !important; }
 .adminSectionContent textarea { box-sizing: border-box; width: 100%; padding: 10px 12px !important; font-size: 0.875rem !important; line-height: 1.5; }
 .adminSectionContent :is(.adminFormGrid, .formGrid, .stackForm, .featureSettingsGrid, .profileFieldGrid) { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)) !important; align-items: start !important; gap: 16px !important; }
-.adminSectionContent :is(.adminFormGrid, .formGrid, .stackForm) > .membershipSettingToggle { align-self: end; }
+/* A switch takes its own row, so the fields around it stay in line. */
+.adminSectionContent :is(.adminFormGrid, .formGrid, .stackForm) > .membershipSettingToggle { grid-column: 1 / -1; }
 .adminForm { display: grid; gap: 16px; max-width: 640px; }
 .adminSectionContent :is(form, .panel, .membershipPanel, .opsCard, .adminForm, .stackForm, .formGrid, fieldset) > :is(.goldButton, .outlineButton, .dangerButton, button:not([class])) { justify-self: start !important; align-self: end; width: auto !important; }
 .adminSectionContent .stackForm > :is(.goldButton, .outlineButton) { grid-column: 1 / -1; }
@@ -1194,3 +1195,29 @@ html[data-theme="light"] .commandNav a:hover { background: var(--cc-surface-3) !
 .commandDeck.sidebarCollapsed .commandNavLabel { height: 1px; margin: 10px 14px; padding: 0; overflow: hidden; background: var(--cc-border); color: transparent; font-size: 0; }
 .commandDeck.sidebarCollapsed .commandBrand .brandWords { display: none !important; }
 .commandDeck.sidebarCollapsed .commandBrand { justify-content: center; padding-inline: 0; }
+
+/* The reload button inside a Discord channel or role field. */
+.commandContent .fieldRefresh { position: absolute; top: 50%; right: 5px; z-index: 2; display: grid; place-items: center; width: 30px !important; min-width: 0 !important; height: 30px !important; min-height: 0 !important; padding: 0 !important; transform: translateY(-50%); border: 0 !important; border-radius: 6px !important; background: transparent !important; color: var(--cc-muted) !important; box-shadow: none !important; cursor: pointer; }
+.commandContent .fieldRefresh:hover:not(:disabled) { background: var(--cc-surface-3) !important; color: var(--cc-text) !important; }
+.commandContent .fieldRefresh:disabled svg { animation: fieldRefresh 0.8s linear infinite; }
+@keyframes fieldRefresh { to { transform: rotate(360deg); } }
+.commandContent .discordOptionsSelect select, .commandContent .roleTagInputWrap input { padding-right: 42px !important; }
+.roleTagList > small { margin-left: 2px; }
+
+/* Admin pages: one text size, checkbox rows without a box, and small empty states. */
+.commandContent input[type="checkbox"]::after { content: none !important; }
+.adminSectionContent .membershipPanel > header p { font-size: 0.875rem !important; }
+.adminSectionContent .toggleLine { display: flex !important; align-items: center; gap: 10px; min-height: 28px; padding: 0 !important; border: 0 !important; background: none !important; color: var(--cc-text) !important; font-size: 0.875rem !important; font-weight: 500 !important; }
+.adminSectionContent .automationTabs { padding: 0 0 12px; }
+.adminSectionContent .automationTabs button { font-size: 0.8125rem !important; }
+.adminSectionContent .checkGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; }
+.adminSectionContent .uiEmpty { min-height: 0; padding: 22px 16px; background: none; }
+.adminSectionContent .ruleList b { font-size: 0.9rem; }
+.adminSectionContent .ruleList small { font-size: 0.8125rem; }
+.adminSectionContent .inlineAdminForm { align-items: start; gap: 12px !important; }
+.adminSectionContent :is(.uiSettingRow b, .memberRankSettings label > b) { font-size: 0.875rem; }
+.adminSectionContent label.uiSettingRow { grid-template-columns: minmax(0, 1fr) auto !important; align-content: center !important; min-height: 60px; }
+.adminSectionContent .welcomeAdminSplit { display: grid; gap: 20px; }
+.adminSectionContent .liveEmbedPreviewPanel { display: grid; gap: 10px; }
+.adminOverviewGroup > h2 { margin-bottom: 12px !important; }
+.adminNav nav > a, .adminNavGroup a { align-content: center; }

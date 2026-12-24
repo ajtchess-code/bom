@@ -1,12 +1,13 @@
 "use client";
 import { useMemo, useState } from "react";
+import CommandIcon from "./CommandIcon";
 type Role = { id: string; name: string };
 export default function RoleTagPicker({
   roles,
   value,
   onChange,
   max = 20,
-  placeholder = "Search roles; Enter to add",
+  placeholder = "Search roles",
   onRefresh,
 }: {
   roles: Role[];
@@ -37,22 +38,6 @@ export default function RoleTagPicker({
   }
   return (
     <div className="roleTagPicker">
-      <div className="roleTagList">
-        {value.map((id) => (
-          <span className="roleTag" key={id}>
-            {roles.find((r) => String(r.id) === String(id))?.name ?? id}
-            <button
-              className="iconCloseButton"
-              type="button"
-              aria-label={`Remove ${roles.find((r) => String(r.id) === String(id))?.name ?? id}`}
-              onClick={() => onChange(value.filter((r) => String(r) !== String(id)))}
-            >
-              ×
-            </button>
-          </span>
-        ))}
-        {!value.length && <small>No roles selected</small>}
-      </div>
       <div className="roleTagInputWrap">
         <input
           role="combobox"
@@ -77,13 +62,13 @@ export default function RoleTagPicker({
         {onRefresh && (
           <button
             type="button"
-            className="roleTagRefresh"
+            className="fieldRefresh"
             onMouseDown={(e) => e.preventDefault()}
             title="Refresh Discord roles"
             aria-label="Refresh Discord roles"
             onClick={onRefresh}
           >
-            ↻
+            <CommandIcon name="refresh" size={16} />
           </button>
         )}
         {open && options.length > 0 && (
@@ -103,9 +88,22 @@ export default function RoleTagPicker({
           </div>
         )}
       </div>
-      <small>
-        {value.length}/{max} roles · Press Enter to add
-      </small>
+      {value.length > 0 && <div className="roleTagList">
+        {value.map((id) => (
+          <span className="roleTag" key={id}>
+            {roles.find((r) => String(r.id) === String(id))?.name ?? id}
+            <button
+              className="iconCloseButton"
+              type="button"
+              aria-label={`Remove ${roles.find((r) => String(r.id) === String(id))?.name ?? id}`}
+              onClick={() => onChange(value.filter((r) => String(r) !== String(id)))}
+            >
+              ×
+            </button>
+          </span>
+        ))}
+        <small>{value.length} of {max}</small>
+      </div>}
     </div>
   );
 }

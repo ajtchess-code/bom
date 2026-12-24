@@ -1,4 +1,5 @@
 "use client";
+import CommandIcon from "./CommandIcon";
 import type { ReactNode, SelectHTMLAttributes } from "react";
 type Props = SelectHTMLAttributes<HTMLSelectElement> & {
   children: ReactNode;
@@ -11,13 +12,13 @@ export default function DiscordOptionsSelect({ children, onRefresh, refreshing =
       <select {...props}>{children}</select>
       <button
         type="button"
-        className="discordOptionsReload"
+        className="fieldRefresh"
         title="Refresh Discord roles, channels and categories"
         aria-label="Refresh Discord options"
         disabled={refreshing}
         onClick={onRefresh}
       >
-        {refreshing ? "…" : "↻"}
+        <CommandIcon name="refresh" size={16} />
       </button>
     </span>
   );

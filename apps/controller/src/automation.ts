@@ -2,6 +2,7 @@ import { ChannelType, Client, type Guild, type GuildMember, type Message, type V
 import { randomUUID } from "node:crypto";
 import { db, many, oneOrNone } from "@bom/db";
 import { redis, keys, publishWorkerCommand } from "@bom/redis";
+import { REACT_EVERY_MESSAGE, THREAD_EVERY_MESSAGE, builtInCovers } from "@bom/shared";
 
 const asArray=(v:any):string[]=>{if(Array.isArray(v))return v.map(String);if(typeof v==="string")try{const x=JSON.parse(v);return Array.isArray(x)?x.map(String):[];}catch{}return[];};
 
@@ -36,11 +37,6 @@ function safeChannelName(name:string,voice=true){
 function hasHumanMembers(channel:any){return channel?.members?.some?.((m:GuildMember)=>!m.user.bot)??false;}
 /** Joining one of these creates a room. Each hub's rooms sit under it, with its permissions. */
 export const JOIN_TO_CREATE_CHANNEL_IDS=['1554170868555448350','1573277133030035646'];
-/** Every message here gets its own thread, whoever sent it. */
-export const HALL_OF_SALT='1535016999779041451';
-export const THREAD_EVERY_MESSAGE=new Set(['1546259650788335617',HALL_OF_SALT]);
-/** Reactions that every message in a channel gets: the name of a server emoji, or the emoji's ID. */
-export const REACT_EVERY_MESSAGE:Record<string,string[]>={[HALL_OF_SALT]:['salty','1547037051214500052']};
 const ROOM_LIMIT=99;
 const EMPTY_DELAY_MS=15*60*1000;
 async function fixedRule(guildId:string,hub:string){
@@ -140,7 +136,7 @@ async function handleMessage(guildId:string,message:Message){
     await message.react(emoji??wanted).catch(error=>console.warn(`[automation:reaction] ${wanted} failed in ${message.channelId}: ${error?.message??error}`));
   }
   const rule=await oneOrNone<any>(`SELECT * FROM channel_automation_rules WHERE guild_id=$1 AND channel_id=$2 AND enabled=TRUE LIMIT 1`,[guildId,message.channelId]);
-  if(!rule||!messageMatchesRule(message,rule))return;
+  if(!rule||builtInCovers(message.channelId,asArray(rule.reaction_emojis))||!messageMatchesRule(message,rule))return;
   const reactions=asArray(rule.reaction_emojis).slice(0,20);
   for(const emoji of reactions)await message.react(emoji).catch(err=>console.warn(`[automation:reaction] failed ${emoji} in ${message.channelId}`,err?.message??err));
   if(Boolean(rule.auto_thread)&&message.member&&!THREAD_EVERY_MESSAGE.has(message.channelId)){

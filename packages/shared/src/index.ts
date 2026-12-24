@@ -207,3 +207,4 @@ export * from './winterEvent.js';
 export * from './messageText.js';
 export * from './serverRules.js';
 export * from './hosting.js';
+export * from './builtInAutomation.js';

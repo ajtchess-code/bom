@@ -41,9 +41,16 @@ export type IconName =
   | "close"
   | "chevronDown"
   | "gift"
+  | "refresh"
   | "snowflake";
 
 const paths: Record<IconName, ReactNode> = {
+  refresh: (
+    <>
+      <path d="M21 12a9 9 0 1 1-2.6-6.4L21 8" />
+      <path d="M21 3v5h-5" />
+    </>
+  ),
   image: (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />

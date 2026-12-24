@@ -222,18 +222,6 @@ export default function PlatformAdmin() {
           {notice}
         </button>
       )}
-      <section className="panel platformModeCard">
-        <div>
-          <span className="cardKicker">RUNTIME MODE</span>
-          <h3>Single-server Architecture</h3>
-          <p>
-            BOM is intentionally bound to one Discord server. Historical <code>guild_id</code> columns remain
-            only as compatibility partition keys; there is no multi-guild selector or cross-server
-            configuration path.
-          </p>
-        </div>
-        <StatusBadge tone="success">Single guild</StatusBadge>
-      </section>
       {rankData && (
         <section className="panel memberRankSettings">
           <div className="panelHead">
@@ -296,7 +284,7 @@ export default function PlatformAdmin() {
             <SettingRow
               key={key}
               title={LABELS[key] ?? key}
-              description={`${key === "experimentalUi" ? "Use only for controlled UI tests." : "Enable or disable this module without redeploying."} Effective value: ${value ? "Enabled" : "Disabled"}.`}
+              description={key === "experimentalUi" ? "Only for testing the interface." : value ? "On for the whole server." : "Off for the whole server."}
               help="Flags are server-wide and take effect without changing database schemas."
             >
               <div className="settingControlGroup">

@@ -1,11 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { LANGUAGES } from "@bom/shared";
 import BrandingManager from "./BrandingManager";
 import MusicPlatformAdmin from "./MusicPlatformAdmin";
-import AutomationSocialAdmin from "./AutomationSocialAdmin";
 import CommandIcon from "./CommandIcon";
 import HelpTip from "./HelpTip";
 import PlatformAdmin from "./PlatformAdmin";
@@ -170,9 +168,7 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
     platform: section === "platform",
     defaults: section === "music",
     permissions: section === "music",
-    membership: false,
     branding: section === "brand-kit",
-    voice: section === "voice",
   };
 
   return (
@@ -349,34 +345,6 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
                 </div>
               </div>
             )}
-            {basicVisible.membership && (
-              <div className="panel adminCard membershipSetupShortcut">
-                <div className="panelHead">
-                  <div>
-                    <span className="cardKicker">MEMBERSHIP & WELCOME</span>
-                    <h3>Onboarding & Role Automation</h3>
-                  </div>
-                  <span>Server setup</span>
-                </div>
-                <p>
-                  Configure the Welcome channel, BOM Control Desk, Leave, Diplomacy, roster membership, Custom
-                  Roles, Guild Prefix rules, and automatic Role Connections in one place.
-                </p>
-                <div className="setupFeatureChips">
-                  <span>Welcome</span>
-                  <span>Control Desk</span>
-                  <span>Leave</span>
-                  <span>Diplomacy</span>
-                  <span>Roster</span>
-                  <span>Custom Roles</span>
-                  <span>Guild Prefix</span>
-                  <span>Role Connections</span>
-                </div>
-                <Link className="goldButton" href="/dashboard/admin/membership">
-                  Open Membership & Welcome
-                </Link>
-              </div>
-            )}
           </section>
           {basicVisible.branding && (
             <>
@@ -389,19 +357,6 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
             </>
           )}
           {section === "music" && <MusicPlatformAdmin />}
-          {basicVisible.voice && (
-            <>
-              <div className="adminSectionAnchor">
-                <span className="eyebrow">VOICE</span>
-                <h3>Temporary Voice Rooms</h3>
-                <p>
-                  Create and edit Join-to-Create rules here, including automatic room numbering such as BOM¹,
-                  BOM² and BOM³.
-                </p>
-              </div>
-              <AutomationSocialAdmin voiceOnly />
-            </>
-          )}
         </>
       )}
 

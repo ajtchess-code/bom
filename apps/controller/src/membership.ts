@@ -11,6 +11,7 @@ import {
 } from './deskPresentation.js';
 import {sendBotDm} from './dmDelivery.js';
 import '@bom/shared/dist/mapFonts.js';
+import {ALLIANCE} from '@bom/shared';
 import {welcomePanelPosition} from './welcomePosition.js';
 import sharp from 'sharp';
 import {join} from 'node:path';
@@ -472,6 +473,13 @@ export function installMembership(client:any,options:{afterDeskMove?:(channelId:
     }
   });
   client.on('guildMemberAdd',async(member:any)=>{if(member.guild.id!==guildId||member.user.bot)return;try{await settings();await db.query(`INSERT INTO member_profiles(guild_id,user_id,display_name,username,avatar_url,joined_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(guild_id,user_id) DO UPDATE SET display_name=EXCLUDED.display_name,username=EXCLUDED.username,avatar_url=EXCLUDED.avatar_url,joined_at=COALESCE(member_profiles.joined_at,EXCLUDED.joined_at),updated_at=NOW()`,[guildId,member.id,member.displayName,member.user.username,member.displayAvatarURL({extension:'png',size:256}),member.joinedAt??new Date()]);await db.query(`UPDATE membership_settings SET welcome_last_joiner_id=$2,welcome_last_joiner_name=$3,welcome_last_joiner_avatar=$4,updated_at=NOW() WHERE guild_id=$1`,[guildId,member.id,member.displayName,member.displayAvatarURL({extension:'png',size:512})]);const s=await settings();if(s?.welcome_enabled&&s?.welcome_channel_id){const channel=await member.guild.channels.fetch(String(s.welcome_channel_id)).catch(()=>null);if(channel?.isTextBased())await channel.send({content:`Welcome ${member}! The Welcome panel below has the fastest routes to apply, trade, or contact diplomacy.`,allowedMentions:{users:[member.id]}}).catch(()=>{});await refreshWelcomePanel(client,member,true);}await reconcileMember(member);}catch(e){console.warn('[membership] join workflow failed',e);}});
+  // A role that was deleted in Discord takes its prefix and connections along. Alliance guilds are removed under Onboarding.
+  client.on('roleDelete',async(role:any)=>{if(role.guild.id!==guildId)return;try{
+    await db.query(`UPDATE role_connections SET destination_role_ids=destination_role_ids-$2::text WHERE guild_id=$1 AND jsonb_exists(destination_role_ids,$2::text)`,[guildId,role.id]);
+    if((await db.query(`SELECT 1 FROM role_connections WHERE guild_id=$1 AND source_role_id=$2 AND jsonb_exists(destination_role_ids,$3::text)`,[guildId,role.id,ALLIANCE.member])).rowCount)return;
+    await db.query(`DELETE FROM guild_prefix_rules WHERE guild_id=$1 AND role_id=$2`,[guildId,role.id]);
+    await db.query(`DELETE FROM role_connections WHERE guild_id=$1 AND source_role_id=$2`,[guildId,role.id]);
+  }catch(e){console.warn('[membership] the rules of a deleted role could not be removed',e);}});
   client.on('guildMemberUpdate',async(_before:any,after:any)=>{try{await reconcileMember(after);}catch(e){console.warn('[membership] member automation failed',e);}});
   client.on('messageCreate',async(message:any)=>{if(message.guildId!==guildId||message.system)return;const s=await settings().catch(()=>null);if(s?.welcome_enabled&&String(message.channelId)===String(s.welcome_channel_id)&&String(message.id)!==String(s.welcome_panel_message_id))scheduleWelcomeMove(client);if(!message.author?.bot&&s?.member_console_channel_id&&String(message.channelId)===String(s.member_console_channel_id)&&!isHandledMusicMessage(String(message.id)))scheduleConsoleMove(client);});
   let sweepRunning=false;const sweep=setInterval(async()=>{if(sweepRunning)return;sweepRunning=true;try{const s=await settings();if(s?.welcome_enabled)await refreshWelcomePanel(client,null,false);if(s?.member_console_channel_id)await refreshMemberConsole(client,false);await leaveReminderSweep(client);}catch(e){console.warn('[membership] membership surface repair failed',e);}finally{sweepRunning=false;}},30_000);sweep.unref();setTimeout(()=>{void refreshWelcomePanel(client,null,false).catch(()=>{});void refreshMemberConsole(client,false).catch(()=>{});},3500);const startupReconcile=async(attempt=0):Promise<void>=>{

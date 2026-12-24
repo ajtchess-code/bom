@@ -131,7 +131,7 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "automations",
     title: "Automations & Social",
-    description: "Voice rooms, threads, reactions and social feeds",
+    description: "Threads and reactions in channels, and social feeds",
     group: "Bot features",
     keywords: [
       "join to create",
