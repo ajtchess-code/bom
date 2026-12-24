@@ -1,4 +1,4 @@
-import test from 'node:test';import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';import{allianceChartSvg,diplomacyOverlaps,layoutDiplomacy,validateDiplomacy,EVENT_CREW_GUIDE,EVENT_GUIDANCE}from'../../packages/shared/dist/index.js';
+import test from 'node:test';import assert from 'node:assert/strict';import{readFile}from'node:fs/promises';import{allianceChartSvg,alliancesAt,diplomacyOverlaps,layoutDiplomacy,validateDiplomacy,EVENT_CREW_GUIDE,EVENT_GUIDANCE}from'../../packages/shared/dist/index.js';
 const snapshot=JSON.parse(await readFile('data/pb/battle-map-defaults-2026-10-24.json')),guilds=JSON.parse(await readFile('data/pb/guild-defaults.json'));
 test('chart connects exact treaty endpoints with styled lines',()=>{const svg=allianceChartSvg(snapshot.diplomacy,guilds);assert.equal((svg.match(/data-external-treaties=/g)??[]).length,1);assert.equal((svg.match(/data-treaty-from=/g)??[]).length,4);assert.ok(svg.includes('data-treaty-from="guild:AK+" data-treaty-to="alliance:kairites"'));for(const tag of ['T.E','FLN','KSB'])assert.ok(svg.includes(`data-treaty-from="guild:${tag}" data-treaty-to="guild:WO."`));assert.ok(!svg.includes('data-treaty-from="guild:WYC"'));assert.ok(svg.includes('<line'));for(const member of snapshot.diplomacy.trackedGuilds)assert.ok(svg.includes(`data-member="${member}"`));});
 test('chart escapes labels and states one-way treaty direction',()=>{const d={trackedGuilds:['<guild>','B'],alliances:[],memberships:[],relations:[{from:'guild:<guild>',to:'guild:B',status:'HOSTILE',directed:true}]};const svg=allianceChartSvg(d,[]);assert.ok(svg.includes('&lt;guild&gt;'));assert.ok(!svg.includes('<guild>'));assert.ok(svg.includes('HOSTILE · One-way'));});
@@ -26,4 +26,19 @@ test('multi-alliance guilds appear once and keep conflicting guild and alliance 
  assert.equal(diplomacyOverlaps(validated,validated.relations[0],validated.relations[2]),false);
  assert.equal((allianceChartSvg(validated,[]).match(/data-member="BOM"/g)??[]).length,1);
  assert.throws(()=>validateDiplomacy({...data,memberships:[...data.memberships,data.memberships[0]]},data.trackedGuilds),/membership once/);
+});
+
+test('guilds stand inside the circles of their alliances and outside all others', () => {
+ const tags=Array.from({length:42},(_,i)=>'G'+i),many={trackedGuilds:[...tags,'FREE'],alliances:Array.from({length:7},(_,i)=>({id:'a'+i,name:'Alliance '+i,color:'#60bda0'})),memberships:tags.flatMap((t,i)=>[{guildTag:t,allianceId:'a'+i%7},...(i%5?[]:[{guildTag:t,allianceId:'a'+(i+1)%7}])]),relations:[]};
+ for(const [data,width] of [[snapshot.diplomacy,1120],[snapshot.diplomacy,860],[many,1120],[many,860],[{...many,alliances:[],memberships:[]},1120]]){
+  const chart=layoutDiplomacy(data,guilds,width);
+  assert.equal(chart.nodes.size,data.trackedGuilds.length+data.alliances.length);
+  for(const [i,g] of chart.guilds.entries()){
+   assert.ok(g.x>=g.r&&g.x<=chart.width-g.r&&g.y>=g.r&&g.y<=chart.height-g.r,g.id+' is on the chart');
+   const own=data.memberships.filter(m=>'guild:'+m.guildTag===g.id).map(m=>m.allianceId).sort();
+   if(own.length)assert.deepEqual(alliancesAt(chart,g.x,g.y).sort(),own,g.id);
+   for(const o of chart.guilds.slice(i+1))assert.ok(Math.hypot(g.x-o.x,g.y-o.y)>g.r*2-4,`${g.id} covers ${o.id}`);
+  }
+ }
+ assert.deepEqual(layoutDiplomacy(many,guilds),layoutDiplomacy(many,guilds),'the same chart is always drawn the same way');
 });

@@ -18,7 +18,7 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "diplomacy",
     title: "Guilds & Alliances",
-    description: "Faction placement, alliance memberships, and diplomacy links",
+    description: "Which guilds are in which alliance, and how they stand to each other",
     group: "Members & community",
     keywords: ["diplomacy", "guilds", "alliances", "factions", "relationships", "chart"],
   },
