@@ -417,7 +417,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
         </div>
       )}
 
-      {tab === "voice" && <section className="panel"><h3>Join-to-create voice</h3><p>Join channel 1554170868555448350 to create ßǾM¹, ßǾM², ßǾM³ and so on. Rooms appear directly below it and copy its permissions. Empty rooms are deleted after 15 minutes, including after bot restarts.</p></section>}
+      {tab === "voice" && <section className="panel"><h3>Join-to-create voice</h3><p>Join channel 1554170868555448350 or 1573277133030035646 to create ßǾM¹, ßǾM², ßǾM³ and so on, for up to 99 people. Rooms appear directly below the channel that was joined and copy its permissions. Empty rooms are deleted after 15 minutes, including after bot restarts.</p></section>}
 
       {!voiceOnly && tab === "channels" && (
         <div className="automationPane">
