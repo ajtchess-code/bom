@@ -28,6 +28,7 @@ import {ensureBattleArtwork} from './pbArtwork.js';
 import {handleLegacyPBControls} from './pbControls.js';
 import {editInteractionReply,deferInteractionReply,discordErrorSummary} from './interactionReply.js';
 import {installCommunity} from './community.js';
+import {installGuildLinks} from './guildLinks.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
 import {
@@ -81,6 +82,7 @@ installDashboardRoleAudit(client,guildId!);
 installEventTool(client,guildId!);
 installMembership(client,{afterDeskMove:async(channelId:string)=>{const rooms=await many<RoomRow>('SELECT * FROM music_rooms WHERE guild_id=$1 AND text_channel_id=$2',[guildId,channelId]);for(const room of rooms)await refreshPanel(room,true);}});
 installCommunity(client);
+installGuildLinks(client);
 installPBInvitations(client,async(interaction,battleId)=>pbOpenForm(interaction,battleId));
 
 installRecruitment(client);
