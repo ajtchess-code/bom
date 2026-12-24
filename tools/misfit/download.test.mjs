@@ -40,7 +40,7 @@ test('a member receives the verified Misfit installer as an attachment',async()=
 test('bad hash blocks downloads even at the expected size',async()=>{
  assert.equal((await mock({read:async()=>Buffer.alloc(release.bytes)})()).status,503);
 });
-async function update(version,{revoked=false,guestOnly=false}={}){
+async function update(version,{revoked=false,guestOnly=false,headers={}}={}){
  const key='c'.repeat(64);
  const digest=createHash('sha256').update(key).digest('hex');
  class Redis{get(k){if(revoked)return 'revoked';return k.endsWith(digest)?'72':digest;}}
@@ -50,7 +50,7 @@ async function update(version,{revoked=false,guestOnly=false}={}){
   fetch:async()=>Response.json({access:{},guestOnly}),
  });
  return post(new Request('https://dashboard.bandofmisfits.org/api/misfit/download',{
-  method:'POST',headers:{'x-misfit-version':version,'content-length':'64'},body:key
+  method:'POST',headers:{'x-misfit-version':version,'content-length':'64',...headers},body:key
  }));
 }
 test('authorized desktop downloads only newer releases with matching digest',async()=>{
@@ -64,4 +64,21 @@ test('authorized desktop downloads only newer releases with matching digest',asy
 test('update check blocks revoked devices and restricted accounts',async()=>{
  assert.equal((await update('0.1.0',{revoked:true})).status,401);
  assert.equal((await update('0.1.0',{guestOnly:true})).status,403);
+});
+test('an update check returns the version, size and notes in the player language without the file',async()=>{
+ const check=(version,lang)=>update(version,{headers:{'x-misfit-check':'1','x-misfit-lang':lang}});
+ const [version,bytes,notes]=(await (await check('0.5.0','ko')).text()).split('\n');
+ assert.equal(version,release.version);assert.equal(Number(bytes),release.bytes);assert.match(notes,/[가-힣]/);
+ assert.match((await (await check('0.5.0','xx')).text()).split('\n')[2],/^[ -~]+$/);
+ assert.equal((await check(release.version,'en')).status,204);
+ for(const text of Object.values(release.notes))assert(text.length<=240&&!text.includes('\n'));
+});
+test('every line of app text exists in all five languages with the same placeholders',async()=>{
+ const rows=(await readFile(new URL('./windows/strings.txt',import.meta.url),'utf8')).split('\n').filter(l=>l&&!l.startsWith('#')).map(l=>l.split('|'));
+ assert(rows.length>70);assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);
+ for(const row of rows){
+  assert.equal(row.length,6,row[0]);
+  const marks=s=>(s.match(/\{[vc]\}|\\n/g)||[]).sort().join();
+  for(const text of row.slice(1)){assert(text.trim(),row[0]);assert.equal(marks(text),marks(row[1]),row[0]);}
+ }
 });

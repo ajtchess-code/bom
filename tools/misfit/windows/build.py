@@ -1,9 +1,16 @@
 """Linux x64 cross build using GCC's Microsoft ABI and GNU PE linker."""
-import os,struct,subprocess,pathlib,shutil
+import re,struct,subprocess
 from pathlib import Path
 def run(*args): subprocess.run(args,check=True)
 P=lambda f,*v:struct.pack('<'+f,*v)
 out=Path('build');out.mkdir(exist_ok=True)
+version=re.search(r'#define VERSION L"([\d.]+)"',Path('app.c').read_text())[1]
+# Every line of strings.txt becomes one row: name, then the text in each language.
+rows=[line.split('|') for line in Path('strings.txt').read_text('utf8').splitlines() if line and not line.startswith('#')]
+assert all(len(row)==6 and all(row) for row in rows)
+Path('build/strings.h').write_text('enum {'+','.join(row[0] for row in rows)+'};\nstatic W *strings[][5]={\n'
+    +'\n'.join('{'+','.join('L"'+text.replace('"','\\"')+'"' for text in row[1:])+'},' for row in rows)+'\n};\n','utf8')
+flags={100+i:Path('flags/'+code+'.png').read_bytes() for i,code in enumerate(['en','ko','es','ru','zh'])}
 libs=[]
 for line in Path('imports').read_text().splitlines():
     dll,*symbols=line.split()
@@ -23,7 +30,7 @@ for i,n in enumerate([16,24,32,48,96,256],1):
 def resources(admin,rva):
     level='requireAdministrator' if admin else 'asInvoker'
     manifest=f'''<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-    <assemblyIdentity version="0.5.0.0" processorArchitecture="amd64" name="Misfit" type="win32"/>
+    <assemblyIdentity version="{version}.0" processorArchitecture="amd64" name="Misfit" type="win32"/>
     <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="{level}" uiAccess="false"/></requestedPrivileges></security></trustInfo>
     </assembly>'''.encode()
     b=bytearray()
@@ -38,7 +45,7 @@ def resources(admin,rva):
                 p=add(bytes(16));leaves.append((p,v))
             struct.pack_into('<II',b,base+16+8*k,id,p)
         return base
-    tree({3:{k:{1033:v} for k,v in icons.items()},14:{1:{1033:group}},24:{1:{1033:manifest}}})
+    tree({3:{k:{1033:v} for k,v in icons.items()},10:{k:{1033:v} for k,v in flags.items()},14:{1:{1033:group}},24:{1:{1033:manifest}}})
     for p,v in leaves: struct.pack_into("<II",b,p,rva+add(v),len(v))
     return b
 for setup,name in enumerate(['Misfit','MisfitSetup']):

@@ -1,0 +1,35 @@
+.page { display: grid; gap: 20px; max-width: 680px; margin: 0 auto; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.top h1 { margin: 0; }
+.page select { min-height: 40px; padding: 8px 12px; }
+.hero { display: flex; align-items: center; gap: 28px; padding: 32px; border-radius: 16px; background: var(--cc-surface); }
+.hero > div { display: grid; justify-items: start; gap: 14px; }
+.hero small { color: var(--cc-muted); }
+.lead { margin: 0; font-size: 1.05rem; line-height: 1.5; }
+.steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { display: flex; align-items: center; gap: 14px; counter-increment: step; }
+.steps li::before { content: counter(step); flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--cc-surface-3); font-weight: 600; font-size: 0.85rem; }
+.fine { margin: 0; color: var(--cc-muted); font-size: 0.82rem; line-height: 1.5; }
+.card, .call { display: flex; align-items: center; gap: 14px; margin: 0; padding: 16px 20px; border-radius: 12px; background: var(--cc-surface); }
+.card > div { display: grid; gap: 2px; }
+.card small { color: var(--cc-muted); }
+.call { flex-wrap: wrap; justify-content: space-between; background: var(--cc-accent-soft); }
+.call a { color: var(--cc-accent-text); text-decoration: underline; }
+.dot { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--cc-faint); }
+.dot[data-state="good"] { background: var(--cc-good); }
+.dot[data-state="wait"] { background: var(--cc-warn); }
+.settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding: 24px; border-radius: 16px; background: var(--cc-surface); }
+.settings h2, .settings .check, .settings .status { grid-column: 1 / -1; }
+.settings h2 { margin: 0; }
+.settings label { display: grid; gap: 6px; font-weight: 500; }
+.settings .check { display: flex; align-items: flex-start; gap: 12px; }
+.check small { display: block; color: var(--cc-muted); font-weight: 400; }
+.status { min-height: 1.2em; margin: 0; color: var(--cc-muted); }
+.help summary { cursor: pointer; font-weight: 500; }
+.help p { color: var(--cc-muted); line-height: 1.5; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.sum { overflow-wrap: anywhere; font-size: 0.78rem; }
+@media (max-width: 560px) {
+  .hero { flex-direction: column; align-items: flex-start; padding: 24px; }
+  .settings { grid-template-columns: 1fr; }
+}

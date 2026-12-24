@@ -19,10 +19,10 @@ test('interactive translated copies preserve player names, time, flags, actions 
  }
  assert.equal(payload.components[0].components[1].components[0].custom_id,'pb:form:battle');
 });
-test('one thread and three translated messages reused after roster refresh',async()=>{
+test('one thread and four translated messages reused after roster refresh',async()=>{
  const m=new Map(),db=new Map();let threads=0;
  const message={id:'123',channelId:'12',client:{user:{id:'1'},channels:{fetch:async()=>null}},startThread:async()=>{threads++;return message.thread={isThread:()=>true,parentId:'12'};}};
  const upsert=async(t,id,body,key)=>{assert.equal(id||key,key);m.set(key,body);return {id:key};};
  const opts={message,payload,key:'signup:1',redis:db,upsert};
- await sync(opts);await sync(opts);assert.equal(m.size,3);assert.equal(threads,1);
+ await sync(opts);await sync(opts);assert.equal(m.size,4);assert.equal(threads,1);
 });

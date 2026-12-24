@@ -9,7 +9,7 @@ import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 
 const directory=fileURLToPath(new URL('.',import.meta.url));
-export const languages=new Set('en es ko ru'.split(' '));
+export const languages=new Set('en es ko ru zh'.split(' '));
 
 async function dependencies(){
  const resolve=createRequire(import.meta.url).resolve;
@@ -30,7 +30,7 @@ async function dependencies(){
 
 // Transformers.js 3 defaults to English unless supplied a language. Let Whisper
 // choose the most likely language token, then force transcription without timestamps.
-// spoken is one code, a list of codes to choose between, or undefined for all four.
+// spoken is one code, a list of codes to choose between, or undefined for all five.
 export function languagePrefix(config,spoken){
  const wanted=spoken===undefined?languages:new Set([spoken].flat());
  const ids=new Map(Object.entries(config.lang_to_id).map(([tag,id])=>[id,tag.slice(2,-2)]).filter(([,language])=>languages.has(language)&&wanted.has(language)));
@@ -72,7 +72,7 @@ export async function createEngine(progress){
  }
  const config={...asr.model.config,...asr.model.generation_config};
  if(!config.lang_to_id||!config.task_to_id||!config.decoder_start_token_id)throw Error('Whisper multilingual tokens unavailable');
- // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all four.
+ // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all five.
  const prefixes=new Map();
  const prefix=hint=>{
   if(!prefixes.has(hint))prefixes.set(hint,languagePrefix(config,hint==='auto'?undefined:hint.split(',')));
@@ -89,9 +89,9 @@ export async function createEngine(progress){
  }
  progress('translation');
  const direct=new Map();
- // The six pairs are about 850 MB of weights. Do not begin a set the host could
+ // The eight pairs are about 1.1 GB of weights. Do not begin a set the host could
  // not finish, since it would then need the multilingual model as well.
- const fast=process.env.MISFIT_TRANSLATION_MODEL!=='multilingual'&&free()>2.5*GiB;
+ const fast=process.env.MISFIT_TRANSLATION_MODEL!=='multilingual'&&free()>2.9*GiB;
  const korean=process.env.MISFIT_KOREAN_MODEL!=='multilingual'&&process.env.MISFIT_TRANSLATION_MODEL!=='multilingual';
  let general;
  // Share one load between callers, and let a failed download be tried again.
@@ -142,7 +142,7 @@ export async function createEngine(progress){
  progress('checking');
  // Smoke-test actual model inference before announcing readiness. No Discord audio involved.
  await infer(new Float32Array(16000),[]);
- for(const lang of ['ko','ru','es']){
+ for(const lang of ['ko','ru','es','zh']){
   const check=await translate('Turn left.',{src_lang:'en',tgt_lang:lang,max_new_tokens:20});
   if(!check[0]?.translation_text)throw Error('Translation self-test failed');
  }

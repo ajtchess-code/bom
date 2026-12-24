@@ -28,7 +28,7 @@ static int remember(int create){
  LocalFree(out.bytes);return !result;
 }
 static H connectDashboard(H *session){
- *session=WinHttpOpen(L"Misfit/0.5.0",4,0,0,0);
+ *session=WinHttpOpen(L"Misfit/" VERSION,4,0,0,0);
  if(!*session)return 0;
  WinHttpSetTimeouts(*session,4000,5000,6000,9000);
  return WinHttpConnect(*session,L"dashboard.bandofmisfits.org",443,0);
@@ -58,5 +58,5 @@ static void callback(W *arg){
  if(req)WinHttpCloseHandle(req);
  if(conn)WinHttpCloseHandle(conn);
  if(ses)WinHttpCloseHandle(ses);
- if(code!=200)MessageBoxW(0,L"Connection expired or belongs to another PC. Open the dashboard from the Misfit tray menu and try again.",title,48);
+ if(code!=200)MessageBoxW(0,t(LINK_FAIL),title,48);
 }
