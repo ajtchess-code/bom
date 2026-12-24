@@ -186,7 +186,7 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   if(old)await db.set(prefix+'device:'+old,'revoked','EX',lifetime);
   frames.delete(id);await db.del(linked);await db.del(prefix+'test:'+id);await db.zrem(prefix+'listeners',id);
  }else if(action!=='load')return json({},404);
- const [p,catalog,channel,connected]=await db.mget(settings,prefix+'roles','music:user-voice:'+id,linked);
+ const [p,catalog,channel,connected,textEmoji]=await db.mget(settings,prefix+'roles','music:user-voice:'+id,linked,prefix+'text:emoji');
  const pairedRequest=typeof b.request==='string'&&/^[0-9a-f]{16}$/.test(b.request)&&!!await db.get(prefix+'paired:'+id+':'+b.request);
- return json({pairedRequest,pref:JSON.parse(p||'{"lang":"en","roles":[],"speak":false}'),catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
+ return json({pairedRequest,textEmoji,pref:JSON.parse(p||'{"lang":"en","roles":[],"speak":false}'),catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
 }
