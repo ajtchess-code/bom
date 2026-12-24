@@ -150,8 +150,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "replay-${{ runner.os }}", path: tools/replay/out/*, if-no-files-found: error }
   publish:
-    # Runs only after a merge
-    if: github.event_name == 'push'
+    # Runs only after a merge. A Mac is not always free, so its file may come with a later run of that job.
+    if: github.event_name == 'push' && always()
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -162,6 +162,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: out, pattern: replay-*, merge-multiple: true }
+      - name: Windows and Linux must have passed
+        run: ls out/*-setup.exe out/*.AppImage out/*.deb
       - name: Is this version new?
         id: version
         env: { GH_TOKEN: "${{ github.token }}" }
@@ -178,3 +180,12 @@ jobs:
         run: |
           (cd out && sha256sum * > checksums.txt)
           gh release create "replay-v$version" out/* --target "$GITHUB_SHA" --latest=false --title "Misfit Replay $version" --notes-file tools/replay/NOTES.md
+      - name: Add the Mac file to a version that came out without it
+        if: steps.version.outputs.new == 'false'
+        env: { GH_TOKEN: "${{ github.token }}", version: "${{ steps.version.outputs.version }}" }
+        run: |
+          [ -f "out/misfit-replay-$version.dmg" ] || exit 0
+          gh release view "replay-v$version" --json assets -q '.assets[].name' | grep -q '\.dmg$' && exit 0
+          gh release download "replay-v$version" -p checksums.txt -D old
+          (cd out && sha256sum "misfit-replay-$version.dmg") >> old/checksums.txt
+          gh release upload "replay-v$version" "out/misfit-replay-$version.dmg" old/checksums.txt --clobber
