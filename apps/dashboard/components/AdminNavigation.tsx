@@ -57,7 +57,7 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "recruitment",
     title: "Recruitment",
-    description: "Applications, trials, recruiter roles and templates",
+    description: "Applications, recruiter roles and canned responses",
     group: "Members & community",
     keywords: [
       "application",
