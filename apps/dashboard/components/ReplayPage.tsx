@@ -70,7 +70,7 @@ export default function ReplayPage({ release }: { release: ReplayRelease }) {
       </section>
       <ol className={styles.steps}>
         <li>Install and open Misfit Replay, then play as usual.</li>
-        <li>Press Ctrl + Shift + F9 when something worth keeping happens.</li>
+        <li>Press Ctrl + Shift + F9, or any keys you choose, when something worth keeping happens.</li>
         <li>The link is on your clipboard. Paste it anywhere.</li>
       </ol>
       <section>
@@ -87,6 +87,7 @@ export default function ReplayPage({ release }: { release: ReplayRelease }) {
                     {!clip.online && (clip.preview ? " · Short version only while your PC is off" : " · Your PC is off")}
                   </small>
                 </div>
+                <a className="tinyButton" href={`/dashboard/battle-review?clip=${clip.id}`}>Review</a>
                 <button className="tinyButton" onClick={() => void navigator.clipboard.writeText(`${location.origin}/replay/${clip.id}`)}>Copy</button>
                 <button className="tinyButton" onClick={() => void forget(clip)}>Remove</button>
               </li>

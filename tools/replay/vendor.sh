@@ -7,6 +7,13 @@ case "$(uname -s)" in
   Linux) kind=linux64; program=ffmpeg ;;
   *) kind=win64; program=ffmpeg.exe ;;
 esac
+if [ $kind = win64 ]; then
+  # Tauri's own installer script for the version in the workflow, with our window put around its progress page.
+  curl -fsSL --retry 3 -o vendor/installer.nsi https://raw.githubusercontent.com/tauri-apps/tauri/tauri-cli-v2.13.1/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi
+  echo "e313b8af98f5359f0008aeff78138e3b29e905537d79a30f4c709eaccecf4c10  vendor/installer.nsi" | sha256sum -c -
+  sed -i 's/^!insertmacro MUI_PAGE_INSTFILES$/!define MUI_PAGE_CUSTOMFUNCTION_SHOW SplashProgress\n&/' vendor/installer.nsi
+  grep -q SplashProgress vendor/installer.nsi
+fi
 read -r sum url < <(grep "$kind" vendor.txt)
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 curl -fsSL --retry 3 -o "$work/ffmpeg" "$url"

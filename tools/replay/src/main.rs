@@ -10,6 +10,7 @@ mod media;
 mod share;
 mod system;
 mod timeline;
+mod update;
 
 use app::{App, Outside};
 use serde_json::Value;
@@ -22,6 +23,7 @@ impl Outside for Desktop {
     fn copy(&self, text: &str) { if let Some(h) = self.0.get() { let _ = h.clipboard().write_text(text); } }
     fn open(&self, target: &str) { system::open(target); }
     fn changed(&self) { if let Some(h) = self.0.get() { let _ = h.emit("changed", ()); } }
+    fn close(&self) { if let Some(h) = self.0.get() { finish(&h.state::<Arc<App>>()); h.exit(0); } }
     fn notify(&self, message: &str) {
         let Some(h) = self.0.get() else { return };
         let _ = h.emit("message", message);
@@ -99,16 +101,13 @@ fn perform(app: &Arc<App>, what: &str, id: &str) -> Result<(), String> {
         ("clip", _) => app.clip(),
         ("connect", _) => app.connect()?,
         ("clips-folder", _) => { let f = app.settings.lock().unwrap().folder.clone(); let _ = std::fs::create_dir_all(&f); system::open(&f.to_string_lossy()); }
-        ("update", _) => {
-            // Only installers from this project's own releases.
-            let v = app.status.lock().unwrap().newest.clone();
-            let name = if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "mac" } else { "linux" };
-            match v[name].as_str().filter(|u| u.starts_with("https://github.com/ajtchess-code/bom/releases/download/")) { Some(u) => system::open(u), None => system::open(&format!("{}/dashboard/replay", share::site())) }
-        }
+        ("update", _) => app.update()?,
         ("play", Some(c)) => system::open(&c.path.to_string_lossy()),
         ("show", Some(c)) => system::reveal(&c.path),
         ("copy", Some(c)) if !c.url.is_empty() => { app.outside.copy(&c.url); }
         ("web", Some(c)) if c.url.starts_with("http") => system::open(&c.url),
+        ("review", Some(c)) if !c.url.is_empty() => app.review(&c, true)?,
+        ("upload", Some(c)) if !c.url.is_empty() => app.review(&c, false)?,
         ("keep", Some(c)) => { app.edit(&c.id, |x| x.keep = !x.keep); }
         ("delete", Some(c)) => app.delete(&c.id)?,
         _ => {}
@@ -174,6 +173,7 @@ fn finish(app: &App) {
 /// For tests and for people without a desktop: reads commands, one per line.
 struct Terminal;
 impl Outside for Terminal {
+    fn close(&self) { println!("closing"); std::process::exit(0); }
     fn copy(&self, text: &str) { println!("copied {text}"); }
     fn open(&self, target: &str) { println!("open {target}"); }
     fn notify(&self, message: &str) { println!("message {message}"); }

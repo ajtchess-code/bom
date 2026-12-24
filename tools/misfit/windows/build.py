@@ -27,6 +27,20 @@ for i,n in enumerate([16,24,32,48,96,256],1):
     png=subprocess.check_output(['convert','crest.webp','-resize',str(n)+'x'+str(n),'-strip','PNG32:-'])
     icons[i]=png
     group+=P('BBBBHHIH',n%256,n%256,0,0,1,32,len(png),i)
+def details(setup):
+    """Who made this file and what it is, as shown in its Properties and read by virus scanners."""
+    def block(key,value=b'',children=(),text=False):
+        b=bytearray(6)+(key+'\0').encode('utf-16le');b+=bytes(-len(b)%4)+value
+        for c in children: b+=bytes(-len(b)%4)+c
+        struct.pack_into('<HHH',b,0,len(b),len(value)//2 if text else len(value),int(text));return bytes(b)
+    number=[int(n) for n in (version+'.0').split('.')]
+    high,low=number[0]<<16|number[1],number[2]<<16|number[3]
+    fixed=P('13I',0xFEEF04BD,0x10000,high,low,high,low,0x3f,0,0x40004,1,0,0,0)
+    words={'CompanyName':'Band of Misfits','FileDescription':'Misfit Companion Setup' if setup else 'Misfit Companion','FileVersion':version,
+        'InternalName':'Misfit','LegalCopyright':'Band of Misfits','OriginalFilename':'MisfitSetup.exe' if setup else 'Misfit.exe',
+        'ProductName':'Misfit Companion','ProductVersion':version}
+    table=block('040904b0',children=[block(k,(v+'\0').encode('utf-16le'),text=True) for k,v in words.items()],text=True)
+    return block('VS_VERSION_INFO',fixed,[block('StringFileInfo',children=[table],text=True),block('VarFileInfo',children=[block('Translation',P('HH',0x409,1200))],text=True)])
 def resources(admin,rva):
     level='requireAdministrator' if admin else 'asInvoker'
     manifest=f'''<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
@@ -45,7 +59,7 @@ def resources(admin,rva):
                 p=add(bytes(16));leaves.append((p,v))
             struct.pack_into('<II',b,base+16+8*k,id,p)
         return base
-    tree({3:{k:{1033:v} for k,v in icons.items()},10:{k:{1033:v} for k,v in flags.items()},14:{1:{1033:group}},24:{1:{1033:manifest}}})
+    tree({3:{k:{1033:v} for k,v in icons.items()},10:{k:{1033:v} for k,v in flags.items()},14:{1:{1033:group}},16:{1:{1033:details(admin)}},24:{1:{1033:manifest}}})
     for p,v in leaves: struct.pack_into("<II",b,p,rva+add(v),len(v))
     return b
 for setup,name in enumerate(['Misfit','MisfitSetup']):

@@ -1,4 +1,5 @@
 target/
 gen/
 vendor/
+shots/
 ui/assets/

@@ -25,8 +25,14 @@ async function draw() {
   $("save").textContent = s.saving ? t("saving") : t("save", set.minutes);
   $("save").disabled = s.saving || !(s.buffered > 0);
   $("pause").textContent = t(set.paused ? "resume" : "pause");
-  $("update").hidden = !s.newest?.version;
-  if (s.newest?.version) $("update").firstElementChild.textContent = t("update", s.newest.version);
+  $("update").hidden = !s.newest;
+  if (s.newest) {
+    const busy = s.updating !== null;
+    $("newest").textContent = t("update", s.newest.version);
+    $("notes").textContent = s.newest.notes;
+    $("install").textContent = busy ? t("updating", s.updating) : t("install");
+    $("install").disabled = busy;
+  }
 
   const keys = v.learning ? v.seen : v.keys;
   const markup = keys.map((k) => { const el = document.createElement("kbd"); el.textContent = k; return el; });
@@ -40,7 +46,7 @@ async function draw() {
   $("connect").classList.toggle("bad", offline);
   $("connecthint").textContent = s.code ? t("approve", s.code) : offline ? t("offline") : t("connectHint");
 
-  const key = JSON.stringify([v.clips, language, sure, copied]);
+  const key = JSON.stringify([v.clips, s.uploads, language, sure, copied]);
   if (key !== drawn) { drawn = key; clips(); }
   for (const id of ["minutes", "quality", "share", "accent", "startWithComputer", "game"]) show($(id), set[id]);
   if (document.activeElement !== $("limitGb") || !$("limitGb").dataset.moving) $("limitGb").value = toSlider(set.limitGb);
@@ -65,10 +71,13 @@ function clips() {
       li.append(b);
       return b;
     };
-    const small = document.createElement("small");
-    small.textContent = `${new Date(c.created).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" })} · ${time(c.seconds)} · ${size(c.bytes)}`;
+    const small = document.createElement("small"), up = (v.status.uploads || []).find((u) => u.id === c.id);
+    const site = up?.until ? t("uploaded", Math.max(1, Math.round((up.until - v.now) / 3600000))) : up?.waiting ? t("uploading", up.percent) : "";
+    small.textContent = `${new Date(c.created).toLocaleString(language, { dateStyle: "medium", timeStyle: "short" })} · ${time(c.seconds)} · ${size(c.bytes)}${site && " · " + site}`;
     button("play", c.title.split(",")[0], "name", () => act("play", c.id)).append(small);
     if (c.url) button("copy", t(copied === c.id ? "copied" : "copy"), c === v.clips[0] && copied !== c.id ? "main" : "", async () => { copied = c.id; await act("copy", c.id); setTimeout(() => { copied = ""; void draw(); }, 1500); });
+    if (c.url && c.asked && !up) button("upload", t("upload"), "", () => act("upload", c.id)).title = t("uploadHint");
+    if (c.url) button("review", t("review"), "plain", () => act("review", c.id));
     button("show", t("show"), "plain", () => act("show", c.id));
     button("keep", t(c.keep ? "kept" : "keep"), c.keep ? "" : "plain", () => act("keep", c.id)).setAttribute("aria-pressed", c.keep);
     button("delete", t(sure === c.id ? "sure" : "remove"), "plain danger", () => { if (sure !== c.id) { sure = c.id; setTimeout(() => { sure = ""; void draw(); }, 4000); return void draw(); } sure = ""; void act("delete", c.id); });

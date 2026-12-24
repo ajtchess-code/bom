@@ -1,5 +1,5 @@
 //! The part that runs without a window: recording, clips, storage and links.
-use crate::{capture::{self, Kind, Recording}, config::{self, Settings}, game, media, share::{self, Failed, Site}};
+use crate::{capture::{self, Kind, Recording}, config::{self, Settings}, game, media, update::{self, Release}, share::{self, Failed, Site}};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc, Condvar, Mutex}, thread, time::{Duration, Instant, SystemTime}};
@@ -9,13 +9,14 @@ use std::{fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, Ordering}, Arc,
 pub struct Clip {
     pub id: String, pub path: PathBuf, pub title: String, pub created: u64, pub seconds: f64, pub bytes: u64, pub width: u32, pub height: u32,
     pub keep: bool, pub url: String, pub preview_bytes: u64, pub preview_seconds: f64, pub hosted: bool,
+    pub asked: bool, // a full copy was uploaded for Video Review at some time
 }
 #[derive(Clone, Serialize, Default, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub game: bool, pub recording: bool, pub encoder: String, pub buffered: f64, pub error: String, pub saving: bool,
     pub connected: Option<bool>, pub name: String, pub code: String, pub message: String, pub message_at: u64, pub link: String,
-    pub newest: Value,
+    pub uploads: Value, pub newest: Option<Release>, pub updating: Option<u32>,
 }
 /// What the window does when something happens. The headless mode prints instead.
 pub trait Outside: Send + Sync {
@@ -23,10 +24,11 @@ pub trait Outside: Send + Sync {
     fn open(&self, target: &str);
     fn notify(&self, message: &str);
     fn changed(&self) {}
+    fn close(&self);
 }
 pub struct App {
     pub settings: Mutex<Settings>, pub status: Mutex<Status>, pub clips: Mutex<Vec<Clip>>, pub site: Site, pub outside: Box<dyn Outside>,
-    recorder: Mutex<Option<Recording>>, saving: AtomicBool, pub quit: AtomicBool, uploads: (Mutex<bool>, Condvar), last_kind: Mutex<Option<Kind>>, last_size: Mutex<(u32, u32)>,
+    recorder: Mutex<Option<Recording>>, saving: AtomicBool, pub quit: AtomicBool, uploads: (Mutex<bool>, Condvar), last_kind: Mutex<Option<Kind>>, last_size: Mutex<(u32, u32)>, look: AtomicBool,
 }
 pub fn now() -> u64 { SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0) }
 fn previews() -> PathBuf { config::data().join("previews") }
@@ -39,10 +41,11 @@ impl App {
         let clips: Vec<Clip> = fs::read(config::data().join("clips.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         Ok(Arc::new(App {
             settings: Mutex::new(config::load()), status: Mutex::default(), clips: Mutex::new(clips), site: Site::new(config::device_key()?), outside,
-            recorder: Mutex::new(None), saving: AtomicBool::new(false), quit: AtomicBool::new(false), uploads: (Mutex::new(true), Condvar::new()), last_kind: Mutex::new(None), last_size: Mutex::new((1920, 1080)),
+            recorder: Mutex::new(None), saving: AtomicBool::new(false), quit: AtomicBool::new(false), uploads: (Mutex::new(true), Condvar::new()), last_kind: Mutex::new(None), last_size: Mutex::new((1920, 1080)), look: AtomicBool::new(false),
         }))
     }
     pub fn start(self: &Arc<Self>) {
+        update::tidy();
         // The last recording of a run that crashed is still useful for a few minutes, so it is left for prune().
         let a = self.clone(); thread::spawn(move || a.record());
         let a = self.clone(); thread::spawn(move || a.upload());
@@ -296,7 +299,7 @@ impl App {
                 Ok(name) => {
                     let mut s = self.status.lock().unwrap();
                     s.connected = Some(name.is_some());
-                    if let Some(name) = name { s.name = name; s.code.clear(); }
+                    if let Some((name, uploads)) = name { s.name = name; s.uploads = uploads; s.code.clear(); }
                     let joined = s.connected == Some(true) && before != Some(true);
                     drop(s);
                     if joined { self.wake_uploads(); if pairing { self.say("connected", ""); } }
@@ -305,17 +308,47 @@ impl App {
                 Err(_) => {}
             }
             if checked.is_none_or(|t| t.elapsed() > Duration::from_secs(6 * 3600)) {
-                if let Some(v) = self.site.newest() { checked = Some(Instant::now()); if newer(v["version"].as_str().unwrap_or("")) { self.status.lock().unwrap().newest = v; self.outside.notify("update"); } }
+                if let Ok(newest) = update::find() {
+                    checked = Some(Instant::now());
+                    let known = std::mem::replace(&mut self.status.lock().unwrap().newest, newest.clone());
+                    if newest.is_some() && newest != known { self.outside.notify("update"); }
+                }
             }
-            // Often while somebody is connecting, otherwise every few minutes.
-            for _ in 0..100 {
+            // Often while something is changing, otherwise every minute.
+            for _ in 0..20 {
                 let s = self.status.lock().unwrap();
-                let (pairing, known) = (!s.code.is_empty(), s.connected.is_some());
+                let uploading = s.uploads.as_array().is_some_and(|u| u.iter().any(|u| u["waiting"] == true));
+                let (pairing, known) = (!s.code.is_empty() || uploading || self.look.swap(false, Ordering::Relaxed), s.connected.is_some());
                 drop(s);
                 thread::sleep(Duration::from_secs(3));
                 if pairing || !known { break; }
             }
         }
+    }
+    /// Downloads and checks the new version while recording goes on, then changes over.
+    pub fn update(&self) -> Result<(), String> {
+        let release = {
+            let mut s = self.status.lock().unwrap();
+            if s.updating.is_some() { return Ok(()); }
+            let Some(r) = s.newest.clone() else { return Ok(()) };
+            s.updating = Some(0);
+            r
+        };
+        let result = update::download(&release, |n| self.status.lock().unwrap().updating = Some(n)).and_then(|path| {
+            while self.saving.load(Ordering::SeqCst) { thread::sleep(Duration::from_millis(200)); } // never cut a clip short
+            update::install(&path)
+        });
+        self.status.lock().unwrap().updating = None;
+        result?;
+        self.outside.close();
+        Ok(())
+    }
+    /// Opens the clip in Video Review, or only sends the copy again after the site has deleted it.
+    pub fn review(&self, clip: &Clip, open: bool) -> Result<(), String> {
+        if open { self.outside.open(&format!("{}/dashboard/battle-review?clip={}", share::site(), clip.id)); } else { self.site.upload(&clip.id).map_err(|e| e.to_string())?; }
+        self.edit(&clip.id, |c| c.asked = true);
+        self.look.store(true, Ordering::Relaxed);
+        Ok(())
     }
     pub fn connect(&self) -> Result<(), String> {
         let v = self.site.pair().map_err(|e| e.to_string())?;
@@ -345,15 +378,4 @@ fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     if fs::rename(from, to).is_ok() { return Ok(()); }
     fs::copy(from, to)?;
     fs::remove_file(from)
-}
-pub fn newer(version: &str) -> bool {
-    let read = |v: &str| -> Option<Vec<u32>> { let n: Vec<u32> = v.split('.').map(|p| p.parse().ok()).collect::<Option<_>>()?; (n.len() == 3).then_some(n) };
-    read(version).is_some_and(|v| Some(v) > read(env!("CARGO_PKG_VERSION")))
-}
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn only_a_higher_version_is_an_update() {
-        assert!(super::newer("9.0.0") && !super::newer(env!("CARGO_PKG_VERSION")) && !super::newer("0.0.9") && !super::newer("") && !super::newer("9.0"));
-    }
 }

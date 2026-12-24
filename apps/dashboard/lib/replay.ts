@@ -2,7 +2,7 @@
 // streamed through here on request. A short preview, a picture and the details are
 // kept in data/replay, so a link still plays when that PC is off.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Redis } from "ioredis";
 import { repoRoot } from "./compendium";
@@ -13,19 +13,24 @@ export type Clip = {
   preview: number; // bytes kept on this host, 0 until uploaded
   ready: number; // bytes of the same preview on the player's PC, 0 until made
   previewSeconds: number;
+  // A full copy for Video Review, deleted after 48 hours. The player can upload it again.
+  wanted?: number; // when somebody asked for it, 0 when nobody is waiting
+  full?: number; // bytes of the finished copy
+  until?: number; // when it is deleted
 };
+export const KEEP = 48 * 3600000;
 export const CHUNK = 3 * 1024 * 1024;
 export const PREVIEW_LIMIT = 50 * 1024 * 1024;
 const directory = join(repoRoot(), "data", "replay");
 export const isId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9]{22}$/.test(id);
-export const file = (id: string, kind: "json" | "mp4" | "jpg" | "part") => join(directory, `${id}.${kind}`);
+export const file = (id: string, kind: "json" | "mp4" | "jpg" | "part" | "full" | "fullpart") => join(directory, `${id}.${kind}`);
 
 type Job = { id: string; clip: string; kind: "video" | "preview"; start: number; length: number };
 type State = {
   clips: Map<string, Clip> | null; loading?: Promise<Map<string, Clip>>;
   agents: Map<string, { seen: number; idle: ((job: Job | null) => void)[]; queue: Job[] }>;
   jobs: Map<string, { device: string; length: number; done: (body: Uint8Array | null) => void }>;
-  redis?: Redis;
+  redis?: Redis; timer?: NodeJS.Timeout; copying?: string;
 };
 // Routes are bundled apart from each other but share one process.
 const state = ((globalThis as any).__misfitReplay ??= { clips: null, agents: new Map(), jobs: new Map() }) as State;
@@ -42,6 +47,7 @@ async function clips() {
         found.set(clip.id, clip);
       } catch {}
     }
+    state.timer ??= setInterval(() => void copyNext().catch(() => {}), 5000).unref();
     return (state.clips = found);
   })());
 }
@@ -58,7 +64,7 @@ export async function putClip(clip: Clip) {
 }
 export async function removeClip(id: string) {
   (await clips()).delete(id);
-  await Promise.all((["json", "mp4", "jpg", "part"] as const).map((kind) => rm(file(id, kind), { force: true })));
+  await Promise.all((["json", "mp4", "jpg", "part", "full", "fullpart"] as const).map((kind) => rm(file(id, kind), { force: true })));
 }
 /** Oldest previews go first when the space set aside for them is full. Their links keep working while the PC is on. */
 export async function trimPreviews() {
@@ -71,6 +77,64 @@ export async function trimPreviews() {
     await rm(file(clip.id, "mp4"), { force: true });
     await putClip({ ...clip, preview: 0 });
   }
+}
+
+// --- full copies for Video Review --------------------------------------------
+/** Finished copy that may still be used. */
+export const hosted = (c: Clip) => (c.full && (c.until ?? 0) > Date.now() ? c.full : 0);
+export async function uploadState(c: Clip) {
+  const full = hosted(c);
+  return { id: c.id, until: full ? c.until! : 0, waiting: !full && Boolean(c.wanted),
+    percent: full ? 100 : c.wanted && c.bytes ? Math.floor((100 * (await fileSize(file(c.id, "fullpart")))) / c.bytes) : 0 };
+}
+export async function askForCopy(id: string) {
+  const c = await getClip(id);
+  if (c && !hosted(c) && !c.wanted) await putClip({ ...c, wanted: Date.now() });
+}
+async function dropCopy(c: Clip) {
+  await Promise.all([rm(file(c.id, "full"), { force: true }), rm(file(c.id, "fullpart"), { force: true })]);
+  await putClip({ ...c, full: 0, until: 0, wanted: 0 });
+}
+/** Runs every few seconds: deletes what has expired and carries on with the oldest request whose PC is on. */
+export async function copyNext() {
+  const all = await listClips();
+  for (const c of all) {
+    // Requests that never finished also end after 48 hours, with whatever part had arrived.
+    if ((c.full && !hosted(c)) || (c.wanted && Date.now() - c.wanted > KEEP)) await dropCopy(c);
+  }
+  if (state.copying) return;
+  const next = all.filter((c) => c.wanted && !c.full && c.bytes && online(c.device)).sort((a, b) => a.wanted! - b.wanted!)[0];
+  if (!next) return;
+  state.copying = next.id;
+  try {
+    await copy(next);
+  } finally {
+    state.copying = undefined;
+  }
+}
+async function copy(clip: Clip) {
+  // Make room first: the oldest copies go before the space set aside is exceeded.
+  const limit = Math.max(1, Number(process.env.REPLAY_REVIEW_GB) || 15) * 1e9;
+  const kept = (await listClips()).filter((c) => c.full).sort((a, b) => b.until! - a.until!);
+  let total = clip.bytes;
+  for (const c of kept) if ((total += c.full!) > limit) await dropCopy(c);
+  const disk = await statfs(directory);
+  const part = file(clip.id, "fullpart");
+  let at = await fileSize(part);
+  if (clip.bytes > limit || disk.bavail * disk.bsize < clip.bytes - at + 2e9) return dropCopy(clip);
+  if (at > clip.bytes) { await rm(part, { force: true }); at = 0; }
+  const stop = new AbortController();
+  while (at < clip.bytes) {
+    const body = await requestBytes(clip, "video", at, Math.min(CHUNK, clip.bytes - at), stop.signal);
+    // The PC went away: what has arrived stays, and the next round continues from there.
+    if (!body || !(await getClip(clip.id))?.wanted) return;
+    await appendFile(part, body);
+    at += body.length;
+  }
+  await rename(part, file(clip.id, "full"));
+  const now = await getClip(clip.id);
+  if (now) await putClip({ ...now, full: clip.bytes, until: Date.now() + KEEP, wanted: 0 });
+  else await rm(file(clip.id, "full"), { force: true });
 }
 
 // --- devices -------------------------------------------------------------

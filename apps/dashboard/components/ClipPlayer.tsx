@@ -4,7 +4,7 @@ import styles from "./ClipPlayer.module.css";
 
 type Props = {
   id: string; title: string; name: string; created: number; seconds: string;
-  live: boolean; preview: boolean; previewSeconds: string; partial: boolean; accent: string;
+  live: boolean; member: boolean; preview: boolean; previewSeconds: string; partial: boolean; accent: string;
 };
 export default function ClipPlayer(p: Props) {
   // The full clip needs the player's PC. Fall back to the short version if it drops out.
@@ -44,6 +44,11 @@ export default function ClipPlayer(p: Props) {
           >
             {copied ? "Copied" : "Copy link"}
           </button>
+          {p.member && (
+            <a className="outlineButton" href={`/dashboard/battle-review?clip=${p.id}`}>
+              Open in Video Review
+            </a>
+          )}
           {p.live && (
             <a className="outlineButton" href={`/replay/${p.id}/video.mp4`} download>
               Download

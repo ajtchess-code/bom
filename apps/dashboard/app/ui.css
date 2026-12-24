@@ -1324,3 +1324,6 @@ html[data-theme="light"] .commandNav a:hover { background: var(--cc-surface-3) !
   .commandContent .pbGuildAdminRows > div:not(.pbGuildAdminHead) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important; }
   .commandContent .pbGuildBrandFields { grid-template-columns: minmax(0, 1fr) !important; }
 }
+
+/* Where a Misfit Replay clip is playing from, under the video in a review. */
+.prClipCopy { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--cc-surface-2); color: var(--cc-muted); font-size: 0.82rem; }

@@ -3,8 +3,8 @@ import { appendFile, rename, rm, writeFile } from "node:fs/promises";
 import { getSession } from "@/lib/session";
 import { internalFetch } from "@/lib/api";
 import {
-  CHUNK, PREVIEW_LIMIT, db, deliver, file, fileSize, getClip, hash, isId, listClips, member, nextJob, online,
-  prefix, putClip, removeClip, trimPreviews, type Clip,
+  CHUNK, PREVIEW_LIMIT, askForCopy, db, deliver, file, fileSize, getClip, hash, hosted, isId, listClips, member, nextJob, online,
+  prefix, putClip, removeClip, trimPreviews, uploadState, type Clip,
 } from "@/lib/replay";
 import { replayRelease } from "@/lib/replayRelease";
 
@@ -37,10 +37,16 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
   const p = prefix();
 
   // From the web page.
-  if (action === "approve" || action === "forget") {
+  if (action === "approve" || action === "forget" || action === "review") {
     const user = await viewer(req);
     if (!user) return json({ error: "Sign in as a member first." }, 403);
     const body = await req.json().catch(() => ({}));
+    if (action === "review") {
+      const clip = await getClip(body.id);
+      if (!clip) return json({ error: "This clip was removed." }, 404);
+      await askForCopy(clip.id);
+      return json({ title: clip.title, video: new URL(`/replay/${clip.id}/video.mp4`, env.PUBLIC_DASHBOARD_URL).href });
+    }
     if (action === "forget") {
       if (!isId(body.id)) return json({}, 400);
       const clip = await getClip(body.id);
@@ -62,7 +68,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
   const device = hash(key);
   const linked = JSON.parse((await db().get(p + "device:" + device)) || "null") as { id: string; name: string } | null;
   if (action === "pair") {
-    if (linked) return json({ connected: true, name: linked.name });
+    if (linked) {
+      const uploads = (await listClips(linked.id)).filter((c) => c.device === device && (c.wanted || hosted(c)));
+      return json({ connected: true, name: linked.name, uploads: await Promise.all(uploads.map(uploadState)) });
+    }
     if ((await req.text()) === "check") return json({ connected: false }); // asks only whether it was approved yet
     const bucket = p + "limit:" + Math.floor(Date.now() / 60000), count = await db().incr(bucket);
     if (count === 1) await db().expire(bucket, 120);
@@ -94,7 +103,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
       created: old?.created ?? Date.now(), seconds: number(b.seconds, 86400), bytes: number(b.bytes, 1e12),
       width: number(b.width, 16384) || 1920, height: number(b.height, 16384) || 1080,
       accent: /^#[0-9a-f]{6}$/i.test(b.accent) ? b.accent : "#5865f2",
-      preview: old?.preview ?? 0, ready: number(b.previewBytes, PREVIEW_LIMIT), previewSeconds: number(b.previewSeconds, 600),
+      wanted: old?.wanted, full: old?.full, until: old?.until, preview: old?.preview ?? 0, ready: number(b.previewBytes, PREVIEW_LIMIT), previewSeconds: number(b.previewSeconds, 600),
     };
     await putClip(clip);
     return json({ ok: true, url: new URL("/replay/" + clip.id, env.PUBLIC_DASHBOARD_URL).href });
@@ -105,6 +114,10 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
     return json({ ok: true });
   }
   if (!clip || clip.owner !== linked.id) return json({}, 404);
+  if (action === "upload") {
+    await askForCopy(id);
+    return json({ ok: true });
+  }
   if (action === "thumb") {
     const body = Buffer.from(await req.arrayBuffer());
     if (body.length > 1.5e6 || body[0] !== 0xff || body[1] !== 0xd8) return json({}, 400);
@@ -133,13 +146,18 @@ export async function POST(req: Request, { params }: { params: Promise<{ action:
   return json({}, 404);
 }
 
-export async function GET(_req: Request, { params }: { params: Promise<{ action: string }> }) {
+export async function GET(req: Request, { params }: { params: Promise<{ action: string }> }) {
   const { action } = await params;
   if (action === "release") return json(await replayRelease());
+  if (action === "clip") {
+    // Knowing the link is what gives access, as on the clip's own page.
+    const clip = await getClip(new URL(req.url).searchParams.get("id") ?? "");
+    return clip ? json({ ...(await uploadState(clip)), name: clip.name, online: online(clip.device), hours: 48 }) : json({}, 404);
+  }
   if (action !== "mine") return json({}, 404);
   const user = await getSession();
   if (!user || !(await member(user.id))) return json({}, 403);
   return json((await listClips(user.id)).slice(0, 100).map((c) => ({
-    id: c.id, title: c.title, created: c.created, seconds: c.seconds, bytes: c.bytes, online: online(c.device), preview: c.preview > 0,
+    id: c.id, title: c.title, created: c.created, seconds: c.seconds, bytes: c.bytes, online: online(c.device) || hosted(c) > 0, preview: c.preview > 0,
   })));
 }

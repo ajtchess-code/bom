@@ -1,18 +1,21 @@
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
-import { CHUNK, file, getClip, online, range, requestBytes } from "./replay";
+import { CHUNK, file, getClip, hosted, online, range, requestBytes } from "./replay";
 
 const base = { "Accept-Ranges": "bytes", "Content-Type": "video/mp4", "X-Content-Type-Options": "nosniff" };
+const save = (kind: string, id: string): Record<string, string> =>
+  kind === "video" ? { "Content-Disposition": `attachment; filename="misfit-replay-${id.slice(0, 6)}.mp4"` } : {};
 /** Serves one clip to a video player: from the player's PC piece by piece, or the preview kept here. */
 export async function serve(req: Request, id: string, kind: "video" | "preview", head = false) {
   const clip = await getClip(id);
   if (!clip) return new Response("This clip was removed.", { status: 404 });
-  if (kind === "preview" && clip.preview) {
-    const whole = !req.headers.get("range"), part = range(req.headers.get("range"), clip.preview, clip.preview);
-    if (!part) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${clip.preview}` } });
-    const headers = { ...base, "Cache-Control": "public, max-age=86400", "Content-Length": String(part.end - part.start + 1),
-      ...(whole ? {} : { "Content-Range": `bytes ${part.start}-${part.end}/${clip.preview}` }) };
-    const body = head ? null : (Readable.toWeb(createReadStream(file(id, "mp4"), part)) as ReadableStream);
+  const here = kind === "preview" ? clip.preview : hosted(clip);
+  if (here) {
+    const whole = !req.headers.get("range"), part = range(req.headers.get("range"), here, here);
+    if (!part) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${here}` } });
+    const headers = { ...base, "Cache-Control": kind === "preview" ? "public, max-age=86400" : "private, max-age=3600", "Content-Length": String(part.end - part.start + 1),
+      ...(whole ? save(kind, id) : { "Content-Range": `bytes ${part.start}-${part.end}/${here}` }) };
+    const body = head ? null : (Readable.toWeb(createReadStream(file(id, kind === "preview" ? "mp4" : "full"), part)) as ReadableStream);
     return new Response(body, { status: whole ? 200 : 206, headers });
   }
   // A fresh preview plays from the PC while it is still being uploaded.
@@ -41,6 +44,5 @@ export async function serve(req: Request, id: string, kind: "video" | "preview",
       controller.enqueue(body);
     },
   }, { highWaterMark: 1 });
-  return new Response(stream, { headers: { ...headers, "Content-Length": String(size),
-    ...(kind === "video" ? { "Content-Disposition": `attachment; filename="misfit-replay-${id.slice(0, 6)}.mp4"` } : {}) } });
+  return new Response(stream, { headers: { ...headers, "Content-Length": String(size), ...save(kind, id) } });
 }

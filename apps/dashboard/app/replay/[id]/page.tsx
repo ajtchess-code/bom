@@ -1,7 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { getClip, online, type Clip } from "@/lib/replay";
+import { getClip, hosted, member, online, type Clip } from "@/lib/replay";
+import { getSession } from "@/lib/session";
 import ClipPlayer from "@/components/ClipPlayer";
 
 export const dynamic = "force-dynamic";
@@ -48,10 +49,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ClipPage({ params }: Props) {
   const clip = await getClip((await params).id);
   if (!clip) notFound();
+  const user = await getSession();
   return (
     <ClipPlayer
       id={clip.id} title={clip.title} name={clip.name} created={clip.created} seconds={length(clip.seconds)}
-      live={online(clip.device) && clip.bytes > 0} preview={playable(clip)} previewSeconds={length(clip.previewSeconds)}
+      live={(online(clip.device) && clip.bytes > 0) || hosted(clip) > 0} member={Boolean(user && (await member(user.id).catch(() => false)))} preview={playable(clip)} previewSeconds={length(clip.previewSeconds)}
       partial={clip.previewSeconds < clip.seconds} accent={clip.accent}
     />
   );

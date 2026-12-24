@@ -59,11 +59,13 @@ impl Site {
         }
     }
     fn text(&self, action: &str, headers: &[(&str, String)], body: &str) -> Result<ureq::Response, Failed> { self.send(action, headers, body.len() as u64, body.as_bytes()) }
-    /// Who this PC belongs to, if anyone.
-    pub fn owner(&self) -> Result<Option<String>, Failed> {
-        let v: Value = self.text("pair", &[], "check")?.into_json().map_err(|e| Failed::Network(e.to_string()))?;
-        Ok(v["connected"].as_bool().unwrap_or(false).then(|| v["name"].as_str().unwrap_or("").to_string()))
+    /// Who this PC belongs to, if anyone, and which clips the site holds a full copy of.
+    pub fn owner(&self) -> Result<Option<(String, Value)>, Failed> {
+        let mut v: Value = self.text("pair", &[], "check")?.into_json().map_err(|e| Failed::Network(e.to_string()))?;
+        Ok(v["connected"].as_bool().unwrap_or(false).then(|| (v["name"].as_str().unwrap_or("").to_string(), v["uploads"].take())))
     }
+    /// Asks the site to fetch a full copy, which it keeps for 48 hours.
+    pub fn upload(&self, id: &str) -> Result<(), Failed> { self.text("upload", &[("x-replay-id", id.into())], "x").map(|_| ()) }
     pub fn pair(&self) -> Result<Value, Failed> { self.text("pair", &[], "new")?.into_json().map_err(|e| Failed::Network(e.to_string())) }
     pub fn publish(&self, clip: Value) -> Result<String, Failed> {
         let v: Value = self.text("clip", &[], &clip.to_string())?.into_json().map_err(|e| Failed::Network(e.to_string()))?;
@@ -98,7 +100,6 @@ impl Site {
         Ok(())
     }
     pub fn remove(&self, id: &str) -> Result<(), Failed> { self.text("remove", &[("x-replay-id", id.into())], "x").map(|_| ()) }
-    pub fn newest(&self) -> Option<Value> { self.agent.get(&format!("{}/api/replay/release", site())).call().ok()?.into_json().ok() }
 }
 
 #[derive(Deserialize)]

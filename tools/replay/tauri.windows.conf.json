@@ -1,8 +1,26 @@
 {
   "bundle": {
-    "targets": ["nsis"],
-    "resources": { "vendor/ffmpeg.exe": "ffmpeg.exe", "vendor/FFMPEG-LICENSE.txt": "FFMPEG-LICENSE.txt" },
-    "windows": { "nsis": { "installMode": "perMachine", "installerIcon": "icons/icon.ico", "installerHooks": "windows/hooks.nsh", "displayLanguageSelector": true,
-      "languages": ["English", "Korean", "Spanish", "Russian", "SimpChinese"] } }
+    "targets": [
+      "nsis"
+    ],
+    "resources": {
+      "vendor/ffmpeg.exe": "ffmpeg.exe",
+      "vendor/FFMPEG-LICENSE.txt": "FFMPEG-LICENSE.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "windows/hooks.nsh",
+        "languages": [
+          "English",
+          "Korean",
+          "Spanish",
+          "Russian",
+          "SimpChinese"
+        ],
+        "template": "vendor/installer.nsi"
+      }
+    }
   }
 }

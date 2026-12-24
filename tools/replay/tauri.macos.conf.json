@@ -1,6 +1,15 @@
 {
   "bundle": {
-    "targets": ["dmg"],
-    "macOS": { "minimumSystemVersion": "13.0", "signingIdentity": "-", "files": { "MacOS/replay-capture": "vendor/replay-capture" } }
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "signingIdentity": "-",
+      "files": {
+        "MacOS/replay-capture": "vendor/replay-capture"
+      }
+    }
   }
 }

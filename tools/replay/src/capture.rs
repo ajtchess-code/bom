@@ -20,7 +20,8 @@ pub struct Recording {
 pub fn tool(name: &str) -> PathBuf {
     let file = if cfg!(windows) { format!("{name}.exe") } else { name.into() };
     if let Some(dir) = env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf)) {
-        for candidate in [dir.join(&file), dir.join("../Resources").join(&file), dir.join("../lib/Misfit Replay").join(&file)] {
+        // Not the folder of the app itself on Linux: that is /usr/bin, with the system's older FFmpeg in it.
+        for candidate in [dir.join("../lib/Misfit Replay").join(&file), dir.join("../Resources").join(&file), dir.join(&file)] {
             if candidate.is_file() { return candidate; }
         }
     }

@@ -12,10 +12,11 @@ export MISFIT_REPLAY_DATA=$(native "$dir/data") MISFIT_REPLAY_SITE=http://127.0.
 folder=$(native "$dir/clips"); folder=${folder//\\/\\\\}
 # Encoders that this computer lacks are tried first, so give it time to reach one that works.
 ( sleep 2; echo "set {\"minutes\":1,\"folder\":\"$folder\"}"; sleep "${WAIT:-50}"; echo view; echo clip; sleep 15; echo view; sleep 1; echo quit ) | "$app" --headless > "$dir/log" 2>&1
+code=$?
 kill $game 2>/dev/null
 clip=$(ls "$dir"/clips/*.mp4 2>/dev/null | head -1)
 status=$(grep '^view' "$dir/log" | tail -1 | grep -o '"status":{.*' | cut -c1-600)
-if [ -z "$clip" ]; then say "No clip was made. $status $(grep -v '^view' "$dir/log" | tail -5)" error; exit 1; fi
+if [ -z "$clip" ]; then say "No clip was made (exit $code). $status $(grep -v '^view' "$dir/log" | tail -5)" error; exit 1; fi
 facts=$("$ffmpeg" -hide_banner -i "$(native "$clip")" -vf "signalstats,metadata=print:key=lavfi.signalstats.SATAVG:file=-" -an -f null - 2>&1)
 seconds=$(echo "$facts" | grep -o 'Duration: [0-9:.]*' | head -1 | awk -F'[: ]+' '{print $2*3600+$3*60+$4}')
 colour=$(echo "$facts" | grep -o 'SATAVG=[0-9.]*' | tail -1 | cut -d= -f2)

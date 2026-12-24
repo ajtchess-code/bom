@@ -35,11 +35,14 @@ pub struct Reader;
 #[cfg(windows)]
 impl Reader {
     pub fn open() -> Option<Reader> { Some(Reader) }
-    pub fn down(&self) -> Vec<u16> {
+    /// Asks only about the keys of the hotkey. The whole keyboard is read only while the player sets a new one.
+    pub fn down(&self, only: Option<&[u16]>) -> Vec<u16> {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        let held = |k: u16| unsafe { GetAsyncKeyState(k as i32) } as u16 & 0x8000 != 0;
+        if let Some(keys) = only { return keys.iter().copied().filter(|&k| held(k)).collect(); }
         // 4 is the middle mouse button, 5 and 6 are the side buttons. 0x15 to 0x1A and 0xE5 are input-method states.
         (4u16..=0xFE).filter(|k| ![7, 0xE5, 0xE7, 0xFF].contains(k) && !(0x15..=0x1A).contains(k) && !(0xA0..=0xA5).contains(k))
-            .filter(|&k| unsafe { GetAsyncKeyState(k as i32) } as u16 & 0x8000 != 0).map(same).collect()
+            .filter(|&k| held(k)).map(same).collect()
     }
     pub fn name(&self, key: u16) -> String {
         use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyNameTextW, MapVirtualKeyW};
@@ -72,7 +75,7 @@ impl Reader {
         names.extend(map.keysyms);
         Some(Reader { x, root, names, wide })
     }
-    pub fn down(&self) -> Vec<u16> {
+    pub fn down(&self, _only: Option<&[u16]>) -> Vec<u16> {
         use x11rb::protocol::xproto::{ConnectionExt, KeyButMask};
         let Some(state) = self.x.query_keymap().ok().and_then(|c| c.reply().ok()) else { return Vec::new() };
         let mut keys: Vec<u16> = (8u16..256).filter(|&k| state.keys[k as usize / 8] >> (k % 8) & 1 == 1).map(same).collect();
@@ -111,11 +114,16 @@ pub struct Reader;
 #[cfg(target_os = "macos")]
 impl Reader {
     pub fn open() -> Option<Reader> { Some(Reader) }
-    pub fn down(&self) -> Vec<u16> {
+    pub fn down(&self, only: Option<&[u16]>) -> Vec<u16> {
         #[link(name = "ApplicationServices", kind = "framework")]
         extern "C" {
             fn CGEventSourceKeyState(source: i32, key: u16) -> bool;
             fn CGEventSourceButtonState(source: i32, button: u32) -> bool;
+        }
+        if let Some(keys) = only {
+            // The right Ctrl, Shift, Option and Command keys count as the left ones.
+            let twin = |k| match k { 59 => 62, 56 => 60, 58 => 61, 55 => 54, k => k };
+            return keys.iter().copied().filter(|&k| unsafe { if k > 1000 { CGEventSourceButtonState(0, k as u32 - 1000) } else { CGEventSourceKeyState(0, k) || CGEventSourceKeyState(0, twin(k)) } }).collect();
         }
         let mut keys: Vec<u16> = (0u16..127).filter(|&k| unsafe { CGEventSourceKeyState(0, k) }).map(same).collect();
         keys.extend((2u16..5).filter(|&b| unsafe { CGEventSourceButtonState(0, b as u32) }).map(|b| 1000 + b));
@@ -180,9 +188,9 @@ pub fn watch(wanted: impl Fn() -> Vec<u16> + Send + 'static, pressed: impl Fn() 
         let (mut trigger, mut learner, mut since) = (Trigger::default(), None::<Learner>, Instant::now());
         loop {
             thread::sleep(Duration::from_millis(8));
-            let mut down = reader.down();
-            down.dedup();
             if LEARNING.load(Ordering::Relaxed) {
+                let mut down = reader.down(None);
+                down.dedup();
                 let l = learner.get_or_insert_with(|| { since = Instant::now(); Learner::default() });
                 let result = l.step(&down);
                 *SEEN.lock().unwrap() = l.so_far().to_vec();
@@ -194,7 +202,8 @@ pub fn watch(wanted: impl Fn() -> Vec<u16> + Send + 'static, pressed: impl Fn() 
                 continue;
             }
             learner = None;
-            if trigger.step(&wanted(), &down) { pressed(); }
+            let keys = wanted();
+            if trigger.step(&keys, &reader.down(Some(&keys))) { pressed(); }
         }
     });
 }
