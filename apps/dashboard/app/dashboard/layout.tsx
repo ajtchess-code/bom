@@ -3,7 +3,7 @@ import { getSession } from "@/lib/session";
 import { internalFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
-import { seasonFor } from "@bom/shared";
+import { ALLIANCE, seasonFor } from "@bom/shared";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const season = seasonFor(new Date(), process.env.BOM_SEASON);
@@ -12,6 +12,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const accessResponse = await internalFetch("/v1/access");
   if (accessResponse.status === 401 || accessResponse.status === 403) redirect("/?auth=member");
   const access = accessResponse.ok ? await accessResponse.json() : { dashboardAdmin: false };
+  const leader = Boolean(access.access?.roles?.includes(ALLIANCE.leader));
   if (access.guestOnly)
     return (
       <div className="pbAlliedShell">
@@ -24,7 +25,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <main>{children}</main>
       </div>
     );
-  if (access.allianceOnly) return <AllianceDashboardShell season={season}>{children}</AllianceDashboardShell>;
+  if (access.allianceOnly) return <AllianceDashboardShell season={season} leader={leader}>{children}</AllianceDashboardShell>;
   if (access.pbOnly)
     return (
       <div className="pbAlliedShell">
@@ -32,6 +33,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <b>Allied Port Battles</b>
           <a href="/dashboard/rankings">Rankings</a>
           <a href="/dashboard/port-battles">Port Battles</a>
+          {leader && <a href="/dashboard/alliance">My Guild</a>}
           {season === "christmas" && <a href="/dashboard/secret-santa">Secret Santa</a>}
           <a href="/api/auth/logout">Sign out</a>
         </header>
@@ -39,7 +41,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </div>
     );
   return (
-    <DashboardShell session={session} admin={Boolean(access.dashboardAdmin)} season={season}>
+    <DashboardShell session={session} admin={Boolean(access.dashboardAdmin)} leader={leader} season={season}>
       {children}
     </DashboardShell>
   );

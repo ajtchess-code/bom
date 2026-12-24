@@ -29,6 +29,7 @@ import {handleLegacyPBControls} from './pbControls.js';
 import {editInteractionReply,deferInteractionReply,discordErrorSummary} from './interactionReply.js';
 import {installCommunity} from './community.js';
 import {handleReplayReview} from './replayClips.js';
+import {handleAllianceInteraction} from './alliance.js';
 import {installGuildLinks} from './guildLinks.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
@@ -1111,6 +1112,7 @@ client.on("interactionCreate",async interaction=>{
     const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:'));
     if(interaction.guildId!==guildId&&!allowDm)return;
     if(interaction.isStringSelectMenu()&&cid.startsWith('courier:claim:'))return void await pickUp(interaction,wosbApi,pbDashboardUrl());
+    if(await handleAllianceInteraction(interaction))return;
     if(await handleReplayReview(interaction,redis as any,pbDashboardUrl()))return;
     if(await handleEventDonationRequests(interaction))return;
     if(await handleEventDonations(interaction,redis))return;

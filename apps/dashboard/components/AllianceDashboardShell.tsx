@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import ChristmasDecor from "./ChristmasDecor";
 import "./CommunityOperations.css";
-export default function AllianceDashboardShell({ children, season = null }: { children: React.ReactNode; season?: "christmas" | null }) {
+export default function AllianceDashboardShell({ children, season = null, leader = false }: { children: React.ReactNode; season?: "christmas" | null; leader?: boolean }) {
   const path = usePathname();
   return (
     <div className="allianceShell">
@@ -16,6 +16,7 @@ export default function AllianceDashboardShell({ children, season = null }: { ch
           {[
             ["/dashboard/port-battles", "Port Battles"],
             ["/dashboard/diplomacy", "Guilds & Alliances"],
+            ...(leader ? [["/dashboard/alliance", "My Guild"]] : []),
             ["/dashboard/rankings", "Rankings"],
             ["/dashboard/courier", "Courier"],
             ["/dashboard/music", "Music"],

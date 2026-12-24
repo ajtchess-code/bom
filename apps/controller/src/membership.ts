@@ -22,6 +22,7 @@ import {
   MessageFlags,MessageType,ModalBuilder,PermissionFlagsBits,SlashCommandBuilder,StringSelectMenuBuilder,
   TextInputBuilder,TextInputStyle,UserSelectMenuBuilder
 } from 'discord.js';
+import {allianceButton} from './alliance.js';
 import {db,many,oneOrNone} from '@bom/db';
 
 const guildId=process.env.DISCORD_GUILD_ID??'';
@@ -173,6 +174,7 @@ async function cleanupLegacyWelcomePinNotices(channel:any,client:any){
 function welcomeButtons(s:any,recruitmentEnabled=false){
   const row=new ActionRowBuilder<ButtonBuilder>();const apply=validUrl(s?.application_url);
   if(recruitmentEnabled)row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setLabel('Apply to BOM').setCustomId('recruitment:apply'));else if(apply)row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Apply to BOM').setURL(apply));else row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Secondary).setLabel('Apply to BOM').setCustomId('membership:welcome:apply-missing').setDisabled(true));
+  row.addComponents(allianceButton());
   row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Success).setLabel('Trade with Misfits').setCustomId('membership:welcome:trade').setDisabled(!s?.trade_role_id));
   row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setLabel('Diplomacy').setCustomId('membership:welcome:diplo').setDisabled(!s?.diplomacy_enabled));
   return row;
@@ -183,7 +185,9 @@ async function refreshWelcomePanelNow(client:any,member:any|null=null,force=fals
   const {existing,hasNewer}=await welcomePanelPosition(channel,s.welcome_panel_message_id);
   if(existing?.pinned)await existing.unpin('Welcome panel uses soft-sticky placement').catch(()=>{});
   // Routine sweeps do not regenerate artwork or repost an already-last panel.
-  if(existing&&!hasNewer&&!force)return existing;
+  // A panel from before the alliance button is drawn again once.
+  const current=!existing||JSON.stringify((existing.components??[]).map((c:any)=>c.toJSON?.()??c)).includes('alliance:start');
+  if(existing&&!hasNewer&&!force&&current)return existing;
   let joiner=member;if(!joiner&&s.welcome_last_joiner_id)joiner=await guild.members.fetch(String(s.welcome_last_joiner_id)).catch(()=>null);
   const banner=await renderWelcomeBanner(joiner,s),file=new AttachmentBuilder(banner,{name:WELCOME_RENDERER_FILE});
   const recruitment=await oneOrNone<any>(`SELECT enabled FROM recruitment_settings WHERE guild_id=$1`,[guildId]).catch(()=>null);

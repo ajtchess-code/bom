@@ -30,11 +30,7 @@ export default function DiscordPreview({
             key={b}
             className={
               welcomeName
-                ? i === 0
-                  ? "green"
-                  : i === 2
-                    ? "blue"
-                    : "gray"
+                ? ["blue", "gray", "green", "blue"][i] ?? "gray"
                 : i === 1
                   ? "green"
                   : i === 2
@@ -42,9 +38,6 @@ export default function DiscordPreview({
                     : "gray"
             }
           >
-            {welcomeName && (
-              <img src={`/branding/defaults/emojis/bom_${["apply", "trade", "diplomacy"][i]}.png`} alt="" />
-            )}
             {b}
           </button>
         ))}
