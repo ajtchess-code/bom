@@ -96,8 +96,7 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
   });
   const admin = Boolean(data?.admin),
     items = data?.items ?? [],
-    mine = data?.mine ?? [],
-    releases = data?.releases ?? [];
+    mine = data?.mine ?? [];
   useEffect(() => {
     const n = query.get("new");
     if (n === "bug") setForm("BUG");
@@ -305,9 +304,8 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
         (x: any) => x.type === "SUGGESTION" && !["DECLINED", "CLOSED", "DUPLICATE"].includes(x.status),
       ).length,
       mine: mine.length,
-      releases: releases.length,
     }),
-    [items, mine, releases],
+    [items, mine],
   );
   return (
     <div className="feedbackCenter">
@@ -316,8 +314,7 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
           <span className="eyebrow">BOM FEEDBACK CENTER</span>
           <h1>Help improve the portal.</h1>
           <p>
-            Report bugs, suggest improvements, leave private feedback, and see exactly what changed in every
-            release.
+            Report bugs, suggest improvements, and leave private feedback.
           </p>
           <div className="heroActions">
             <button className="goldButton" onClick={() => openForm("BUG")}>
@@ -340,10 +337,6 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
             <b>{metrics.suggestions}</b>
             <span>active ideas</span>
           </article>
-          <article>
-            <b>{metrics.releases}</b>
-            <span>releases</span>
-          </article>
         </div>
       </section>
 
@@ -360,7 +353,6 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
           "bugs",
           "suggestions",
           "mine",
-          "releases",
           ...(admin ? ["feedback", "triage"] : []),
         ].map((x) => (
           <button key={x} className={tab === x ? "active" : ""} onClick={() => setTab(x)}>
@@ -425,24 +417,6 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
                   ))}
                 {!items.length && <p className="uiEmpty">No reports have been submitted yet.</p>}
               </div>
-            </div>
-            <div className="panel">
-              <div className="panelHead">
-                <div>
-                  <h3>Latest Release</h3>
-                  <span>Automatically imported from the update package</span>
-                </div>
-                {releases[0] && (
-                  <button className="textLink" onClick={() => setTab("releases")}>
-                    All releases
-                  </button>
-                )}
-              </div>
-              {releases[0] ? (
-                <ReleaseCard release={releases[0]} compact />
-              ) : (
-                <p className="uiEmpty">No release notes have been imported yet.</p>
-              )}
             </div>
           </section>
         </>
@@ -512,33 +486,11 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
         </section>
       )}
 
-      {tab === "releases" && (
-        <section className="releaseFeed">
-          <div className="releaseIntro">
-            <span className="eyebrow">AUTOMATED CHANGELOG</span>
-            <h2>Releases</h2>
-            <p>
-              Every update package can carry its own release manifest. The bot imports it automatically and,
-              when a changelog channel is configured, posts it to Discord once.
-            </p>
-          </div>
-          {releases.map((r: any) => (
-            <ReleaseCard key={r.id} release={r} />
-          ))}
-          {!releases.length && (
-            <div className="feedbackEmpty panel">
-              <b>No releases yet.</b>
-            </div>
-          )}
-        </section>
-      )}
-
       {admin && tab === "triage" && (
         <section className="feedbackAdminHint">
           <b>Discord delivery</b>
           <span>
-            Use <code>/feedback-admin setup</code> to choose the permanent Feedback Center channel and
-            automated changelog channel.
+            Use <code>/feedback-admin setup</code> to choose the permanent Feedback Center channel.
           </span>
         </section>
       )}
@@ -911,36 +863,5 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
         </div>
       )}
     </div>
-  );
-}
-
-function ReleaseCard({ release, compact = false }: { release: any; compact?: boolean }) {
-  const sections = Array.isArray(release.sections) ? release.sections : [];
-  return (
-    <article className={`releaseCard ${compact ? "compact" : ""}`}>
-      <header>
-        <div>
-          <span className="releaseVersion">{release.version}</span>
-          <h3>{release.title}</h3>
-          <p>{release.summary}</p>
-        </div>
-        <time>{new Date(release.released_at).toLocaleDateString()}</time>
-      </header>
-      {!compact && (
-        <div className="releaseSections">
-          {sections.map((s: any, i: number) => (
-            <section key={`${s.title}-${i}`}>
-              <h4>{s.title}</h4>
-              <ul>
-                {(s.items ?? []).map((x: any, j: number) => (
-                  <li key={j}>{String(x)}</li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-      {release.discord_posted_at && <footer>Posted to Discord · {dt(release.discord_posted_at)}</footer>}
-    </article>
   );
 }

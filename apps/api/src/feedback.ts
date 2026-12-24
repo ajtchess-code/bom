@@ -8,7 +8,6 @@ const here=dirname(fileURLToPath(import.meta.url));
 const migrationPath=join(here,"../../../packages/db/migrations/013_feedback_center.sql");
 const experienceMigrationPath=join(here,"../../../packages/db/migrations/014_dashboard_experience.sql");
 const polishMigrationPath=join(here,"../../../packages/db/migrations/015_dashboard_polish.sql");
-const releaseDir=join(here,"../../../data/releases");
 let ready:Promise<void>|null=null;
 
 const json=(v:any,f:any)=>{if(v==null)return f;if(typeof v==='string')try{return JSON.parse(v);}catch{return f;}return v;};
@@ -24,22 +23,7 @@ export async function ensureFeedbackCenter(){
   return ready;
 }
 
-async function importReleaseManifests(guildId:string){
-  await ensureFeedbackCenter();
-  let names:string[]=[];try{names=(await readdir(releaseDir)).filter((n:string)=>n.endsWith('.json')).sort();}catch{return;}
-  for(const name of names){
-    try{
-      const m=json(await readFile(join(releaseDir,name),'utf8'),{}),version=clean(m.version,80),title=clean(m.title,180);
-      if(!version||!title)continue;
-      await db.query(`INSERT INTO feedback_releases(id,guild_id,version,title,summary,sections,source,released_at,created_by)
-        VALUES($1,$2,$3,$4,$5,$6::jsonb,'MANIFEST',$7,'release-manifest')
-        ON CONFLICT(guild_id,version) DO UPDATE SET title=EXCLUDED.title,summary=EXCLUDED.summary,sections=EXCLUDED.sections,source='MANIFEST',released_at=EXCLUDED.released_at,updated_at=CURRENT_TIMESTAMP`,
-        [randomUUID(),guildId,version,title,clean(m.summary,6000),JSON.stringify(Array.isArray(m.sections)?m.sections:[]),m.releasedAt?new Date(m.releasedAt):new Date()]);
-    }catch(err){console.warn('[feedback] release manifest import failed',name,err);}
-  }
-}
-
-export async function bootstrapFeedbackCenter(guildId:string){await ensureFeedbackCenter();await importReleaseManifests(guildId);}
+export async function bootstrapFeedbackCenter(guildId:string){await ensureFeedbackCenter();}
 
 function prefix(type:string){return type==='BUG'?'BUG':type==='SUGGESTION'?'IDEA':'FB';}
 function publicKey(row:any){return `${prefix(String(row.type))}-${String(row.reference_no??0).padStart(4,'0')}`;}
@@ -87,19 +71,17 @@ function dashboardLabelFromPath(path:string){
 
 async function dashboardExperience(guildId:string,uid:string){
   await ensureFeedbackCenter();
-  const [prefRow,favorites,recents,reads,feedbackNotes,releases,pbs]=await Promise.all([
+  const [prefRow,favorites,recents,reads,feedbackNotes,pbs]=await Promise.all([
     oneOrNone<any>(`SELECT preferences FROM dashboard_user_preferences WHERE guild_id=$1 AND user_id=$2`,[guildId,uid]),
     many<any>(`SELECT kind,item_key,label,href,metadata,created_at FROM dashboard_favorites WHERE guild_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 50`,[guildId,uid]),
     many<any>(`SELECT kind,item_key,label,href,metadata,view_count,last_viewed_at FROM dashboard_recents WHERE guild_id=$1 AND user_id=$2 ORDER BY last_viewed_at DESC LIMIT 30`,[guildId,uid]),
     many<any>(`SELECT notification_key FROM dashboard_notification_reads WHERE guild_id=$1 AND user_id=$2`,[guildId,uid]),
     many<any>(`SELECT n.id,n.item_id,n.kind,n.payload,n.created_at,i.reference_no,i.type,i.title FROM feedback_notifications n LEFT JOIN feedback_items i ON i.id=n.item_id WHERE n.guild_id=$1 AND n.recipient_id=$2 ORDER BY n.created_at DESC LIMIT 40`,[guildId,uid]),
-    many<any>(`SELECT id,version,title,summary,released_at FROM feedback_releases WHERE guild_id=$1 ORDER BY released_at DESC LIMIT 6`,[guildId]),
     many<any>(`SELECT b.id,b.port_name,b.starts_at,b.status,s.assignment_version,s.confirmed_ship,s.signup_status,s.horn_duty,s.formation,s.commander_duty FROM pb_battles b JOIN pb_signups s ON s.battle_id=b.id WHERE b.guild_id=$1 AND s.user_id=$2 AND b.status IN ('OPEN','CLOSED') AND (b.starts_at IS NULL OR b.starts_at>CURRENT_TIMESTAMP-INTERVAL '3 hours') ORDER BY b.starts_at NULLS LAST LIMIT 8`,[guildId,uid])
   ]);
   const read=new Set(reads.map((r:any)=>String(r.notification_key)));
   const notes:any[]=[];
   for(const n of feedbackNotes){const p=json(n.payload,{}),key=`feedback:${n.id}`;notes.push({key,kind:'feedback',category:'Feedback',severity:'info',actionLabel:'View feedback',title:p.title??n.title??'Feedback update',body:p.status?`Status changed to ${String(p.status).replaceAll('_',' ').toLowerCase()}.`:'Your feedback has an update.',href:'/dashboard/feedback',createdAt:n.created_at,read:read.has(key)});}
-  for(const r of releases){const key=`release:${r.id}`;notes.push({key,kind:'release',category:'Updates',severity:'info',actionLabel:'Read release notes',title:`${r.version} · ${r.title}`,body:r.summary||'A new BOM update is available.',href:'/dashboard/feedback?tab=releases',createdAt:r.released_at,read:read.has(key)});}
   for(const b of pbs){const key=`pb:${b.id}:${b.assignment_version}`;const duty=[b.confirmed_ship,b.formation,b.horn_duty,b.commander_duty].filter(Boolean).join(' · ');notes.push({key,kind:'battle',category:'Port Battles',severity:duty?'attention':'info',actionLabel:duty?'Review assignment':'Open battle',title:`Battle of ${b.port_name}`,body:duty?`Your assignment: ${duty}`:`You are signed up as ${String(b.signup_status??'ATTENDING').toLowerCase()}.`,href:'/dashboard/port-battles',createdAt:b.starts_at??new Date(),read:read.has(key)});}
   notes.sort((a,b)=>+new Date(b.createdAt)-+new Date(a.createdAt));
   return {preferences:json(prefRow?.preferences,{}),favorites:favorites.map((x:any)=>({...x,metadata:json(x.metadata,{})})),recents:recents.map((x:any)=>({...x,metadata:json(x.metadata,{})})),notifications:notes.slice(0,50),unread:notes.filter(n=>!n.read).length};
@@ -136,14 +118,13 @@ export function registerFeedbackRoutes(app:any,opts:{guildId:string;requireMembe
 
   app.get('/v1/feedback/bootstrap',async(req:any,reply:any)=>{
     const access=await requireMember(req,reply);if(!access?.member)return;await ensureFeedbackCenter();const uid=userId(req),admin=await isAdmin(uid);
-    const [items,mine,releases,settings,counts]=await Promise.all([
+    const [items,mine,settings,counts]=await Promise.all([
       listItems(guildId,admin?'':`AND i.visibility='PUBLIC'`,[]),
       listItems(guildId,`AND (i.created_by=$2 OR EXISTS(SELECT 1 FROM feedback_submissions s WHERE s.item_id=i.id AND s.user_id=$2))`,[uid]),
-      many<any>(`SELECT * FROM feedback_releases WHERE guild_id=$1 ORDER BY released_at DESC LIMIT 100`,[guildId]),
       oneOrNone<any>(`SELECT * FROM feedback_settings WHERE guild_id=$1`,[guildId]),
       many<any>(`SELECT type,status,COUNT(*)::int count FROM feedback_items WHERE guild_id=$1 GROUP BY type,status`,[guildId])
     ]);
-    return {admin,items,mine,releases:releases.map(view),settings:settings??{guild_id:guildId,enabled:true,auto_release_posts:true,comments_enabled:true,reactions_enabled:true},counts};
+    return {admin,items,mine,settings:settings??{guild_id:guildId,enabled:true,comments_enabled:true,reactions_enabled:true},counts};
   });
 
   app.get('/v1/feedback/items/:id',async(req:any,reply:any)=>{
@@ -193,8 +174,6 @@ export function registerFeedbackRoutes(app:any,opts:{guildId:string;requireMembe
     return {ok:true,target:view(target)};
   });
 
-  app.get('/v1/feedback/releases',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;await ensureFeedbackCenter();return (await many<any>(`SELECT * FROM feedback_releases WHERE guild_id=$1 ORDER BY released_at DESC`,[guildId])).map(view);});
-  app.post('/v1/feedback/releases',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;await ensureFeedbackCenter();const b=req.body??{},version=clean(b.version,80),title=clean(b.title,180);if(!version||!title)return reply.code(400).send({error:'version_and_title_required'});const id=randomUUID();await db.query(`INSERT INTO feedback_releases(id,guild_id,version,title,summary,sections,source,released_at,created_by) VALUES($1,$2,$3,$4,$5,$6::jsonb,'MANUAL',$7,$8) ON CONFLICT(guild_id,version) DO UPDATE SET title=EXCLUDED.title,summary=EXCLUDED.summary,sections=EXCLUDED.sections,released_at=EXCLUDED.released_at,updated_at=CURRENT_TIMESTAMP`,[id,guildId,version,title,clean(b.summary,6000),JSON.stringify(Array.isArray(b.sections)?b.sections:[]),b.releasedAt?new Date(b.releasedAt):new Date(),userId(req)]);return {ok:true};});
 
   app.get('/v1/feedback/settings',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;await ensureFeedbackCenter();return await oneOrNone<any>(`SELECT * FROM feedback_settings WHERE guild_id=$1`,[guildId])??{guild_id:guildId,enabled:true,auto_release_posts:true};});
   app.put('/v1/feedback/settings',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;await ensureFeedbackCenter();const b=req.body??{},hasFeedbackCh=Object.prototype.hasOwnProperty.call(b,'feedbackChannelId'),hasChangelogCh=Object.prototype.hasOwnProperty.call(b,'changelogChannelId');await db.query(`INSERT INTO feedback_settings(guild_id,feedback_channel_id,changelog_channel_id,enabled,bug_reports_enabled,suggestions_enabled,general_feedback_enabled,comments_enabled,reactions_enabled,auto_release_posts,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(guild_id) DO UPDATE SET feedback_channel_id=CASE WHEN $12 THEN EXCLUDED.feedback_channel_id ELSE feedback_settings.feedback_channel_id END,changelog_channel_id=CASE WHEN $13 THEN EXCLUDED.changelog_channel_id ELSE feedback_settings.changelog_channel_id END,enabled=EXCLUDED.enabled,bug_reports_enabled=EXCLUDED.bug_reports_enabled,suggestions_enabled=EXCLUDED.suggestions_enabled,general_feedback_enabled=EXCLUDED.general_feedback_enabled,comments_enabled=EXCLUDED.comments_enabled,reactions_enabled=EXCLUDED.reactions_enabled,auto_release_posts=EXCLUDED.auto_release_posts,updated_by=EXCLUDED.updated_by,updated_at=CURRENT_TIMESTAMP`,[guildId,clean(b.feedbackChannelId,80)||null,clean(b.changelogChannelId,80)||null,b.enabled!==false,b.bugReportsEnabled!==false,b.suggestionsEnabled!==false,b.generalFeedbackEnabled!==false,b.commentsEnabled!==false,b.reactionsEnabled!==false,b.autoReleasePosts!==false,userId(req),hasFeedbackCh,hasChangelogCh]);return {ok:true};});

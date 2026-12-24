@@ -30,6 +30,7 @@ import {editInteractionReply,deferInteractionReply,discordErrorSummary} from './
 import {installCommunity} from './community.js';
 import {handleReplayReview} from './replayClips.js';
 import {handleAllianceInteraction} from './alliance.js';
+import {installChangelog} from './changelog.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
 import {
@@ -86,6 +87,7 @@ installCommunity(client);
 installPBInvitations(client,async(interaction,battleId)=>pbOpenForm(interaction,battleId));
 
 installRecruitment(client);
+installChangelog(client,guildId);
 installBanter(client);
 installSecretSanta(client);
 installWinterEvent(client,guildId!);
