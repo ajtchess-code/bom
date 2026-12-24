@@ -1,13 +1,13 @@
 import {shipFactFromRecords,isAskRetry} from './askShipFacts.js';
 import {gameWikiSources,gameWikiShipFact} from '@bom/shared/game-wiki';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
-import {applyWikiOverrides,wikiGuideText} from '@bom/shared';
+import {applyWikiOverrides,wikiGuideText,rulesMessages,ruleText,toRule} from '@bom/shared';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {refreshWelcomePanel} from './membership.js';
 import {randomUUID,createHash} from 'node:crypto';
 import {db,many,oneOrNone,pool} from '@bom/db';
-import {PermissionFlagsBits} from 'discord.js';
+import {MessageFlags,PermissionFlagsBits} from 'discord.js';
 import {openAIResponse,openAIEnabled} from './openai.js';
 const guildId=process.env.DISCORD_GUILD_ID??'';
 const dashboard=(process.env.PUBLIC_DASHBOARD_URL??'https://dashboard.bandofmisfits.org').replace(/\/$/,'');
@@ -15,7 +15,6 @@ type Source={id:string;title:string;content:string;revision:string;kind:'article
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 export const numberedRules=(rows:string[])=>rows.map((r,i)=>`${i+1}. ${r}`).join('\n\n');
 export async function communitySettings(){return oneOrNone<any>('SELECT * FROM community_settings WHERE guild_id=$1',[guildId]);}
-function ruleBlocks(rows:string[]){const blocks:string[]=[];let block='';for(const [i,row] of rows.entries()){const line=`${i+1}. ${row}`;if(block.length+line.length+2>3800){blocks.push(block);block='';}block+=(block?'\n\n':'')+line;}if(block)blocks.push(block);return blocks;}
 async function commandGuides():Promise<Source[]>{const out:Source[]=[];for(const file of ['index.ts','membership.ts','recruitment.ts','platform.ts','feedback.ts']){try{const code=await readFile(join(process.cwd(),'apps/controller/src',file),'utf8');const pattern=/new SlashCommandBuilder\(\)\.setName\(['"]([^'"]+)['"]\)\.setDescription\(['"]([^'"]+)['"]\)/g;for(const match of code.matchAll(pattern)){const content=`/${match[1]} — ${match[2]}. Run the slash command in Discord. Discord and the bot enforce the command's permissions; officer tools require staff access.`;out.push({id:`guide:command:${match[1]}`,title:`Discord /${match[1]}`,content,revision:digest(content),kind:'guide'});}}catch{/* Missing optional source files do not prevent wiki answers. */}}return out;}
 async function sources(question:string):Promise<Source[]>{
  const [guides,articles,records,cfg,history,membership,community,overrides,definitions]=await Promise.all([
@@ -33,7 +32,7 @@ async function sources(question:string):Promise<Source[]>{
  ['pb-signup','Sign Up for a Port Battle',`Press Sign up on a battle's Discord signup card (or in the dashboard). One pop-up covers up to four open battles: pick up to three roles for each (Heavy, Combat, Siege, Flanker, Barrels, Huracan) and say whether you can play Horn or carry the Gold Flare. Running Late, Standby and Tensioning buttons change your status. Officers place you in the fleet under one of your roles.`],
  ['trade','Get Trade Access',`Click Trade with Misfits in the Welcome channel. The bot grants the configured Trade role and DMs the current numbered Trade Rules. If DMs are closed, enable server DMs and ask an officer for rules.`]
  ].map(([id,title,content])=>({id:`guide:${id}`,title,content,revision:'1',kind:'guide' as const})));
- for(const [key,title] of [['rules','Server Rules'],['trade_rules','Trade Rules']]){const rows=community?.[key]??[];if(rows.length){const content=numberedRules(rows);builtins.push({id:`live:${key}`,title,content,revision:digest(content),kind:'live'});}}
+ for(const [key,title] of [['rules','Server Rules'],['trade_rules','Trade Rules']]){const rows=community?.[key]??[];if(rows.length){const content=numberedRules(rows.map(ruleText));builtins.push({id:`live:${key}`,title,content,revision:digest(content),kind:'live'});}}
  const liveContent=JSON.stringify({configuredAllowedShipsByRate:cfg?.preferred_ship_catalog??{},confirmedRosterUsageByRate:history});
  const botArticles:Source[]=(Array.isArray(definitions?.articles)?definitions.articles:[]).filter((a:any)=>a.body).map((a:any)=>({id:`guide:wiki:${a.slug}`,title:a.title,content:a.body,revision:digest(a.body),kind:'guide' as const}));
  const gameSources=await gameWikiSources(question);
@@ -111,9 +110,31 @@ export async function handleQuestion(message:any){const s=await communitySetting
 let emojiRetryAt=0;
 async function syncWelcomeEmojis(client:any){if(Date.now()<emojiRetryAt)return;const s=await communitySettings();if(!s)return;const manager=client.application?.emojis;if(!manager)return;emojiRetryAt=Date.now()+10*60_000;try{const existing=await manager.fetch(),ids:any={};// "apply" uses the new crest under a new name, so Discord gets the new picture; the old emoji is removed below.
 for(const key of ['apply','trade','diplomacy']){const name=key==='apply'?'bom_apply_crest':`bom_${key}`;const found=existing.find((e:any)=>e.name===name);const emoji=found??await manager.create({name,attachment:await readFile(join(process.cwd(),'apps/controller/assets/emojis',`${name}.png`))});ids[key]=emoji.id;}const stale=existing.find((e:any)=>e.name==='bom_apply');if(stale)await stale.delete().catch(()=>{});if(['apply','trade','diplomacy'].some(key=>String(s.welcome_emojis?.[key]??'')!==String(ids[key]))){await db.query('UPDATE community_settings SET welcome_emojis=$2::jsonb WHERE guild_id=$1',[guildId,JSON.stringify(ids)]);await refreshWelcomePanel(client,null,true);}}catch(e){console.warn('[community] welcome emojis unavailable; using Unicode fallback',String((e as Error).message));}}
-export async function syncRules(client:any){const s=await communitySettings();if(!s?.rules_channel_id)return;const channel=await client.channels.fetch(s.rules_channel_id).catch(()=>null);if(!channel?.isTextBased()||channel.guildId!==guildId)return;const old:Array<any>=s.rules_message_ids??[],blocks=ruleBlocks(s.rules??[]),ids:string[]=[];
- for(const [i,description] of blocks.entries()){const body={embeds:[{title:'Band of Misfits · Server Rules',description,color:0xD9AA3C,footer:{text:`Rules · ${i+1}/${blocks.length}`}}],allowedMentions:{parse:[]}};const saved=old[i];const existing=saved?.channelId===channel.id?await channel.messages.fetch(saved.id).catch((error:any)=>{if(Number(error?.code)===10008)return null;throw error;}):null;const unchanged=existing&&existing.embeds?.[0]?.description===description&&existing.embeds?.[0]?.title===body.embeds[0].title;const msg=unchanged?existing:existing?await existing.edit(body):await channel.send(body);ids.push(msg.id);if(!existing)await db.query('UPDATE community_settings SET rules_message_ids=$2::jsonb WHERE guild_id=$1 AND revision=$3',[guildId,JSON.stringify([...ids.map(id=>({id,channelId:channel.id})),...old.slice(i+1)]),s.revision]);}
- for(const saved of old){if(saved.channelId===channel.id&&ids.includes(saved.id))continue;const ch=await client.channels.fetch(saved.channelId).catch(()=>null);if(ch?.guildId!==guildId)continue;const msg=await ch.messages.fetch(saved.id).catch(()=>null);if(msg?.author.id===client.user.id)await msg.delete();}
- await db.query('UPDATE community_settings SET rules_message_ids=$2::jsonb WHERE guild_id=$1 AND revision=$3',[guildId,JSON.stringify(ids.map(id=>({id,channelId:channel.id}))),s.revision]);
+const PANEL_PIECES=new Set([50035,50006]);
+/** Posts the server rules, and edits them when they change. Only messages that differ are touched. */
+export async function syncRules(client:any){
+ const s=await communitySettings();if(!s?.rules_channel_id)return;
+ const old:Array<{id:string;channelId:string;digest?:string}>=s.rules_message_ids??[],rules=(s.rules??[]).map(toRule).filter((r:any)=>r.title);
+ const channel=await client.channels.fetch(s.rules_channel_id).catch(()=>null);if(!channel?.isTextBased()||channel.guildId!==guildId)return;
+ const panel={title:s.rules_title,intro:s.rules_intro,rules},pages=rules.length?rulesMessages(panel):[],kept:typeof old=[];
+ const remember=(rest:typeof old)=>db.query('UPDATE community_settings SET rules_message_ids=$2::jsonb WHERE guild_id=$1',[guildId,JSON.stringify([...kept,...rest])]);
+ for(const [i,components] of pages.entries()){
+  const wanted=digest(JSON.stringify(components)),saved=old[i]?.channelId===channel.id?old[i]:undefined;
+  const existing=saved?await channel.messages.fetch({message:saved.id,force:true}).catch((e:any)=>{if(Number(e?.code)===10008)return null;throw e;}):null;
+  if(existing&&saved?.digest===wanted){kept.push(saved);continue;}
+  const write=(parts:any)=>{const body={flags:MessageFlags.IsComponentsV2,components:parts,allowedMentions:{parse:[]}};return existing?.flags?.has?.(MessageFlags.IsComponentsV2)?existing.edit(body):channel.send(body);};
+  const plain=rulesMessages(panel,true);
+  const message=await write(components).catch((e:any)=>{
+   // If Discord does not take the collapsible part, write the rules out instead.
+   if(!PANEL_PIECES.has(Number(e?.code))||plain.length!==pages.length)throw e;
+   console.warn('[rules] Discord did not accept the fold-out rules, so they are written out.',e.message);return write(plain[i]);
+  });
+  kept.push({id:message.id,channelId:channel.id,digest:wanted});
+  // Save after each message, so that a failure further on cannot post this one twice.
+  await remember(old.slice(i+1));
+ }
+ const gone=old.filter(x=>!kept.some(k=>k.id===x.id));
+ for(const x of gone){const ch=x.channelId===channel.id?channel:await client.channels.fetch(x.channelId).catch(()=>null);if(ch?.guildId!==guildId)continue;const m=await ch.messages.fetch(x.id).catch(()=>null);if(m?.author.id===client.user.id)await m.delete().catch(()=>{});}
+ if(gone.length||kept.length!==old.length)await remember([]);
 }
 export function installCommunity(client:any){registerConversationMatcher('community',120,async message=>{if(message.guildId!==guildId)return false;if(message.mentions?.users?.has?.(message.client.user?.id)&&/\b(?:nuclear bomb|atomic bomb|you(?:'re| are) (?:useless|stupid)|your mom)\b/i.test(message.content))return false;const s=await communitySettings();return Boolean(s?.ask_enabled&&(message.channelId===s.ask_channel_id||message.mentions?.users?.has?.(message.client.user?.id)&&/\b(?:custom roles?|guild rules?|server rules?|trade rules?|trade access|apply to bom|join bom|request a role)\b/i.test(message.content)));});client.on('messageCreate',(m:any)=>{if(m.guildId===guildId&&!m.author?.bot)void handleQuestion(m).catch(e=>console.warn('[ask]',String(e.message)));});let running=false;const tick=async()=>{if(running)return;running=true;try{await syncWelcomeEmojis(client);await syncRules(client);for(const r of await many<any>(`SELECT id FROM ask_corrections WHERE guild_id=$1 AND status='QUEUED' LIMIT 20`,[guildId]))await applyCorrection(r.id);}catch(e){console.warn('[community]',String((e as Error).message));}finally{running=false;}};const timer=setInterval(()=>void tick(),30000);timer.unref();setTimeout(()=>void tick(),5000).unref();}

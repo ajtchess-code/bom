@@ -99,7 +99,7 @@ export default function OpenAIAdmin() {
       {notice && <p role="status">{notice}</p>}
       <p>
         The connection test checks authentication without generating an answer. Configure #ask channels,
-        assistance roles, and correction permissions in Ask & Rules.
+        assistance roles, and correction permissions in Ask.
       </p>
     </section>
   );

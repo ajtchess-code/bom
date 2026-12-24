@@ -48,6 +48,13 @@ export const ADMIN_SECTION_LIST: Section[] = [
     keywords: ["onboarding", "alliance", "guild", "add guild", "remove guild", "kick", "prefix", "nickname", "tag", "role connections", "connected roles", "audit"],
   },
   {
+    key: "rules",
+    title: "Server Rules",
+    description: "Write the rules that the bot posts, each with a short and a full version",
+    group: "Members & community",
+    keywords: ["rules", "server rules", "guild rules", "conduct"],
+  },
+  {
     key: "roles",
     title: "Assign Roles",
     description: "Add or remove Discord roles for a member",
@@ -88,10 +95,10 @@ export const ADMIN_SECTION_LIST: Section[] = [
   },
   {
     key: "ask-rules",
-    title: "Ask & Rules",
-    description: "Ask channel, assistance, corrections and server rules",
+    title: "Ask",
+    description: "Ask channel, assistance, corrections and trade rules",
     group: "Bot features",
-    keywords: ["ask channel", "rules", "trade rules", "corrections", "assistant"],
+    keywords: ["ask channel", "trade rules", "corrections", "assistant"],
   },
   {
     key: "banter",

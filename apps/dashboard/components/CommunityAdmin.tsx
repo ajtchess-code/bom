@@ -35,8 +35,6 @@ export default function CommunityAdmin({ discord, onRefresh }: { discord: any; o
         assistance_role_id,
         no_role_id,
         correction_role_id,
-        rules_channel_id,
-        rules,
         trade_rules,
       } = s;
       await api("settings", {
@@ -48,13 +46,11 @@ export default function CommunityAdmin({ discord, onRefresh }: { discord: any; o
           assistance_role_id,
           no_role_id,
           correction_role_id,
-          rules_channel_id,
-          rules,
           trade_rules,
         }),
       });
       await load();
-      setNotice("Saved. Rules update in Discord within 30 seconds.");
+      setNotice("Saved.");
     } catch (e: any) {
       setNotice(e.message);
     } finally {
@@ -102,19 +98,14 @@ export default function CommunityAdmin({ discord, onRefresh }: { discord: any; o
             {field("assistance_role_id", "Assistance Role", discord.roles ?? [])}
             {field("no_role_id", "No Role · Correction Trigger", discord.roles ?? [])}
             {field("correction_role_id", "Trusted Correction Role", discord.roles ?? [])}
-            {field("rules_channel_id", "Server Rules Channel", discord.textChannels ?? [])}
           </div>
           {[
-            ["rules", "Server Rules"],
             ["trade_rules", "Trade Rules"],
           ].map(([key, label]) => (
             <fieldset key={key}>
               <legend>{label}</legend>
               <p>
-                One rule per row. Numbering is automatic.
-                {key === "trade_rules"
-                  ? " Sent by DM after a member requests Trade access."
-                  : " Published in your configured rules channel."}
+                One rule per row, numbered automatically. Sent by DM when someone gets Trade access.
               </p>
               {s[key].map((text: string, i: number) => (
                 <div className="communityRuleRow" key={i}>
@@ -150,7 +141,7 @@ export default function CommunityAdmin({ discord, onRefresh }: { discord: any; o
             </fieldset>
           ))}
           <button type="button" disabled={busy} className="goldButton" onClick={() => void save()}>
-            Save Ask & Rules
+            Save
           </button>
           <h3>Correction Reviews</h3>
           <p>
