@@ -23,7 +23,7 @@ for i,n in enumerate([16,24,32,48,96,256],1):
 def resources(admin,rva):
     level='requireAdministrator' if admin else 'asInvoker'
     manifest=f'''<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-    <assemblyIdentity version="0.3.0.0" processorArchitecture="amd64" name="Misfit" type="win32"/>
+    <assemblyIdentity version="0.4.0.0" processorArchitecture="amd64" name="Misfit" type="win32"/>
     <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="{level}" uiAccess="false"/></requestedPrivileges></security></trustInfo>
     </assembly>'''.encode()
     b=bytearray()

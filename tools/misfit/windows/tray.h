@@ -29,8 +29,14 @@ static void menu(){
  AppendMenuW(popup,0,6,paused?L"Resume translation":L"Pause translation");
  AppendMenuW(popup,0,2,L"Open Misfit Companion");
  AppendMenuW(popup,0,3,L"Game startup settings");
- AppendMenuW(popup,0,8,fullLock?L"Unlock controls":L"Lock · click through everything");
+ AppendMenuW(popup,0,8,fullLock?L"Unlock to move and resize":L"Lock · click through everything");
  AppendMenuW(popup,0,5,L"Move to next position");
+ H levels=CreatePopupMenu();
+ if(levels){
+  W *names[]={L"25%",L"50%",L"75%",L"100%"};
+  for(int i=0;i<4;i++)AppendMenuW(levels,opacity==25*(i+1)?8:0,20+i,names[i]);
+  AppendMenuW(popup,16,(I)levels,L"Caption opacity");
+ }
  screenMenu(popup);
  AppendMenuW(popup,0,9,L"Reset on primary display");
  if(readyBytes)AppendMenuW(popup,0,7,L"Install update…");
@@ -40,8 +46,9 @@ static void menu(){
  int action=TrackPopupMenu(popup,0x102,pt[0],pt[1],0,win,0);
  DestroyMenu(popup);PostMessageW(win,0,0,0);
  if(action>=100)snapTo(action-100,position);
+ else if(action>=20&&action<=23){opacity=25*(action-19);fade();savePlacement();}
  else if(action==8)toggleLock();
- else if(action==9){fullLock=0;for(int i=0;i<countScreens;i++)if(screens[i].flags&1){snapTo(i,0);break;}}
+ else if(action==9){fullLock=0;wide=580;tall=112;opacity=75;applyLock();repaint();for(int i=0;i<countScreens;i++)if(screens[i].flags&1){snapTo(i,0);break;}}
  else if(action==7)launchUpdate();
  else if(action>0){hotkey(action-1);trayIcon(0);}
 }

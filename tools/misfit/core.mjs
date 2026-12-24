@@ -1,22 +1,55 @@
-export function rank(roles,member){
- if(!roles.length)return 0;
- const index=roles.findIndex(id=>member.roles.cache.has(id));
- return index<0?Infinity:index;
+export const speakerRole='1585400457042591755';
+
+// The controller already receives GuildMembers updates. Music workers only
+// have voice-state events, so their cached role lists can be stale mid-call.
+export function speakerSnapshot(guild,now=Date.now()){
+ const channels={};
+ const role=guild?.roles.cache.get(speakerRole);
+ if(role&&guild.available!==false){
+  for(const state of guild.voiceStates.cache.values()){
+   const member=state.member;
+   if(state.channelId&&member?.user?.bot===false&&member.roles.cache.has(speakerRole)){
+    channels[state.id]=state.channelId;
+   }
+  }
+ }
+ return {role:speakerRole,name:role?.name,until:now+4000,channels};
 }
-export function plan(members,prefs,listeners,tests=new Set()){
+
+export function publishSpeakers(client,redis,guildId){
+ const key='misfit:'+guildId+':speakers';
+ let pending;
+ function refresh(){
+  pending=undefined;
+  const guild=client.isReady()?client.guilds.cache.get(guildId):null;
+  const value=speakerSnapshot(guild);
+  void redis.set(key,JSON.stringify(value),'PX',4000).catch(()=>{});
+ }
+ const changed=()=>{if(!pending)pending=setTimeout(refresh,50).unref();};
+ client.on('guildMemberUpdate',(_old,m)=>{if(m.guild.id===guildId&&m.voice.channelId)changed();});
+ client.on('voiceStateUpdate',(_old,state)=>{if(state.guild.id===guildId)changed();});
+ client.on('roleDelete',role=>{if(role.id===speakerRole)changed();});
+ setInterval(refresh,1500).unref();
+ refresh();
+}
+
+export function plan(members,prefs,listeners,tests=new Set(),grants,channelId){
  const jobs=new Map();
+ if(!channelId||grants?.role!==speakerRole||!Number.isFinite(grants.until)||grants.until<=Date.now())return jobs;
  for(const speaker of members.values()){
+  if(grants.channels?.[speaker.id]!==channelId)continue;
   const excluded=prefs.get(speaker.id)?.speak===false;
+  const hint=prefs.get(speaker.id)?.spoken;
+  const spoken=['en','ko','ru','es','auto'].includes(hint)?hint:'en';
   if(speaker.user.bot!==false||(excluded&&!tests.has(speaker.id)))continue;
   for(const id of listeners){
    const p=prefs.get(id);
    if(!members.has(id)||!p)continue;
    const self=id===speaker.id;
    if(self?!tests.has(id):excluded)continue;
-   const priority=self?-1:rank(p.roles,speaker);
-   if(!Number.isFinite(priority))continue;
+   const priority=self?-1:0;
    const key=speaker.id+'/'+p.lang;
-   if(!jobs.has(key))jobs.set(key,{key,speaker,lang:p.lang,targets:new Map(),priority});
+   if(!jobs.has(key))jobs.set(key,{key,speaker,spoken,lang:p.lang,targets:new Map(),priority});
    const j=jobs.get(key);j.targets.set(id,priority);j.priority=Math.min(j.priority,priority);
   }
  }
@@ -24,9 +57,31 @@ export function plan(members,prefs,listeners,tests=new Set()){
 }
 export const clean=s=>String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029\u202a-\u202e]/g,' ').trim();
 export function frame(jobs,lines,id,now){
- return [...jobs.values()].filter(j=>j.targets.has(id)&&lines.get(j.key)?.at>now-6500)
+ const visible=[...jobs.values()].filter(j=>j.targets.has(id)&&lines.get(j.key)?.at>now-6500)
  .sort((a,b)=>a.targets.get(id)-b.targets.get(id)||lines.get(b.key).at-lines.get(a.key).at)
- .slice(0,4).map(j=>clean(j.speaker.displayName).slice(0,19)+'   ·   '+clean(lines.get(j.key).text).slice(-60));
+ .slice(0,4);
+ // Reserve a row for each speaker. Spend spare rows on the start of longer
+ // orders, without cutting away an initial negation.
+ const rows=[];
+ for(const [index,j] of visible.entries()){
+  const name=clean(j.speaker.displayName).slice(0,19)+'   ·   ';
+  let words=Array.from(clean(lines.get(j.key).text));
+  let prefix=name;
+  do{
+   const last=rows.length===4-visible.length+index;
+   let n=0,width=prefix.length;
+   for(const c of words){width+=c.codePointAt(0)>0x2ff?2:1;if(width>54)break;n++;}
+   if(n<words.length&&!last){
+    const space=words.lastIndexOf(' ',n);
+    if(space>n/2)n=space;
+   }
+   const part=words.splice(0,n).join('').trim();
+   rows.push(prefix+part+(last&&words.length?'…':''));
+   prefix='    ';
+   if(last)break;
+  }while(words.length);
+ }
+ return rows;
 }
 // No configured restriction means follow active listeners in any ordinary guild voice room.
 export function rooms(guild,ids,allow){

@@ -1,25 +1,23 @@
 'use client';
 import {misfitRelease as release} from '@/lib/misfitRelease';
 import {useEffect,useState,useRef} from 'react';
-type Pref={lang:string,roles:string[],speak:boolean};
+type Pref={lang:string,spoken?:string,roles:string[],speak:boolean};
 const langs={en:'English',es:'Español',ko:'한국어',ru:'Русский'};
 export default function Misfit(){
  const [p,set]=useState<Pref>({lang:'en',roles:[],speak:true});
  const voiceChanged=useRef(false);
- const [catalog,roles]=useState<{id:string,name:string}[]>([]);
  const [msg,status]=useState('Connecting…'),[code,pair]=useState(''),[ready,enable]=useState(false);
- const [query,search]=useState('');
  async function send(action:string){
   enable(false);
   try{
    const res=await fetch('/api/misfit/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,code,voiceChanged:voiceChanged.current})});
    const v=await res.json();if(!res.ok)throw Error(v.error||'Misfit unavailable. Check your membership and server settings.');
-   set(v.pref);roles(v.catalog);voiceChanged.current=false;
+   set(v.pref);voiceChanged.current=false;
    if(action==='save'){pair('');history.replaceState(null,'','/dashboard/misfit');}
    status(action==='save'?'Settings saved':action==='disconnect'?'Device disconnected':v.connected?'Device paired':'Open Misfit on your PC for voice captions');enable(true);
   }catch(e){status(String(e));}
  }
- const [health,report]=useState<{testing:boolean,connected:boolean,channel:string|null,desktop:boolean,active:boolean,reason:string}|null>(null);
+ const [health,report]=useState<{canSpeak:boolean,testing:boolean,connected:boolean,channel:string|null,desktop:boolean,active:boolean,reason:string}|null>(null);
  useEffect(()=>{
   let stopped=false;
   async function poll(){
@@ -72,7 +70,6 @@ export default function Misfit(){
   }
   void connect();
  },[]);
- function toggle(id:string){set({...p,roles:p.roles.includes(id)?p.roles.filter(x=>x!==id):[...p.roles,id].slice(0,20)});}
  return <section style={{maxWidth:680,margin:'32px auto',background:'#101b28',color:'#edf3fa',padding:30,borderRadius:20,font:'16px/1.5 system-ui'}}>
  <style>{'.misfitUI button,.misfitUI select,.misfitUI input[type=search]{padding:10px 14px;border:1px solid #43576a;border-radius:9px;background:#1d3042;color:white;margin:4px}.misfitUI button{cursor:pointer}.misfitUI button:disabled{opacity:.55}.misfitUI h3{color:#ffcf79;margin:22px 0 6px}.misfitUI p{margin:8px 0 14px}'}</style>
  <div className="misfitUI">
@@ -85,8 +82,8 @@ export default function Misfit(){
  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
  Download Misfit</a>
  <p>Windows x64 · v{release.version} · {release.bytes/1024} KiB</p>
- <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Your saved language and roles load automatically.</p>
- <p>Drag the control bar to position captions. Use Move for presets or Screen to switch monitors. Lock hides the controls so clicks reach the game. Right-click the Misfit tray icon to unlock, reset the position or exit.</p>
+ <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Your saved language loads automatically.</p>
+ <p>Drag anywhere inside the box to move it. Drag an edge or corner to resize. Right-click the box or the tray icon to adjust opacity or lock it for click-through. Use the tray icon to unlock, switch displays, reset or exit.</p>
  <details><summary style={{cursor:'pointer'}}>Verify installer (SHA-256)</summary><code style={{overflowWrap:'anywhere'}}>{release.sha256}</code></details>
  </section>
  <h2 style={{fontSize:22}}>Device and captions</h2>
@@ -97,9 +94,9 @@ export default function Misfit(){
  <div aria-live="polite" style={{color:health.active?'#a4e8c7':'#ffcf79'}}>{health.reason}</div>
  </div>}
  <h3>Troubleshoot captions</h3>
- <p>Misfit automatically captions other players who match your role filters unless they excluded their voice. To check your own microphone, start the 30-second test and speak in Discord. The BOM host processes your test locally for your own captions. Your sharing setting stays unchanged.</p>
+ <p>Only speakers with Discord role 1585400457042591755 can be captioned or run the microphone test. You can read captions without this role. The test is private and leaves your sharing setting unchanged.</p>
  <button onClick={()=>diagnose('provider')}>Check local engine</button>
- <button disabled={!health?.desktop||!health?.channel} onClick={()=>diagnose('test')}>{health?.testing?'Stop voice test':'Test my voice for 30 seconds'}</button>
+ <button disabled={!health?.desktop||!health?.channel||!health?.canSpeak} onClick={()=>diagnose('test')}>{health?.testing?'Stop voice test':'Test my voice for 30 seconds'}</button>
  <p role="status">{diagnostic}</p>
  {handoff&&<p>Allow your browser to open the installed app. <a href={handoff} style={{color:'#efbd63'}}>Open Misfit</a></p>}
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
@@ -107,10 +104,11 @@ export default function Misfit(){
  <h3>Translation language</h3>
  <p>Voice captions and message translations use the language below. In approved Discord channels, right-click a player’s message and select <strong>Apps → Translate</strong>. Misfit replies publicly and tries to remove the reply after 10 minutes. No desktop app is required for text.</p>
  <select aria-label="Translation language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
- <h3>Speaker priority</h3><p>Bot accounts are always excluded. Only selected roles appear, highest priority first. Choose none to see captions from all available human speakers. Click a role again to remove it.</p>
- {p.roles.map((id,i)=><button key={id} onClick={()=>toggle(id)}>{i+1} · {catalog.find(x=>x.id===id)?.name||id} ×</button>)}
- <div><input type="search" placeholder="Find a Discord role" value={query} onChange={e=>search(e.target.value)}/></div>
- <div style={{maxHeight:160,overflowY:'auto'}}>{catalog.filter(r=>!p.roles.includes(r.id)&&r.name.toLowerCase().includes(query.toLowerCase())).map(r=><button key={r.id} onClick={()=>toggle(r.id)}>+ {r.name}</button>)}{!catalog.length&&'Waiting for worker role list'}</div>
+ <h3>Language I speak</h3>
+ <p>Misfit expects English by default. If you are a designated speaker, select another language or choose Auto when you switch languages. This setting only affects your microphone.</p>
+ <select aria-label="Language I speak" value={p.spoken||'en'} onChange={e=>set({...p,spoken:e.target.value})}>
+ <option value="auto">Auto</option>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+ </select>
  <h3>My voice</h3><label><input type="checkbox" checked={!p.speak} onChange={e=>{voiceChanged.current=true;set({...p,speak:!e.target.checked});}}/> Exclude my voice from other players’ captions</label>
  <p>When Misfit is active, speech is processed on the BOM host. You can still read captions while excluded. Save changes here or use the voice channel notice to change this setting.</p>
  <button disabled={!ready} style={{background:'#efbd63',color:'#101b28',fontWeight:700}} onClick={()=>send('save')}>{code?'Approve device and save':'Save settings'}</button>

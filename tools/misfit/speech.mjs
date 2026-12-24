@@ -1,13 +1,27 @@
 // No cloud transcription. One HTTP request per speaker phrase, shared across languages.
 const batches=new WeakMap();
+// Band-limit 48 kHz Discord audio before reducing it to 16 kHz for Whisper.
+// A three-point average allowed high-frequency noise to fold back into speech.
+const taps=Float64Array.from({length:49},(_,i)=>{
+ const k=i-24,fc=7000/48000;
+ return (k?Math.sin(2*Math.PI*fc*k)/(Math.PI*k):2*fc)*(0.54-0.46*Math.cos(2*Math.PI*i/48));
+});
+const gain=taps.reduce((n,x)=>n+x,0);
 export function downsample(chunks){
  const buffer=Buffer.concat(chunks);
- const pcm=Buffer.alloc(Math.floor(buffer.length/6)*2);
- for(let i=0,k=0;i<pcm.length;i+=2,k+=6){
-  pcm.writeInt16LE(Math.round((buffer.readInt16LE(k)+buffer.readInt16LE(k+2)+buffer.readInt16LE(k+4))/3),i);
+ const samples=new Int16Array(buffer.buffer,buffer.byteOffset,buffer.length>>1);
+ const pcm=Buffer.alloc(Math.floor(samples.length/3)*2);
+ for(let i=0,k=1;i<pcm.length;i+=2,k+=3){
+  let sum=0;
+  for(let t=0;t<taps.length;t++){
+   const n=k+t-24;
+   sum+=taps[t]*samples[n<0?0:n>=samples.length?samples.length-1:n];
+  }
+  pcm.writeInt16LE(Math.max(-32768,Math.min(32767,Math.round(sum/gain))),i);
  }
  return pcm;
 }
+
 async function submit(batch){
  const active=batch.clients.filter(c=>!c.cancelled());
  if(!active.length)return;
@@ -17,22 +31,24 @@ async function submit(batch){
   const port=Number(process.env.MISFIT_LOCAL_PORT);
   const response=await batch.request('http://127.0.0.1:'+port+'/phrase',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body:downsample(batch.chunks),
-   headers:{Authorization:'Bearer '+token,'X-Languages':[...new Set(active.map(c=>c.lang))].join(',')}
+   headers:{Authorization:'Bearer '+token,'X-Spoken-Language':batch.spoken,'X-Languages':[...new Set(active.map(c=>c.lang))].join(',')}
   });
   if(!response.ok){for(const c of active)c.done(null,response.status);return;}
   const results=await response.json();
   for(const c of active)c.done(results[c.lang]);
  }catch{for(const c of active)c.done(null,503);}
 }
-export function speech(lang,onText,onError,request=fetch){
+export function speech(lang,onText,onError,request=fetch,spoken='auto'){
+ let quiet=0,peak=0;
  let chunks=[],bytes=0,closed=false,ended=false,pending=0,sequence=0,last=0;
  function stop(){closed=true;chunks=[];bytes=0;}
  function flush(){
+  quiet=0;peak=0;
   if(bytes<19200){chunks=[];bytes=0;return;}
   const seq=++sequence,first=chunks[0];
   let batch=batches.get(first);
-  if(!batch||batch.last!==chunks.at(-1)||batch.bytes!==bytes){
-   batch={chunks,bytes,last:chunks.at(-1),clients:[],request};
+  if(!batch||batch.spoken!==spoken||batch.last!==chunks.at(-1)||batch.bytes!==bytes){
+   batch={chunks,bytes,spoken,last:chunks.at(-1),clients:[],request};
    batches.set(first,batch);
    queueMicrotask(()=>{batches.delete(first);void submit(batch);});
   }
@@ -51,6 +67,12 @@ export function speech(lang,onText,onError,request=fetch){
  },send(packet){
   if(closed||ended)return;
   chunks.push(packet);bytes+=packet.length;
-  if(bytes>=288000)flush();
+  // Prefer a break between words. A continuous speaker still has a hard bound.
+  let energy=0;
+  for(let i=0;i+1<packet.length;i+=8)energy+=packet.readInt16LE(i)**2;
+  const power=energy/Math.max(1,Math.ceil(packet.length/8));
+  peak=Math.max(peak,power);
+  quiet=peak>1600&&power<Math.max(400,peak*0.003)?quiet+packet.length:0;
+  if(bytes>=288000||bytes>=144000&&quiet>=11520)flush();
  }};
 }

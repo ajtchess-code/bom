@@ -2,7 +2,7 @@ import {joinVoiceChannel,VoiceConnectionStatus,entersState,EndBehaviorType} from
 import opus from './decoder.mjs';
 import {randomUUID} from 'node:crypto';
 import {receive} from "./relay.mjs";
-import {shareClaim,shareRenew,shareEnd,plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
+import {speakerRole,shareClaim,shareRenew,shareEnd,plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
 import {speech} from './speech.mjs';
 
 export function start({client,redis,keys,guildId,workerId,busy,shared}){
@@ -12,7 +12,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
  db.on('error',()=>{});
  const prefix='misfit:'+guildId+':',lease=keys.workerLease(workerId),limit=Math.min(32,Math.max(1,Number(env.MISFIT_STREAM_LIMIT)||12));
  const listeners=prefix+'listeners';
- let room=null,roleTime=0,retry=0,heartbeat=0;
+ let room=null,retry=0,heartbeat=0;
  const guild=client.guilds.cache.get(guildId);if(!guild){console.warn('[misfit] Worker missing configured guild',workerId);return;}
  console.info('[misfit] Worker '+workerId+' ready for voice discovery using '+opus.name);
  const seat=prefix+'seat:'+workerId,ready=prefix+'shared:'+workerId;
@@ -20,7 +20,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
  let closing=false;
  async function disclose(r){
   const present=new Set([...r.channel.members.values()].filter(m=>!m.user?.bot).map(m=>m.id));
-  const notice=await r.channel.send({content:'**Misfit live captions** · Human speech in this channel is automatically processed on the BOM host for translated captions. No recordings are saved. Exclude your voice below or in Misfit Companion.',
+  const notice=await r.channel.send({content:'**Misfit live captions** · Only speakers with <@&'+speakerRole+'> are captioned on the BOM host. No recordings are saved. Exclude your voice below or in Misfit Companion.',
    allowedMentions:{parse:[]},flags:4096,components:[{type:1,components:[
     {type:2,style:2,label:'Exclude my voice',custom_id:'misfit:exclude'},
     {type:2,style:2,label:'Restore my voice',custom_id:'misfit:restore'}
@@ -127,8 +127,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
        if(room!==r||r.streams.get(j.key)!==stream)return;
        r.warning=code===429?'Local captions busy · Dropping stale speech':
         code===503?'Local models unavailable · Check dashboard':'Local translation error';
-       r.warnUntil=r.backoff=Date.now()+(code===429?1500:5000);});
-      stream.priority=j.priority;r.streams.set(j.key,stream);
+       r.warnUntil=r.backoff=Date.now()+(code===429?1500:5000);},undefined,j.spoken);
+      stream.spoken=j.spoken;stream.priority=j.priority;r.streams.set(j.key,stream);
      }catch{r.warning='Unable to open translation stream';r.warnUntil=r.backoff=Date.now()+5000;continue;}
     }
     try{pcm??=decoder.decode(packet);stream.send(pcm);stream.lastAudio=Date.now();}catch{r.warning='Voice packet lost';r.warnUntil=Date.now()+2000;}
@@ -195,11 +195,6 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   if(closing)return;
   if(busy()&&!shared){if(room)close(room);return;}
   if(room&&music()&&music().channelId!==room.channel.id){close(room);return;}
-  if(now>roleTime){
-   roleTime=now+60000;
-   const roles=[...guild.roles.cache.values()].filter(x=>x.id!==guildId&&!x.managed).map(x=>({id:x.id,name:x.name}));
-   await db.set(prefix+'roles',JSON.stringify(roles),'EX',180);
-  }
   await db.zremrangebyscore(listeners,'-inf',now);
   const ids=await db.zrangebyscore(listeners,now,'+inf');
   const channels=rooms(guild,ids,allow);
@@ -236,7 +231,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
    void disclose(r).catch(()=>close(r)).finally(()=>{r.refresh=false;});
   }
   const live=[...viewers];
-  const values=await db.mget(...users.map(id=>prefix+'pref:'+id),...live.map(id=>prefix+'test:'+id));
+  const values=await db.mget(...users.map(id=>prefix+'pref:'+id),...live.map(id=>prefix+'test:'+id),prefix+'speakers');
+  const grants=JSON.parse(values.pop()||'null');
   const tests=new Set(live.filter((id,i)=>values[users.length+i]===cid));
   if(room!==r)return;
   const prefs=new Map(users.map((id,i)=>[id,JSON.parse(values[i]||'null')]));
@@ -244,11 +240,12 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
    const p=prefs.get(id);
    if(p&&!['en','es','ru','ko'].includes(p.lang))p.lang='en';
   }
-  r.jobs=plan(members,prefs,viewers,tests);
+  const verified=grants?.role===speakerRole&&Number.isFinite(grants.until)&&grants.until>Date.now();
+  r.jobs=plan(members,prefs,viewers,tests,grants,cid);
   for(const [key,j] of r.jobs)if(!r.notified.has(j.speaker.id))r.jobs.delete(key);
-  r.byId.clear();r.valid=now+2200;
-  for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed){s.stop();r.streams.delete(key);}
-  for(const [key,s] of r.draining)if(!r.jobs.has(key)||s.closed){s.stop();r.draining.delete(key);}
+  r.byId.clear();r.valid=verified?Math.min(now+2200,grants.until):0;
+  for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed||s.spoken!==r.jobs.get(key)?.spoken){s.stop();r.streams.delete(key);}
+  for(const [key,s] of r.draining)if(!r.jobs.has(key)||s.closed||s.spoken!==r.jobs.get(key)?.spoken){s.stop();r.draining.delete(key);}
   for(const [key,l] of r.lines)if(!r.jobs.has(key)||l.at<now-6500)r.lines.delete(key);
   for(const j of r.jobs.values()){
    const id=j.speaker.id;
@@ -265,17 +262,17 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
    const count=targets.length;
    const other=[...members.values()].filter(m=>!m.user.bot&&m.id!==id);
    const own=id+'/'+prefs.get(id).lang;
-   const testing=tests.has(id),me=guild.members.me.voice;
+   const testing=tests.has(id)&&grants?.channels?.[id]===cid,me=guild.members.me.voice;
    const received=key=>now-(r.streams.get(key)?.lastAudio||0)<5000;
-   const note=me.serverDeaf||me.selfDeaf?'Caption bot deafened in Discord':
+   const note=!verified?'Waiting for speaker role check':me.serverDeaf||me.selfDeaf?'Caption bot deafened in Discord':
     r.warnUntil>now?r.warning:testing?
      (members.get(id)?.voice?.mute?'Unmute your Discord microphone':
       r.lines.has(own)?'Test caption received':received(own)?'Voice detected · Processing locally':'Test active · No audio yet'):
     targets.some(j=>r.lines.has(j.key))?'Captions received':
     targets.some(j=>received(j.key))?'Audio received · Processing locally':
-    count?count+' eligible · Waiting for speech':!other.length?'Solo · Use dashboard voice test':
-    other.some(m=>!r.notified.has(m.id))?'Updating channel notice':
-    other.some(m=>prefs.get(m.id)?.speak!==false)?'No speakers match your roles':'Other voices excluded';
+    count?count+' eligible · Waiting for speech':
+    !other.some(m=>grants.channels?.[m.id]===cid)?'Waiting for a designated speaker':
+    other.some(m=>grants.channels?.[m.id]===cid&&!r.notified.has(m.id))?'Updating channel notice':'Designated speakers excluded';
    const text=['# '+clean(r.channel.name).slice(0,27)+'   /   '+prefs.get(id).lang.toUpperCase()+'   /   '+note,...frame(r.jobs,r.lines,id,now)].join('\n');
    pipe.publish(prefix+'live',JSON.stringify({id,channel:cid,time:now,text,note}));
   }

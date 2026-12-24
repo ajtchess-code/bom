@@ -1,4 +1,4 @@
-# Misfit 0.3 • Windows x64 and BOM host update
+# Misfit 0.4 • Windows x64 and BOM host update
 
 This is an unsigned development build. Deploy the host update to a staging copy of ajtchess-code/bom before distributing the installer.
 
@@ -22,18 +22,18 @@ This is an unsigned development build. Deploy the host update to a staging copy 
 | Reverse proxy | Keep the dashboard and API on the same HTTPS host. Forward Host, Origin and Content-Length. Disable caching on /api/misfit. Rate-limit device registration traffic. |
 
 4. Permit View Channel, Connect and Send Messages in enabled voice channels. The music worker must post the disclosure before listening. Grant the controller View Channel, Read Message History, Send Messages, Create Public Threads and Send Messages in Threads on all PB parent channels. Respect locked threads. Inform members before rollout and verify your server’s existing agreement covers live processing. The bot refreshes its disclosure for arrivals and honors stored exclusions.
-5. In Misfit Companion, listeners choose English, Korean, Russian or Spanish. Optional Discord roles filter speakers in priority order. Other human speakers are eligible automatically even without a Misfit account. Bots and saved exclusions stay out. Existing false sharing flags, including defaults saved by older versions, remain excluded because the old format cannot distinguish those from deliberate refusals. Use Restore my voice on the channel notice or clear the exclusion and save in Misfit Companion. Older unsupported voice language selections fall back to English.
+5. Only human speakers holding Discord role 1585400457042591755 in the listener’s current channel are eligible. The controller needs GuildMembers and GuildVoiceStates. It refreshes a short-lived Redis snapshot on changes and every 1.5 seconds. Workers stop accepting speech when verification expires after four seconds. Listeners can choose Korean, Russian, Spanish or English without the role. The rule applies only to voice. Saved exclusions remain in effect. Use Restore my voice on the channel notice or clear the exclusion in Misfit Companion.
 6. For rollback set MISFIT_ENABLED=0 and PB_LANGUAGE_THREADS=0, restart services and revert the update branch. Previously posted Discord messages and threads are not automatically deleted. No schema migration is needed.
 
 ## Diagnosing missing captions
 
-Use a paired, unpaused desktop in a regular voice channel. In Misfit Companion, start the 30-second voice test and speak a complete sentence. A normal session intentionally excludes your own speech. The test only adds you to your own output without changing sharing settings.
+The private microphone test requires the designated speaker role. Use a paired, unpaused desktop in a regular voice channel. In Misfit Companion, start the 30-second voice test and speak a complete sentence. A normal session intentionally excludes your own speech. The test only adds you to your own output without changing sharing settings.
 
 - No workers online or startup failure. Check that workers 1–7 have a token, Redis access and the local engine. Check the worker startup log for the selected decoder. If needed rerun the isolated dependency install above and restart the workers.
 - No Discord channel detected. Check that the controller sees the same guild and uses the same Redis instance. Leave and rejoin voice.
 - No audio yet. Check Discord microphone activity, push-to-talk, server mute and whether the bot is deafened. A bot must join and post its disclosure.
 - Voice detected. Wait for a pause or three seconds of speech. Select Check local engine if captions never arrive.
-- Test caption received. Clear role filters and have another speaker say a full sentence. Check for a saved voice exclusion if they are absent.
+- Test caption received. Have another designated speaker say a full sentence. Check for a saved voice exclusion if they are absent.
 
 ## Windows setup
 
@@ -43,13 +43,13 @@ For the first upgrade from 0.1, download MisfitSetup.exe once from Misfit Compan
 
 Right-click the shield in the taskbar notification area for Exit, pause, visibility, dashboard and startup settings. Manual relaunch requests a clean exit from a prior overlay. Game detection leaves an existing overlay in place. The optional watcher remains available for the next game session.
 
-Version 0.3 checks for new releases on successful connection and every six hours during active use. A newer installer is downloaded into memory over HTTPS, checked against the server SHA-256 and offered through Install update in the tray. Clicking it stages a uniquely named installer under LocalAppData and requests normal Windows elevation. Complete setup and reopen Misfit from Start. This preview is unsigned. The checksum detects transfer errors and is not an independent publisher signature.
+Version 0.4 checks for new releases on successful connection and every six hours during active use. A newer installer is downloaded into memory over HTTPS, checked against the server SHA-256 and offered through Install update in the tray. Clicking it stages a uniquely named installer under LocalAppData and requests normal Windows elevation. Complete setup and reopen Misfit from Start. This preview is unsigned. The checksum detects transfer errors and is not an independent publisher signature.
 
 ## Connection checks
 
 The dashboard polls every eight seconds during normal use and every second during a voice test. Check local engine reports startup progress, failed dependency or model loading, insufficient memory or readiness.
 
-Use windowed or borderless fullscreen. The caption panel passes clicks through and shows up to four speakers. Drag the handle across displays, cycle presets with Move or switch displays with Screen. Lock hides the clickable strip. The tray menu unlocks it, selects a monitor or resets onto the primary display. Windows saves the display name, work-area offset and lock state per user. Long phrases use the most recent 60 characters and may be truncated to fit. It does not inject into the game. Exclusive fullscreen and anti-cheat compatibility are untested.
+Use windowed or borderless fullscreen. Version 0.4 displays only messages. Drag the box anywhere, including across monitors. Hover over an edge or corner for the resize cursor. Right-click the panel or the tray icon to choose 25%, 50%, 75% or 100% opacity. An empty unlocked box stays faintly visible for positioning. Lock in the tray for click-through and a fully invisible idle panel. Unlock or reset on the primary monitor from the tray. Windows remembers the size, opacity, monitor, offset and lock state per user. The dashboard shows connection diagnostics. Exclusive fullscreen and anti-cheat compatibility are untested.
 
 | Ctrl + Alt plus | Action |
 | --- | --- |
@@ -77,7 +77,7 @@ A ready caption worker takes priority for new playback in the same channel. An e
 
 ## Verification
 
-Run node --test tools/misfit/*.test.mjs and texlua tools/misfit/leases.lua from the repository root. For monitor and button geometry run gcc -fshort-wchar -ffunction-sections -Wl,--gc-sections tools/misfit/windows/placement_test.c -o /tmp/misfit-placement && /tmp/misfit-placement on Linux.
+Run node --test tools/misfit/*.test.mjs and texlua tools/misfit/leases.lua from the repository root. For drag, resize, opacity and monitor geometry run gcc -fshort-wchar -ffunction-sections -Wl,--gc-sections tools/misfit/windows/placement_test.c -o /tmp/misfit-placement && /tmp/misfit-placement on Linux.
 
 Offline tests exercise language routing, consent, overlapping simulated streams, authenticated loopback requests, buffering, TTL filtering, 100-listener routing, mock dashboard pairing and translated Discord controls. A full workspace build, live Redis and Discord, real local model inference, actual Windows install and game FPS were not tested.
 
@@ -95,13 +95,21 @@ Keep apps/dashboard/downloads/MisfitSetup.exe outside public and ship it with th
 
 ## Local voice and text engine on Novonode
 
-Deploy this entire update, rebuild and restart through scripts/novonode.mjs. No Windows reinstall, cloud speech key, Azure key or separate hosting service is needed. The supervisor shares one randomly authenticated service on 127.0.0.1 across workers, controller and dashboard. MISFIT_LOCAL_PORT defaults to 4167. Keep it internal. A nonempty text allowlist keeps the engine running even with voice disabled. Disable both to stop the engine.
+Deploy this entire update, rebuild and restart through scripts/novonode.mjs. Install the Windows update for the new overlay. No cloud speech key or separate hosting service is needed. The supervisor shares one randomly authenticated service on 127.0.0.1 across workers, controller and dashboard. MISFIT_LOCAL_PORT defaults to 4167. Keep it internal. A nonempty text allowlist keeps the engine running even with voice disabled. Disable both to stop the engine.
 
-First startup needs npm, outbound model downloads from Hugging Face and persistent writable storage. Dependencies go under tools/misfit/local. Quantized Whisper Tiny and M2M100 weights are cached under data/misfit-models. Allow several GiB of disk headroom for installation and caching. The startup guard skips loading when Node reports less than 2 GiB available. This is a precaution, not a measured minimum. Check the container memory limit and CPU usage under representative load. Watch for [misfit-local] ready or [misfit-local] ready-wasm, or select Check local engine in Misfit Companion. A failed startup requires a restart after addressing the cause.
+First startup needs npm, outbound model downloads from Hugging Face and persistent writable storage. Dependencies go under tools/misfit/local. Quantized Whisper Base and M2M100 weights are cached under data/misfit-models. Allow several GiB of disk headroom for installation and caching. The startup guard skips loading when Node reports less than 2 GiB available. This is a precaution, not a measured minimum. Check the container memory limit and CPU usage under representative load. Watch for [misfit-local] ready or [misfit-local] ready-wasm, or select Check local engine in Misfit Companion. A failed startup requires a restart after addressing the cause.
 
 On Node 24 the engine tries native ONNX first. Containers missing the glibc loader (ld-linux-x86-64.so.2) automatically use the single-threaded WebAssembly runtime bundled with the installed dependencies. No host library change or paid service is required. MISFIT_LOCAL_RUNTIME defaults to auto. Set it to wasm to skip the native probe or native for troubleshooting. Both modes use the same model cache. WebAssembly may be slower. Confirm the engine passes the speech and translation checks, then test real voice latency before a battle.
 
 The engine processes one job at a time with single-threaded ONNX sessions. It drops queued requests older than 3.5 seconds and refuses new work when five requests are waiting. More concurrent speakers can increase delay or cause missed phrases. Short callouts, names and mixed languages can be misidentified. There is no paid fallback. Validate latency, memory and recognition with real speakers before a port battle.
+
+## Recognition and translation
+
+The default multilingual speech model is now Whisper Base. On the first restart allow time for its download. Look for the Whisper model name and ready or ready-wasm in the host log. If loading fails, Misfit retries Tiny. Set MISFIT_WHISPER_MODEL=tiny to favor lower latency on constrained hosts, or small to test a larger model with more available resources. Restart after changes. Compare the same calls for recognition, translation, dropped phrases and latency before a battle. The larger models may run too slowly on a shared WebAssembly host.
+
+Spoken language defaults to English, independent of what the listener reads. Designated speakers can override it in Misfit Companion or use Auto for English, Korean, Russian and Spanish. Captions prefer pauses after 1.5 seconds and still split continuous speech at three seconds.
+
+Voice and Apps → Translate use the local model without preset commands. If the model changes a sequence of digits, Misfit shows the original sentence with ⚠. For errors, compare the same phrase as a typed message, a same-language voice test and a translated voice test. If only the voice test mishears the words, check the speaker language first. No recordings are needed.
 
 ## Discord message translation
 
