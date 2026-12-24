@@ -232,7 +232,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   const prefs=new Map(users.map((id,i)=>[id,JSON.parse(values[i]||'null')]));
   for(const id of viewers){
    const p=prefs.get(id);
-   if(p&&!['en','es','ru','ko'].includes(p.lang))p.lang='en';
+   if(p&&!['en','es','ru','ko','zh'].includes(p.lang))p.lang='en';
   }
   const verified=grants?.role===speakerRole&&Number.isFinite(grants.until)&&grants.until>Date.now();
   r.jobs=plan(members,prefs,viewers,tests,grants,cid);

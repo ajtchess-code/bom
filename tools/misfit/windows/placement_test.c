@@ -4,8 +4,9 @@
 #include "app.c"
 int SetWindowPos(H h,H z,int x,int y,int w,int height,D flags){return 1;}
 int ShowWindow(){return 1;}
-int lstrcpyW(){return 1;}
+int lstrcpyW(W *to,W *from){if(to&&from)while((*to++=*from++));return 1;}
 int RegSetKeyValueW(){return 0;}
+int lstrlenW(W *s){int n=0;while(s[n])n++;return n;}
 int InvalidateRect(){return 1;}
 static int alpha;
 int SetLayeredWindowAttributes(H h,D key,int a,D flags){alpha=a;return 1;}
@@ -28,15 +29,17 @@ int AppendMenuW(H menu,D flags,I id,W *text){items[count]=text;ticks[count]=flag
 static void languages(void){
  languageMenu(0);assert(count==1&&ticks[0]==1);
  header[0]=L"ko";header[1]=L"auto";readLanguage(0);
- assert(language[0]==2&&language[1]==4);
- header[0]=L"kor";header[1]=0;readLanguage(0);assert(language[0]==2&&language[1]==4);
+ assert(language[0]==1&&language[1]==5);
+ header[0]=L"kor";header[1]=0;readLanguage(0);assert(language[0]==1&&language[1]==5);
+ header[0]=L"zh";readLanguage(0);assert(language[0]==4);header[0]=L"ko";readLanguage(0);
  count=0;languageMenu(0);
- assert(count==11&&ids[0]==30&&ids[3]==33&&ticks[2]==8&&!ticks[0]&&ids[5]==40&&ids[9]==44&&ticks[9]==8);
+ assert(count==13&&ids[0]==30&&ids[4]==34&&ticks[1]==8&&!ticks[0]&&ids[6]==40&&ids[11]==45&&ticks[11]==8);
  for(int i=0;i<64;i++)token[i]='a';
  chooseLanguage(0,3);
  assert(posts==1&&sent[63]=='a'&&sent[64]=='o'&&sent[65]=='r'&&sent[66]=='u'&&!sent[67]);
  assert(language[0]==3&&!picked[0]&&!sending);
- chooseLanguage(1,0);assert(sent[64]=='s'&&sent[65]=='e'&&language[1]==0);
+ chooseLanguage(1,4);assert(sent[64]=='s'&&sent[65]=='z'&&language[1]==4&&ui==4);
+ chooseLanguage(1,5);assert(sent[65]=='a'&&language[1]==5&&ui==4);
  answer=401;chooseLanguage(0,1);
  assert(boxes==1&&language[0]==3&&!picked[0]&&!sending);
 }
@@ -69,5 +72,12 @@ int main(void){
  assert(bodyStart(messages(),end)==end-4);
  fade();assert(alpha==128);
  paused=1;fade();assert(!alpha);
+ // The slider covers 10 to 100 percent, shows a sample and works at any display scaling.
+ paused=0;fullLock=0;preview=1;data[0]=0;
+ for(dpi=96;dpi<=192;dpi+=48){slide(Z(20));assert(opacity==10);slide(Z(150));assert(opacity==55&&alpha==(255*55+50)/100);slide(Z(280));assert(opacity==100);slide(-500);assert(opacity==10);}
+ dpi=96;
+ lstrcpyW(newVersion,L"0.7.0");W *line=t2(UPDATE_LEAD,newVersion,VERSION);int at=0;
+ while(line[at]&&!(line[at]=='0'&&line[at+2]=='7'))at++;
+ assert(line[at]);
  return 0;
 }

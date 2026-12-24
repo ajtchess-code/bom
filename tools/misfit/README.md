@@ -1,4 +1,4 @@
-# Misfit 0.5 • Windows x64 and BOM host update
+# Misfit 0.6 • Windows x64 and BOM host update
 
 This is an unsigned development build. Deploy the host update to a staging copy of ajtchess-code/bom before distributing the installer.
 
@@ -22,7 +22,7 @@ This is an unsigned development build. Deploy the host update to a staging copy 
 | Reverse proxy | Keep the dashboard and API on the same HTTPS host. Forward Host, Origin and Content-Length. Disable caching on /api/misfit. Rate-limit device registration traffic. |
 
 4. Permit View Channel, Connect and Send Messages in enabled voice channels. The music worker must post the disclosure before listening. Grant the controller View Channel, Read Message History, Send Messages, Create Public Threads and Send Messages in Threads on all PB parent channels. Respect locked threads. Inform members before rollout and verify your server’s existing agreement covers live processing. The bot refreshes its disclosure for arrivals and honors stored exclusions.
-5. Only human speakers holding Discord role 1585400457042591755 in the listener’s current channel are eligible. The controller needs GuildMembers and GuildVoiceStates. It refreshes a short-lived Redis snapshot on changes and every 1.5 seconds. Workers stop accepting speech when verification expires after four seconds. Listeners can choose Korean, Russian, Spanish or English without the role. The rule applies only to voice. Saved exclusions remain in effect. Use Restore my voice on the channel notice or clear the exclusion in Misfit Companion.
+5. Only human speakers holding Discord role 1585400457042591755 in the listener’s current channel are eligible. The controller needs GuildMembers and GuildVoiceStates. It refreshes a short-lived Redis snapshot on changes and every 1.5 seconds. Workers stop accepting speech when verification expires after four seconds. Listeners can choose Korean, Russian, Spanish, Chinese or English without the role. The rule applies only to voice. Saved exclusions remain in effect. Use Restore my voice on the channel notice or clear the exclusion in Misfit Companion.
 6. For rollback set MISFIT_ENABLED=0 and PB_LANGUAGE_THREADS=0, restart services and revert the update branch. Previously posted Discord messages and threads are not automatically deleted. No schema migration is needed.
 
 ## Diagnosing missing captions
@@ -37,13 +37,24 @@ The private microphone test requires the designated speaker role. Use a paired, 
 
 ## Windows setup
 
-Run MisfitSetup.exe and approve the Windows administrator prompt. The native app is embedded and uses Windows system libraries, with no browser engine, AI model, DLL download or separate desktop runtime. Program Files holds the installed binaries. Setup creates a Start menu entry. Desktop shortcut and game startup apply to the Windows account running setup. If using a different administrator account, configure startup in the player's own session with Ctrl + Alt + F10. Windows controls taskbar pinning. Choose the installer option to reveal the app, then right-click it and select Pin to taskbar, possibly under Show more options.
+Run MisfitSetup.exe and approve the Windows administrator prompt. Setup asks what language the player speaks, with a flag beside each choice, and switches itself to that language at once. It then asks what to translate comms into, whether to add a desktop shortcut and whether to start with World of Sea Battle. The answers are saved for the machine and sent to the player's account on the first connection. The app uses Windows system libraries only, with no browser engine or DLL download.
 
-For the first upgrade from 0.1, download MisfitSetup.exe once from Misfit Companion. Version 0.1 has no update checker. Start Misfit from the Start menu. The dashboard reuses an existing login or asks you to sign in. Allow the browser to open Misfit. A single-use 90-second grant requires the original desktop key. The key is protected by Windows DPAPI for the current user, and the server authorizes one PC per account for 30 days. The app reuses your saved language, speaker priorities and voice choice. Use Disconnect to revoke a device. Browser sign-out alone does not revoke the app.
+The dashboard reuses an existing login or asks you to sign in. Allow the browser to open Misfit. A single-use 90-second grant requires the original desktop key. The key is protected by Windows DPAPI for the current user, and the server authorizes one PC per account for 30 days. Use Disconnect to revoke a device. Browser sign-out alone does not revoke the app.
 
-Right-click the caption box, or the shield in the taskbar notification area, and select **Translate into** to choose English, Spanish, Korean or Russian. Everything Misfit hears is then shown in that language within about a second, without opening the dashboard. **I speak** sets the language of your own microphone. The same menu has Exit, pause, visibility, dashboard and startup settings. The menu needs a paired device, and a tick shows the saved choice. Manual relaunch requests a clean exit from a prior overlay. Game detection leaves an existing overlay in place. The optional watcher remains available for the next game session.
+Right-click the caption box, or the shield in the taskbar notification area:
 
-Version 0.5 checks for new releases on successful connection and every six hours during active use. A newer installer is downloaded into memory over HTTPS, checked against the server SHA-256 and offered through Install update in the tray. Clicking it stages a uniquely named installer under LocalAppData and requests normal Windows elevation. Complete setup and reopen Misfit from Start. This preview is unsigned. The checksum detects transfer errors and is not an independent publisher signature.
+- **Translate into** picks the caption language: English, Korean, Spanish, Russian or Chinese.
+- **I speak** sets the language of your microphone and of the app's own menus.
+- **Opacity** opens a slider from 10 to 100 percent, with a sample caption to judge it by.
+- Hovering over the tray icon says whether Misfit is listening, waiting for a voice channel, signed out or offline.
+
+All app text is in windows/strings.txt, one line per text with every language. build.py turns it into a header.
+
+## Updates
+
+Misfit asks the dashboard for a newer version on connection and every hour. When there is one, a window shows both version numbers and what changed, with Update now and Later. Later waits a day. The window never opens while the game is running. A tray message appears instead, and the window follows when the game closes. Check for updates in the menu asks at once.
+
+Update now downloads with a progress bar and checks the SHA-256 from the server. Windows then asks for permission, the installer shows its own progress, and Misfit restarts by itself. Version 0.5 downloads silently and still offers Install update in the tray, which leads into the new installer. The installer is unsigned. The checksum detects transfer errors and is not an independent publisher signature.
 
 ## Connection checks
 
@@ -109,7 +120,7 @@ English callouts use [Moonshine Base](https://huggingface.co/onnx-community/moon
 
 If loading Whisper Base fails, Misfit retries Tiny. Set MISFIT_WHISPER_MODEL=tiny to favor lower latency, or small to test a larger model.
 
-Speakers need no setup. Someone who reads English is taken to speak English. Someone who reads Korean, Russian or Spanish is recognized in English or that language. **I speak** in the desktop menu, or Language I speak in Misfit Companion, fixes one language or detects all four. Choosing English is quickest.
+Speakers need no setup. Someone who reads English is taken to speak English. Someone who reads Korean, Russian, Spanish or Chinese is recognized in English or that language. **I speak** in the desktop menu, or Language I speak in Misfit Companion, fixes one language or detects all four. Choosing English is quickest.
 
 After 800 ms of audio a phrase is sent once 240 ms pass without speech. That now includes the gap after Discord stops sending packets, which previously waited for the stream to close at 380 ms. At three seconds the worker prefers a recent word break and carries the remaining audio forward.
 
@@ -120,12 +131,14 @@ Voice and Apps → Translate share these models, all quantized ONNX:
 | Direction | Model |
 | --- | --- |
 | English → Korean | [Helsinki-NLP opus-mt-tc-big-en-ko](https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-ko), [export by teamwon](https://huggingface.co/teamwon/opus-mt-en-ko-onnx) |
-| Korean → English, English ↔ Spanish, English ↔ Russian | Helsinki-NLP OPUS-MT, exports by Xenova such as [opus-mt-ko-en](https://huggingface.co/Xenova/opus-mt-ko-en) |
-| Korean, Russian and Spanish between each other | Two passes through English |
+| Korean → English, English ↔ Spanish, English ↔ Russian, English ↔ Chinese | Helsinki-NLP OPUS-MT, exports by Xenova such as [opus-mt-ko-en](https://huggingface.co/Xenova/opus-mt-ko-en) |
+| Korean, Russian, Spanish and Chinese between each other | Two passes through English |
 
-The English to Korean export is used unmodified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with its separate Korean vocabulary. Versions are pinned. Loading, inference failures, output in the wrong alphabet and repetition fall back to M2M100, which is downloaded only when needed. The first startup needs about 1 GiB of downloads. With less than 2.5 GiB available after loading speech, the engine uses M2M100 with the Korean model as before. Set MISFIT_TRANSLATION_MODEL=multilingual to use only M2M100, or MISFIT_KOREAN_MODEL=multilingual for that route alone. No message or recording is sent to a model host.
+The English to Korean export is used unmodified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with its separate Korean vocabulary. Versions are pinned. Loading, inference failures, output in the wrong alphabet and repetition fall back to M2M100, which is downloaded only when needed. The first startup needs about 1.3 GiB of downloads. With less than 2.9 GiB available after loading speech, the engine uses M2M100 with the Korean model as before. Set MISFIT_TRANSLATION_MODEL=multilingual to use only M2M100, or MISFIT_KOREAN_MODEL=multilingual for that route alone. No message or recording is sent to a model host.
 
 Conversational tone, formality, names and pronouns can vary. Check meaning with bilingual listeners. If the model changes a number, Misfit shows the original sentence with ⚠. For errors, compare the same phrase as a typed message, a same-language voice test and a translated voice test. If only the voice test mishears the words, check the speaker language first. No recordings are needed.
+
+Ship, port and ammunition names come from glossary.json, taken from the game's own language files through the WoSB Wiki. A name is replaced by a short code before translation and put back afterwards in the reader's language. If a model loses the code, the plain sentence is translated instead. Rebuild the list after a wiki update with `python3 tools/misfit/build_glossary.py /path/to/wosbwiki`.
 
 For an optional model check after installing local dependencies, run `node tools/misfit/local/check-korean.mjs` from the repository root on a test host. It uses the model cache and may download the export. The default tests run offline.
 
@@ -136,3 +149,7 @@ Apps → Translate defaults on in message-capable channels of the configured gui
 No DMs, archived or locked threads, webhooks or bot messages. Threads require Send Messages in Threads in place of Send Messages. Users and the bot need View Channel, Read Message History and Send Messages. Enable Use Application Commands for members. After controller command sync, right-click a player message and select Apps → Translate. The command can appear in other channels, where it only returns a private denial. No translation reaction, Manage Messages permission or desktop app is needed.
 
 The first translation follows the language of the member's Discord app. The private reply has a menu to switch language, which is saved for voice captions too. Misfit posts a public reply without pings or link previews. Discord replies are truncated at the message limit. Deletion is attempted after ten minutes and can be missed on restart. Errors and duplicate notices are private. The controller keeps the five-second user cooldown, thirty-second duplicate suppression and local abuse limits of 30,000 UTF-16 units per minute and 1.8 million per month. Redis stores counters, settings and short-lived identifiers, never message bodies.
+
+## Translated channel threads
+
+Every message in channels 1567263533140287519 and 1279461757781413988 gets a thread with a copy in Korean, Russian, Spanish and Chinese, and in English when the message is in another language. Headings, lists, links, mentions, code and bot cards keep their form. Editing a message updates its copies, and deleting it removes the thread. The controller needs View Channel, Read Message History, Create Public Threads and Send Messages in Threads there, plus Manage Threads to remove a thread. Set MISFIT_THREAD_CHANNEL_IDS to a comma-separated list to change the channels, or to nothing to switch this off. Port battle panels keep their own threads, which now include Chinese.

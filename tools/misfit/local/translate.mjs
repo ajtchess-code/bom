@@ -4,20 +4,25 @@ export const pairs=[
  ['ko','en','Xenova/opus-mt-ko-en','d9fa1ac6008242100fecb4fff9b0a5917a1be81f','왼쪽으로 돌아.'],
  ['en','es','Xenova/opus-mt-en-es','4b002a4c7edd54a7ced58877258b87f7efd3f892','Turn left.'],
  ['es','en','Xenova/opus-mt-es-en','eadfd7c658a9d8929ac3b8e996b68a68e2c7d480','Gira a la izquierda.'],
+ ['zh','en','Xenova/opus-mt-zh-en','39d480d52a9ea3065a1f117adfe4dbc55de10e6f','向左转。'],
+ ['en','zh','Xenova/opus-mt-en-zh','046f55aec303cdee3e0318604406d4df20f1e8ea','Turn left.'],
  ['en','ru','Xenova/opus-mt-en-ru','e050376e960175e8ddc5cff85025dc8436cddd68','Turn left.'],
  ['ru','en','Xenova/opus-mt-ru-en','afe8c6c738ec81b6d033fd8f44f9678a639a7c67','Поверни налево.'],
 ].map(([src,tgt,repo,revision,sample])=>({src,tgt,repo,revision,sample}));
 
-const scripts={ko:/\p{Script=Hangul}/u,ru:/\p{Script=Cyrillic}/u,en:/\p{Script=Latin}/u,es:/\p{Script=Latin}/u};
+const scripts={ko:/\p{Script=Hangul}/u,ru:/\p{Script=Cyrillic}/u,en:/\p{Script=Latin}/u,es:/\p{Script=Latin}/u,zh:/\p{Script=Han}/u};
+// This model writes several kinds of Chinese and needs to be told which.
+const prefix=(src,tgt)=>src==='en'&&tgt==='zh'?'>>cmn_Hans<< ':'';
 // Reject text in the wrong alphabet and runaway repetition. Neither is worth showing mid-battle.
 export function usable(text,source,target){
- return typeof text==='string'&&scripts[target].test(text)&&text.length<=source.length*4+60;
+ return typeof text==='string'&&scripts[target].test(text)&&text.length<=source.length*(target==='zh'?2:source.match(/\p{Script=Han}/u)?10:4)+60;
 }
 
 export async function bilingual(library,options,{repo,revision,sample,src,tgt}){
  const run=await library.pipeline('translation',repo,{...options,revision});
+ const lead=prefix(src,tgt);
  const translate=async(text,limit)=>
-  (await run(text,{max_new_tokens:limit,num_beams:1,do_sample:false}))[0]?.translation_text?.trim()??'';
+  (await run(lead+text,{max_new_tokens:limit,num_beams:1,do_sample:false}))[0]?.translation_text?.replace(/^>>\w+<<\s*/,'').trim()??'';
  try{
   if(!usable(await translate(sample,24),sample,tgt))throw Error(src+' to '+tgt+' self-test failed');
   return translate;

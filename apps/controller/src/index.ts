@@ -911,6 +911,12 @@ client.once("clientReady",()=>{
   void import(path).then(m=>m.publishSpeakers(client,redis,guildId))
     .catch(()=>console.error("[misfit] Speaker verification unavailable. Voice translation paused."));
 });
+client.once("clientReady",()=>{
+  if(!guildId)return;
+  const path=new URL("../../../tools/misfit/channel-threads.mjs",import.meta.url).href;
+  void import(path).then(m=>m.installChannelThreads(client,redis,guildId))
+    .catch(()=>console.error("[channel threads] Unavailable. Messages will not be translated."));
+});
 client.once("clientReady",()=>startCourier(client,pool,guildId!,pbDashboardUrl(),sendBotDm));
 client.on("clientReady",async()=>{
   console.log(`Controller logged in as ${client.user?.tag}`); await registerCommands(); startEphemeralJanitor(); startFeedbackAutomation(client,guildId!);

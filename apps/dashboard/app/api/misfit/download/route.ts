@@ -66,6 +66,12 @@ export async function POST(req: Request) {
     const parts=current.split(".").map(Number);
     const changes=release.version.split(".").map((n,i)=>Number(n)-parts[i]);
     if((changes.find(n=>n!==0)??0)<=0)return new Response(null,{status:204,headers:noCache});
+    // A check only asks what is new. The file follows when the player accepts.
+    if(req.headers.get("x-misfit-check")==="1"){
+      const lang=req.headers.get("x-misfit-lang")??"en";
+      const notes=(release.notes as Record<string,string>)[lang]??release.notes.en;
+      return new Response([release.version,release.bytes,notes].join("\n"),{headers:{...noCache,"Content-Type":"text/plain; charset=utf-8"}});
+    }
     return await installerResponse();
   }catch{return error(503,"Update unavailable");}
 }

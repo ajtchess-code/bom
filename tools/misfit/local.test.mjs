@@ -4,8 +4,8 @@ import {once} from 'node:events';
 import {service} from './local/service.mjs';
 import {languagePrefix,languages} from './local/engine.mjs';
 import {speech,downsample} from './speech.mjs';
-test('exactly four languages and auto language detection before transcription',()=>{
- assert.deepEqual([...languages].sort(),['en','es','ko','ru']);
+test('exactly five languages and auto language detection before transcription',()=>{
+ assert.deepEqual([...languages].sort(),['en','es','ko','ru','zh']);
  const {ids,force}=languagePrefix({lang_to_id:{'<|ru|>':3,'<|es|>':4},task_to_id:{transcribe:2},no_timestamps_token_id:1});
  assert.equal(ids.get(3),'ru');
  for(let n=1;n<=4;n++){

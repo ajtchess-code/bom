@@ -28,7 +28,7 @@ export async function sync({message,payload,key,upsert,redis}){
   catch(e){if(Number(e.code)!==10003)throw e;}
  }
  if(!thread){
-  try{thread=await message.startThread({name:'한국어 · Русский · Español',autoArchiveDuration:1440,reason:'Translated port battle controls'});}
+  try{thread=await message.startThread({name:'한국어 · Русский · Español · 中文',autoArchiveDuration:1440,reason:'Translated port battle controls'});}
   catch(e){if(Number(e.code)!==160004)throw e;thread=await message.client.channels.fetch(message.id,{force:true});}
  }
  if(!thread?.isThread()||thread.locked||thread.parentId!==message.channelId)return;

@@ -15,45 +15,43 @@ static void trayIcon(int add){
   tray.image=LoadImageW(inst,(H)1,1,32,32,0);
  }
  tray.flags=7;
- lstrcpyW(tray.tip,readyBytes?L"Misfit · Update ready":paused?L"Misfit · Paused":L"Misfit · Right-click for options");
- if(!add&&readyBytes&&!tray.info[0]){
-  tray.flags|=16;tray.infoFlags=1;tray.timeout=8000;
-  lstrcpyW(tray.heading,L"Misfit update ready");
-  lstrcpyW(tray.info,L"Right-click Misfit in the tray and choose Install update when you finish playing.");
- }
+ lstrcpyW(tray.tip,t(paused?TIP_PAUSED:state));
  Shell_NotifyIconW(add?0:1,&tray);
+}
+static void balloon(W *heading,W *info){
+ if(!tray.size)return;
+ Tray note=tray;note.flags=16;note.infoFlags=1;note.timeout=8000;
+ lstrcpyW(note.heading,heading);lstrcpyW(note.info,info);Shell_NotifyIconW(1,&note);
 }
 #include "language.h"
 static void menu(){
  H popup=CreatePopupMenu();if(!popup)return;
  languageMenu(popup);
  AppendMenuW(popup,0x800,0,0);
- AppendMenuW(popup,0,1,hidden?L"Show captions":L"Hide captions");
- AppendMenuW(popup,0,6,paused?L"Resume translation":L"Pause translation");
- AppendMenuW(popup,0,2,L"Open Misfit Companion");
- AppendMenuW(popup,0,3,L"Game startup settings");
- AppendMenuW(popup,0,8,fullLock?L"Unlock to move and resize":L"Lock · click through everything");
- AppendMenuW(popup,0,5,L"Move to next position");
- H levels=CreatePopupMenu();
- if(levels){
-  W *names[]={L"25%",L"50%",L"75%",L"100%"};
-  for(int i=0;i<4;i++)AppendMenuW(levels,opacity==25*(i+1)?8:0,20+i,names[i]);
-  AppendMenuW(popup,16,(I)levels,L"Caption opacity");
- }
- screenMenu(popup);
- AppendMenuW(popup,0,9,L"Reset on primary display");
- if(readyBytes)AppendMenuW(popup,0,7,L"Install update…");
+ AppendMenuW(popup,0,1,t(hidden?MENU_SHOW:MENU_HIDE));
+ AppendMenuW(popup,0,6,t(paused?MENU_RESUME:MENU_PAUSE));
+ AppendMenuW(popup,0,10,t(MENU_OPACITY));
+ AppendMenuW(popup,0,8,t(fullLock?MENU_UNLOCK:MENU_LOCK));
+ AppendMenuW(popup,0,5,t(MENU_NEXT));
+ if(countScreens>1)screenMenu(popup);
+ AppendMenuW(popup,0,9,t(MENU_RESET));
  AppendMenuW(popup,0x800,0,0);
- AppendMenuW(popup,0,4,L"Exit");
+ AppendMenuW(popup,0,2,t(MENU_COMPANION));
+ AppendMenuW(popup,startsWithGame()?8:0,3,t(MENU_GAME));
+ AppendMenuW(popup,0,11,t(MENU_EXE));
+ AppendMenuW(popup,0,7,waiting?t2(MENU_UPDATE,newVersion,0):t2(MENU_CHECK,VERSION,0));
+ AppendMenuW(popup,0x800,0,0);
+ AppendMenuW(popup,0,4,t(MENU_EXIT));
  int pt[2]={0};GetCursorPos(pt);SetForegroundWindow(win);
  int action=TrackPopupMenu(popup,0x102,pt[0],pt[1],0,win,0);
  DestroyMenu(popup);PostMessageW(win,0,0,0);
  if(action>=100)snapTo(action-100,position);
- else if(action>=20&&action<=23){opacity=25*(action-19);fade();savePlacement();}
- else if(action>=30&&action<=33)chooseLanguage(0,action-30);
- else if(action>=40&&action<=44)chooseLanguage(1,action-40);
+ else if(action>=30&&action<=34)chooseLanguage(0,action-30);
+ else if(action>=40&&action<=45)chooseLanguage(1,action-40);
+ else if(action==10)openPanel(SLIDER);
+ else if(action==11)chooseGame();
  else if(action==8)toggleLock();
  else if(action==9){fullLock=0;wide=580;tall=112;opacity=75;applyLock();repaint();for(int i=0;i<countScreens;i++)if(screens[i].flags&1){snapTo(i,0);break;}}
- else if(action==7)launchUpdate();
+ else if(action==7){if(waiting)offer(1);else checkUpdate(1);}
  else if(action>0){hotkey(action-1);trayIcon(0);}
 }

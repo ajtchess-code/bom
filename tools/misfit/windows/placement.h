@@ -6,14 +6,14 @@ static int countScreens,current,fullLock;
 static Placement saved;
 extern I SetWindowLongPtrW(H,int,I);
 static struct {int width,height,opacity;} appearance;
-static int opacity=75;
+static int opacity=75,preview;
 static W *messages(){
  if(paused||data[0]!='#')return 0;
  W *p=data;while(*p&&*p!='\n')p++;
  return *p&&p[1]?p+1:0;
 }
 static void fade(){
- int alpha=messages()?(255*opacity+50)/100:fullLock?0:30;
+ int alpha=preview||messages()?(255*opacity+50)/100:fullLock?0:30;
  SetLayeredWindowAttributes(win,0,alpha,2);
 }
 static void applyLock(){
@@ -68,7 +68,7 @@ static void restorePlacement(){
  D bytes=sizeof appearance;
  if(!RegGetValueW(HKCU,prefs,L"Appearance",8,0,&appearance,&bytes)&&bytes==sizeof appearance){
   wide=fit(appearance.width,400,1600);tall=fit(appearance.height,88,400);
-  opacity=fit(appearance.opacity,25,100);
+  opacity=fit(appearance.opacity,10,100);
  }
  saved.device[31]=0;fullLock=valid&&saved.locked==1;applyLock();
  for(int i=0;i<countScreens;i++){
@@ -96,10 +96,10 @@ static void toggleLock(){
 }
 static void screenMenu(H popup){
  for(int i=0;i<countScreens;i++){
-  W name[64];lstrcpyW(name,L"Move to ");
+  W name[64];lstrcpyW(name,t(MENU_SCREEN));
   W *dev=screens[i].device;
   lstrcatW(name,lstrlenW(dev)>4?dev+4:dev);
-  if(screens[i].flags&1)lstrcatW(name,L" (primary)");
+  if(screens[i].flags&1)lstrcatW(name,t(MENU_PRIMARY));
   AppendMenuW(popup,i==current?8:0,100+i,name);
  }
 }
