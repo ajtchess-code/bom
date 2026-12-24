@@ -11,7 +11,7 @@ export function service(secret,state){
   busy=true;
   try{
    while(queue.length){
-    const {bytes,targets,reply,expires,isText}=queue.shift();
+    const {bytes,targets,reply,expires,isText,spoken}=queue.shift();
     if(reply.destroyed)continue;
     if(Date.now()>expires){reply.writeHead(429).end();continue;}
     try{
@@ -23,7 +23,7 @@ export function service(secret,state){
      const audio=new Float32Array(bytes.length/2);
      for(let i=0;i<audio.length;i++)audio[i]=bytes.readInt16LE(i*2)/32768;
      if(!audio.some(sample=>Math.abs(sample)>0.001)){reply.end('{}');continue;}
-     const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+6000);
+     const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+6000,spoken);
      if(!reply.destroyed)reply.end(JSON.stringify(result));
     }catch{reply.writeHead(500).end();}
    }
@@ -36,6 +36,8 @@ export function service(secret,state){
   const isText=req.url==='/text';
   if(req.method!=='POST'||(!isText&&req.url!=='/phrase'))return res.writeHead(404).end();
   if(!state.infer)return res.writeHead(503).end(state.stage);
+  const spoken=req.headers['x-spoken-language']||'auto';
+  if(spoken!=='auto'&&!languages.has(spoken))return res.writeHead(400).end();
   const targets=[...new Set(String(req.headers['x-languages']||'').split(','))];
   if(!targets.every(t=>languages.has(t)))return res.writeHead(400).end();
   const length=Number(req.headers['content-length']);
@@ -44,7 +46,7 @@ export function service(secret,state){
    const chunks=[];
    for await(const chunk of req)chunks.push(chunk);
    if(queue.length>=5)return res.writeHead(429).end();
-   queue.push({isText,bytes:Buffer.concat(chunks),targets,reply:res,expires:Date.now()+3500});
+   queue.push({isText,spoken,bytes:Buffer.concat(chunks),targets,reply:res,expires:Date.now()+3500});
    void drain();
   }catch{res.destroy();}
  });

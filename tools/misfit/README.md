@@ -49,7 +49,7 @@ Version 0.3 checks for new releases on successful connection and every six hours
 
 The dashboard polls every eight seconds during normal use and every second during a voice test. Check local engine reports startup progress, failed dependency or model loading, insufficient memory or readiness.
 
-Use windowed or borderless fullscreen. The caption panel passes clicks through and shows up to four speakers. Drag the handle across displays, cycle presets with Move or switch displays with Screen. Lock hides the clickable strip. The tray menu unlocks it, selects a monitor or resets onto the primary display. Windows saves the display name, work-area offset and lock state per user. Long phrases use the most recent 60 characters and may be truncated to fit. It does not inject into the game. Exclusive fullscreen and anti-cheat compatibility are untested.
+Use windowed or borderless fullscreen. The caption panel passes clicks through and shows up to four speakers. Drag the handle across displays, cycle presets with Move or switch displays with Screen. Lock hides the clickable strip. The tray menu unlocks it, selects a monitor or resets onto the primary display. Windows saves the display name, work-area offset and lock state per user. Long phrases wrap onto spare rows. Misfit keeps the beginning of each order and reserves space for up to four speakers. It does not inject into the game. Exclusive fullscreen and anti-cheat compatibility are untested.
 
 | Ctrl + Alt plus | Action |
 | --- | --- |
@@ -97,11 +97,19 @@ Keep apps/dashboard/downloads/MisfitSetup.exe outside public and ship it with th
 
 Deploy this entire update, rebuild and restart through scripts/novonode.mjs. No Windows reinstall, cloud speech key, Azure key or separate hosting service is needed. The supervisor shares one randomly authenticated service on 127.0.0.1 across workers, controller and dashboard. MISFIT_LOCAL_PORT defaults to 4167. Keep it internal. A nonempty text allowlist keeps the engine running even with voice disabled. Disable both to stop the engine.
 
-First startup needs npm, outbound model downloads from Hugging Face and persistent writable storage. Dependencies go under tools/misfit/local. Quantized Whisper Tiny and M2M100 weights are cached under data/misfit-models. Allow several GiB of disk headroom for installation and caching. The startup guard skips loading when Node reports less than 2 GiB available. This is a precaution, not a measured minimum. Check the container memory limit and CPU usage under representative load. Watch for [misfit-local] ready or [misfit-local] ready-wasm, or select Check local engine in Misfit Companion. A failed startup requires a restart after addressing the cause.
+First startup needs npm, outbound model downloads from Hugging Face and persistent writable storage. Dependencies go under tools/misfit/local. Quantized Whisper Base and M2M100 weights are cached under data/misfit-models. Allow several GiB of disk headroom for installation and caching. The startup guard skips loading when Node reports less than 2 GiB available. This is a precaution, not a measured minimum. Check the container memory limit and CPU usage under representative load. Watch for [misfit-local] ready or [misfit-local] ready-wasm, or select Check local engine in Misfit Companion. A failed startup requires a restart after addressing the cause.
 
 On Node 24 the engine tries native ONNX first. Containers missing the glibc loader (ld-linux-x86-64.so.2) automatically use the single-threaded WebAssembly runtime bundled with the installed dependencies. No host library change or paid service is required. MISFIT_LOCAL_RUNTIME defaults to auto. Set it to wasm to skip the native probe or native for troubleshooting. Both modes use the same model cache. WebAssembly may be slower. Confirm the engine passes the speech and translation checks, then test real voice latency before a battle.
 
 The engine processes one job at a time with single-threaded ONNX sessions. It drops queued requests older than 3.5 seconds and refuses new work when five requests are waiting. More concurrent speakers can increase delay or cause missed phrases. Short callouts, names and mixed languages can be misidentified. There is no paid fallback. Validate latency, memory and recognition with real speakers before a port battle.
+
+## Accuracy and tactical vocabulary
+
+The default multilingual speech model is now Whisper Base. On the first restart allow time for its download. Look for the Whisper model name and ready or ready-wasm in the host log. If loading fails, Misfit retries Tiny. Set MISFIT_WHISPER_MODEL=tiny to favor lower latency on constrained hosts, or small to test a larger model with more available resources. Restart after changes. Compare the same calls for recognition, translation, dropped phrases and latency before a battle. The larger models may run too slowly on a shared WebAssembly host.
+
+Each speaker can set Language I speak in Misfit Companion. This is independent of Translation language, which controls what they read. Auto considers English, Korean, Russian and Spanish. No setting is required to speak. Captions prefer pauses after 1.5 seconds and still split continuous speech at three seconds.
+
+Voice transcripts and Apps → Translate share the full callouts in tools/misfit/local/battle.mjs. Longer orders use the local model. If the model changes a sequence of digits, Misfit shows the original sentence with ⚠. For errors, compare the same phrase as a typed message, a same-language voice test and a translated voice test. If only the voice test mishears the words, check the speaker language first. No recordings are needed.
 
 ## Discord message translation
 

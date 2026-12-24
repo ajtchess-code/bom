@@ -146,3 +146,11 @@ test('dashboard distinguishes working WebAssembly from a startup failure',async(
   assert.match((await (await call('provider',{})).json()).message,/failed/);
  }finally{engineState='ready';}
 });
+test('spoken language can be set independently, preserved by older clients and reset to auto',async()=>{
+ user={id:'700'};guest=false;values.clear();
+ const save=async extra=>call('save',{lang:'es',roles:[],...extra});
+ assert.equal((await (await save({spoken:'ru'})).json()).pref.spoken,'ru');
+ assert.equal((await (await save({})).json()).pref.spoken,'ru');
+ assert.equal((await save({spoken:'xx'})).status,400);
+ assert.equal((await (await save({spoken:'auto'})).json()).pref.spoken,undefined);
+});

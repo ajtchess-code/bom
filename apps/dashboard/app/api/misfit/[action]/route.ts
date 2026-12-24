@@ -174,9 +174,11 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
  if(action==='save'){
   if(!allowed.includes(b.lang)||!Array.isArray(b.roles)||b.roles.length>20||
     b.roles.some((r:unknown)=>typeof r!=='string'||!/^\d{16,21}$/.test(r)))return json({},400);
+  if(b.spoken!==undefined&&b.spoken!=='auto'&&!allowed.includes(b.spoken))return json({},400);
   const previous=JSON.parse(await db.get(settings)||'{}');
   const speak=b.speak===false?false:b.voiceChanged===true?b.speak===true:previous.speak!==false;
-  const pref={lang:b.lang,roles:[...new Set(b.roles)],speak};
+  const spoken=b.spoken??previous.spoken;
+  const pref={lang:b.lang,roles:[...new Set(b.roles)],speak,...(allowed.includes(spoken)?{spoken}:{})};
   // Compatibility for the original 0.1 overlay. Never connect just by following a browser link.
   if(b.code){
    if(!/^[a-f0-9]{16}$/.test(b.code))return json({},400);

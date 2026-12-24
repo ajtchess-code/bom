@@ -1,7 +1,7 @@
 'use client';
 import {misfitRelease as release} from '@/lib/misfitRelease';
 import {useEffect,useState,useRef} from 'react';
-type Pref={lang:string,roles:string[],speak:boolean};
+type Pref={lang:string,spoken?:string,roles:string[],speak:boolean};
 const langs={en:'English',es:'Español',ko:'한국어',ru:'Русский'};
 export default function Misfit(){
  const [p,set]=useState<Pref>({lang:'en',roles:[],speak:true});
@@ -111,6 +111,11 @@ export default function Misfit(){
  {p.roles.map((id,i)=><button key={id} onClick={()=>toggle(id)}>{i+1} · {catalog.find(x=>x.id===id)?.name||id} ×</button>)}
  <div><input type="search" placeholder="Find a Discord role" value={query} onChange={e=>search(e.target.value)}/></div>
  <div style={{maxHeight:160,overflowY:'auto'}}>{catalog.filter(r=>!p.roles.includes(r.id)&&r.name.toLowerCase().includes(query.toLowerCase())).map(r=><button key={r.id} onClick={()=>toggle(r.id)}>+ {r.name}</button>)}{!catalog.length&&'Waiting for worker role list'}</div>
+ <h3>Language I speak</h3>
+ <p>Choose the language you usually speak in Discord to help Misfit recognize short calls. This applies to your microphone only. Choose Auto if you switch languages.</p>
+ <select aria-label="Language I speak" value={p.spoken||'auto'} onChange={e=>set({...p,spoken:e.target.value})}>
+ <option value="auto">Auto</option>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+ </select>
  <h3>My voice</h3><label><input type="checkbox" checked={!p.speak} onChange={e=>{voiceChanged.current=true;set({...p,speak:!e.target.checked});}}/> Exclude my voice from other players’ captions</label>
  <p>When Misfit is active, speech is processed on the BOM host. You can still read captions while excluded. Save changes here or use the voice channel notice to change this setting.</p>
  <button disabled={!ready} style={{background:'#efbd63',color:'#101b28',fontWeight:700}} onClick={()=>send('save')}>{code?'Approve device and save':'Save settings'}</button>

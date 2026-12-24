@@ -1,3 +1,4 @@
+import {render} from './battle.mjs';
 import {loadRuntime,modelOptions} from './runtime.mjs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
@@ -26,8 +27,8 @@ async function dependencies(){
 
 // Transformers.js 3 defaults to English unless supplied a language. Let Whisper
 // choose the most likely language token, then force transcription without timestamps.
-export function languagePrefix(config){
- const ids=new Map(Object.entries(config.lang_to_id).map(([tag,id])=>[id,tag.slice(2,-2)]));
+export function languagePrefix(config,spoken){
+ const ids=new Map(Object.entries(config.lang_to_id).map(([tag,id])=>[id,tag.slice(2,-2)]).filter(([,language])=>languages.has(language)&&(!spoken||spoken===language)));
  const force=(history,logits)=>{
   const step=history[0].length;
   if(step>3)return logits;
@@ -52,13 +53,24 @@ export async function createEngine(progress){
  const options=modelOptions(runtime);
  const {detect}=await import('tinyld');
  progress('speech');
- const asr=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',options);
+ const preferred=process.env.MISFIT_WHISPER_MODEL||'base';
+ if(!['tiny','base','small'].includes(preferred))throw Error('Choose tiny, base or small for MISFIT_WHISPER_MODEL');
+ const loadSpeech=size=>pipeline('automatic-speech-recognition','Xenova/whisper-'+size,options);
+ let asr;
+ try{asr=await loadSpeech(preferred);console.info('[misfit-local] Whisper',preferred);}
+ catch(error){
+  if(preferred==='tiny')throw error;
+  console.warn('[misfit-local] Preferred speech model failed to load. Retrying Whisper Tiny.');
+  asr=await loadSpeech('tiny');
+ }
  const config={...asr.model.config,...asr.model.generation_config};
  if(!config.lang_to_id||!config.task_to_id||!config.decoder_start_token_id)throw Error('Whisper multilingual tokens unavailable');
- const {ids,force}=languagePrefix(config);
+ const automatic=languagePrefix(config);
+ const fixed=new Map([...languages].map(code=>[code,languagePrefix(config,code)]));
  progress('translation');
  const translate=await pipeline('translation','Xenova/m2m100_418M',options);
- async function infer(audio,targets,cancelled=()=>false){
+ async function infer(audio,targets,cancelled=()=>false,spoken){
+  const {ids,force}=fixed.get(spoken)??automatic;
   const {input_features}=await asr.processor(audio);
   const output=await asr.model.generate({inputs:input_features,decoder_input_ids:[config.decoder_start_token_id],
    logits_processor:[force],max_new_tokens:64,num_beams:1,do_sample:false});
@@ -70,11 +82,7 @@ export async function createEngine(progress){
   for(const lang of targets){
    if(cancelled())break;
    if(!languages.has(lang))continue;
-   if(src===lang)results[lang]=line;
-   else if(translate.tokenizer.language_codes.includes(src)){
-    const translated=await translate(line,{src_lang:src,tgt_lang:lang,max_new_tokens:80,num_beams:1,do_sample:false});
-    results[lang]=translated[0].translation_text.trim();
-   }
+   results[lang]=src===lang?line:await render(line,lang,translate,detect,cancelled,src);
   }
   return results;
  }
@@ -85,19 +93,6 @@ export async function createEngine(progress){
   const check=await translate('Turn left.',{src_lang:'en',tgt_lang:lang,max_new_tokens:20});
   if(!check[0]?.translation_text)throw Error('Translation self-test failed');
  }
- const text=async (line,lang,cancelled)=>{
-  const src=/\p{Script=Hangul}/u.test(line)?'ko':/\p{Script=Cyrillic}/u.test(line)?'ru':
-   detect(line,{only:['en','es']});
-  if(!languages.has(src))return {};
-  if(src===lang)return {[lang]:line};
-  const pieces=[];
-  for(const match of line.matchAll(/[\s\S]{1,210}(?:\s+|$)|[\s\S]{1,210}/gu)){
-   if(cancelled())return {};
-   const part=match[0].trim();if(!part)continue;
-   const out=await translate(part,{src_lang:src,tgt_lang:lang,max_new_tokens:200,num_beams:1,do_sample:false});
-   pieces.push(out[0].translation_text.trim());
-  }
-  return {[lang]:pieces.join(' ')};
- };
+ const text=async (line,lang,cancelled)=>({[lang]:await render(line,lang,translate,detect,cancelled)});
  return Object.assign(infer,{text,runtime});
 }

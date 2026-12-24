@@ -127,8 +127,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
        if(room!==r||r.streams.get(j.key)!==stream)return;
        r.warning=code===429?'Local captions busy · Dropping stale speech':
         code===503?'Local models unavailable · Check dashboard':'Local translation error';
-       r.warnUntil=r.backoff=Date.now()+(code===429?1500:5000);});
-      stream.priority=j.priority;r.streams.set(j.key,stream);
+       r.warnUntil=r.backoff=Date.now()+(code===429?1500:5000);},undefined,j.spoken);
+      stream.spoken=j.spoken;stream.priority=j.priority;r.streams.set(j.key,stream);
      }catch{r.warning='Unable to open translation stream';r.warnUntil=r.backoff=Date.now()+5000;continue;}
     }
     try{pcm??=decoder.decode(packet);stream.send(pcm);stream.lastAudio=Date.now();}catch{r.warning='Voice packet lost';r.warnUntil=Date.now()+2000;}
@@ -247,8 +247,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   r.jobs=plan(members,prefs,viewers,tests);
   for(const [key,j] of r.jobs)if(!r.notified.has(j.speaker.id))r.jobs.delete(key);
   r.byId.clear();r.valid=now+2200;
-  for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed){s.stop();r.streams.delete(key);}
-  for(const [key,s] of r.draining)if(!r.jobs.has(key)||s.closed){s.stop();r.draining.delete(key);}
+  for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed||s.spoken!==r.jobs.get(key)?.spoken){s.stop();r.streams.delete(key);}
+  for(const [key,s] of r.draining)if(!r.jobs.has(key)||s.closed||s.spoken!==r.jobs.get(key)?.spoken){s.stop();r.draining.delete(key);}
   for(const [key,l] of r.lines)if(!r.jobs.has(key)||l.at<now-6500)r.lines.delete(key);
   for(const j of r.jobs.values()){
    const id=j.speaker.id;
