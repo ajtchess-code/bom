@@ -731,7 +731,7 @@ export default function DashboardShell({
                   href={sectionHref(section)}
                   className={on ? "active" : ""}
                   aria-current={on ? "page" : undefined}
-                  title={prefs.sidebarCollapsed ? section.label : undefined}
+                  title={section.label}
                 >
                   <span className="navIcon">
                     <CommandIcon name={section.icon} size={18} />

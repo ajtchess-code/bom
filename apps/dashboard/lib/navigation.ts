@@ -17,7 +17,7 @@ export type NavTab = {
   match?: string[];
 };
 
-export type NavGroup = "" | "Battle" | "World" | "Guild" | "Other" | "Run the server";
+export type NavGroup = "" | "Battle" | "World" | "Guild" | "Customization" | "Other" | "Run the server";
 
 export type NavSection = {
   key: string;
@@ -34,6 +34,7 @@ export type NavSection = {
 // Grouped by what someone is doing. An entry has tabs only when its pages are steps of the same job.
 export const NAV_SECTIONS: NavSection[] = [
   { key: "home", label: "Home", icon: "home", group: "", tabs: [{ href: "/dashboard", label: "Home", exact: true }] },
+  { key: "music", label: "Music", icon: "music", group: "", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
   {
     key: "secretSanta",
     label: "Secret Santa",
@@ -89,12 +90,11 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
   { key: "allianceSelf", label: "Alliance Self-Service", icon: "users", group: "Guild", requires: "allianceLeader", tabs: [{ href: "/dashboard/alliance", label: "Alliance Self-Service" }] },
   { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
+  { key: "customization", label: "Custom Role", icon: "palette", group: "Customization", tabs: [{ href: "/dashboard/customization", label: "Custom Role", feature: "membership" }] },
+  { key: "stickers", label: "Stickers", icon: "image", group: "Customization", tabs: [{ href: "/dashboard/stickers", label: "Stickers", feature: "membership" }] },
+  { key: "emojis", label: "Emojis", icon: "smile", group: "Customization", tabs: [{ href: "/dashboard/emojis", label: "Emojis", feature: "membership" }] },
   { key: "misfit", label: "Misfit Apps", icon: "radio", group: "Other", tabs: [{ href: "/dashboard/misfit", label: "Companion" }, { href: "/dashboard/replay", label: "Replay" }] },
-  { key: "music", label: "Music", icon: "music", group: "Other", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
   { key: "casino", label: "Casino", icon: "star", group: "Other", tabs: [{ href: "/dashboard/casino", label: "Casino" }] },
-  { key: "customization", label: "Customization", icon: "palette", group: "Other", tabs: [{ href: "/dashboard/customization", label: "Customization", feature: "membership" }] },
-  { key: "stickers", label: "Stickers", icon: "image", group: "Other", tabs: [{ href: "/dashboard/stickers", label: "Stickers", feature: "membership" }] },
-  { key: "emojis", label: "Emojis", icon: "smile", group: "Other", tabs: [{ href: "/dashboard/emojis", label: "Emojis", feature: "membership" }] },
   { key: "feedback", label: "Feedback", icon: "feedback", group: "Run the server", tabs: [{ href: "/dashboard/feedback", label: "Feedback" }] },
   {
     key: "admin",

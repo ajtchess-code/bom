@@ -174,7 +174,7 @@ async function normalizeTemporaryRooms(guild:Guild){
   }
   await positionRooms(guild,hub);
  }
- await db.query('UPDATE voice_automation_rules SET enabled=FALSE WHERE guild_id=$1 AND NOT (creator_channel_id=ANY($2::text[]))',[guild.id,JOIN_TO_CREATE_CHANNEL_IDS]);
+ await db.query('UPDATE voice_automation_rules SET enabled=FALSE WHERE guild_id=$1 AND creator_channel_id NOT IN (SELECT jsonb_array_elements_text($2::jsonb))',[guild.id,JSON.stringify(JOIN_TO_CREATE_CHANNEL_IDS)]);
 }
 let reconciling=false;
 async function reconcile(client:Client,guildId:string){

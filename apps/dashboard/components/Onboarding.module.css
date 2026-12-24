@@ -14,8 +14,8 @@
 .list small { color: var(--cc-muted); }
 .list img, .letter { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--cc-surface-3); font-weight: 600; }
 .people { max-height: 320px; overflow: auto; }
-.tag { padding: 3px 10px; border-radius: 99px; background: var(--cc-accent-soft); color: var(--cc-text); font-size: 0.8125rem; font-weight: 600; }
-.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tag { padding: 3px 10px; border-radius: 99px; background: var(--cc-accent-soft); color: var(--cc-text); font-size: 0.8125rem; font-style: normal; font-weight: 600; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .danger { display: grid; gap: 14px; padding: 18px; border: 1px solid var(--cc-danger); border-radius: 12px; }
 .danger h3 { margin: 0; font-size: 1.0625rem; }
 .bar { height: 6px; border-radius: 99px; background: var(--cc-surface-3); overflow: hidden; }
