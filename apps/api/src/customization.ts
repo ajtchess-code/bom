@@ -146,5 +146,7 @@ export function placeBelow(roles:{id:string;position:number}[],roleId:string,anc
   if(!role||!anchor||role===anchor)return [];
   if(order[order.indexOf(anchor)-1]===role&&role.position<anchor.position)return [];
   const next=order.filter(r=>r!==role);next.splice(next.indexOf(anchor),0,role);
-  return next.map((r,position)=>({id:r.id,position,was:r.position})).filter(r=>r.position!==r.was).map(({id,position})=>({id,position}));
+  // Keep the positions that are in use, so that roles above the bot, which it cannot move, stay as they are.
+  const used=order.map(r=>r.position),slots=new Set(used).size===used.length?used:used.map((_,i)=>i);
+  return next.map((r,i)=>({id:r.id,position:slots[i],was:r.position})).filter(r=>r.position!==r.was).map(({id,position})=>({id,position}));
 }

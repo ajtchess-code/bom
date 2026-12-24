@@ -59,6 +59,8 @@ test('a custom role goes directly below the chosen role', () => {
   assert.deepEqual(after(list, moves), ['50', '40', '90', '30', '20', '1']);
   assert.ok(!moves.some((m) => m.id === '40' || m.id === '50'), 'roles above it are not touched');
   assert.deepEqual(after(list, placeBelow(list, '50', '30')), ['40', '30', '50', '20', '90', '1']);
+  assert.deepEqual(placeBelow(roles({ 1: 0, 90: 1, 40: 4, 50: 9 }), '90', '40'), [], 'gaps in the numbers do not matter');
+  assert.deepEqual(placeBelow(roles({ 1: 0, 90: 1, 20: 3, 40: 4, 50: 9 }), '90', '40'), [{ id: '20', position: 1 }, { id: '90', position: 3 }]);
   assert.deepEqual(placeBelow(list, '30', '40'), [], 'already there');
   assert.deepEqual(placeBelow(list, '90', '77'), [], 'the role above no longer exists');
 });
