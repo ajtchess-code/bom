@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Append/update Gazette stories. Supports text, Markdown, or images with Tesseract."""
+"""Append/update Gazette stories. Supports text, Markdown, or images with PaddleOCR."""
 import argparse,hashlib,json,os,subprocess,tempfile
 from pathlib import Path
 p=argparse.ArgumentParser(description=__doc__)
@@ -9,8 +9,8 @@ a=p.parse_args()
 data=json.loads(a.archive.read_text()) if a.archive.exists() else {'schemaVersion':1,'articles':[]}
 for src in a.sources:
  if src.suffix.lower() in {'.png','.jpg','.jpeg','.webp','.tif','.tiff'}:
-  try:r=subprocess.run(['tesseract',str(src),'stdout','--psm','3'],capture_output=True,text=True,check=True)
-  except FileNotFoundError:raise SystemExit('Image import requires Tesseract. Alternatively import a .txt or .md transcript.')
+  reader=Path(__file__).resolve().with_name('read-paddle-image.mjs')
+  r=subprocess.run(['node',str(reader),str(src)],stdout=subprocess.PIPE,encoding='utf-8',check=True)
   text=r.stdout.strip();extraction='unreviewed OCR from historical satire image'
  elif src.suffix.lower() in {'.txt','.md'}:
   text=src.read_text(encoding='utf-8').strip();extraction='administrator-imported text; historical satire'

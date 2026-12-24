@@ -2,7 +2,7 @@
 import {db,oneOrNone,many} from '@bom/db';
 import {redis,stateBackend,reserveCounters} from '@bom/redis';
 
-type Feature='banter'|'wiki'|'aar';
+type Feature='banter'|'wiki';
 type Provider='groq'|'gemini'|'openai'|'none';
 export type AiFeature=Feature;
 export type AiGatewayImage={mime:string;base64:string};
@@ -10,12 +10,11 @@ export type AiGatewayResult={text:string;requestId:string|null;urls:{url:string;
 export type AiGenerateArgs={feature:Feature;instructions?:string;input:string;images?:AiGatewayImage[];jsonMode?:boolean;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private';providerOnly?:Exclude<Provider,'none'>};
 export type AiRoute={feature:Feature;enabled:boolean;primary_provider:Provider;fallback_provider:Provider;groq_model:string;gemini_model:string;openai_model:string;allow_gemini_fallback:boolean;allow_private_gemini:boolean;daily_limit:number;minute_limit:number;updated_at?:string};
 const GUILD_ID=process.env.DISCORD_GUILD_ID??'';
-const FEATURES:Feature[]=['banter','wiki','aar'];
+const FEATURES:Feature[]=['banter','wiki'];
 const MODEL_IDS:Record<Exclude<Provider,'none'>,string>={groq:'openai/gpt-oss-20b',gemini:'gemini-3.5-flash-lite',openai:'gpt-4.1-mini'};
 const BASE:Record<Feature,AiRoute>={
   banter:{feature:'banter',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:80,minute_limit:8},
   wiki:{feature:'wiki',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-120b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:true,allow_private_gemini:false,daily_limit:150,minute_limit:12},
-  aar:{feature:'aar',enabled:true,primary_provider:'gemini',fallback_provider:'openai',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash',openai_model:'gpt-4.1-mini',allow_gemini_fallback:true,allow_private_gemini:true,daily_limit:200,minute_limit:15}
 };
 const TOKEN_ESTIMATE=(s:string)=>Math.ceil(s.length/4);
 const cooldownLocal=new Map<string,number>();
@@ -167,7 +166,7 @@ export async function aiAvailability(feature:Feature,sensitivity:'public'|'priva
   const providers=[...new Set([route.primary_provider,route.fallback_provider])].filter((p):p is Exclude<Provider,'none'>=>p!=='none');
   const configured=providers.filter(providerConfigured);
   if(!configured.length)return {available:false,reason:'provider_not_configured'};
-  const allowed=configured.filter(p=>(feature!=='aar'||p!=='groq')&&(p!=='gemini'||((p===route.primary_provider||route.allow_gemini_fallback)&&(sensitivity!=='private'||route.allow_private_gemini))));
+  const allowed=configured.filter(p=>(p!=='gemini'||((p===route.primary_provider||route.allow_gemini_fallback)&&(sensitivity!=='private'||route.allow_private_gemini))));
   if(!allowed.length)return {available:false,reason:'provider_policy_blocked'};
   if(Number(await redis.get(`ai:day:feature:${GUILD_ID}:${feature}:${today()}`)??0)>=route.daily_limit)return {available:false,reason:'daily_budget_exhausted'};
   if(Number(await redis.get(`ai:minute:feature:${GUILD_ID}:${feature}:${minute()}`)??0)>=route.minute_limit)return {available:false,reason:'minute_budget_exhausted'};

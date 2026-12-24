@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 
-type Feature = "banter" | "wiki" | "aar";
+type Feature = "banter" | "wiki";
 type Provider = "groq" | "gemini" | "openai" | "none";
 type Route = {
   feature: Feature;
@@ -34,7 +34,7 @@ type Initial = {
   routes: Route[];
   usage: Usage[];
 };
-const features: Feature[] = ["banter", "wiki", "aar"];
+const features: Feature[] = ["banter", "wiki"];
 const labels: { [P in Provider]: string } = {
   groq: "Groq",
   gemini: "Google Gemini",
@@ -45,7 +45,6 @@ const providerOptions: Provider[] = ["groq", "gemini", "openai", "none"];
 const help: Record<Feature, string> = {
   banter: "Short, sarcastic guild responses. Lowest priority and strict anti-spam limits.",
   wiki: "Grounded ship data, guides, follow-up questions and explanations. Database-first.",
-  aar: "Reads uploaded AAR battle report screenshots. Uses AI vision when available (Gemini 3.5 Flash, OpenAI fallback) and the free built-in OCR on the host otherwise.",
 };
 const modelHelp: Record<"groq" | "gemini" | "openai", string> = {
   groq: "Groq model ID (for example openai/gpt-oss-20b)",
@@ -168,7 +167,7 @@ export default function AiProvidersDashboard({ initial }: { initial: Initial }) 
     <main className="aiConfigPage">
       <div className="adminIntro">
         <p>
-          Choose a primary AI and a backup independently for Banter, Wiki and AARs. API keys stay on the
+          Choose a primary AI and a backup independently for Banter and Wiki. API keys stay on the
           server; prompts are never saved to usage logs.
         </p>
         <button type="button" className="outlineButton" onClick={() => void reload()} disabled={loading}>

@@ -32,7 +32,7 @@ async function submit(batch){
   if(!token)throw Error('Local service is disabled');
   const port=Number(process.env.MISFIT_LOCAL_PORT);
   const response=await batch.request('http://127.0.0.1:'+port+'/phrase',{
-   method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body:downsample(batch.chunks),
+   method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),body:downsample(batch.chunks),
    headers:{Accept:'application/x-ndjson',Authorization:'Bearer '+token,'X-Spoken-Language':batch.spoken,'X-Languages':[...new Set(active.map(c=>c.lang))].join(',')}
   });
   if(!response.ok){for(const c of active)c.done(null,response.status);return;}
