@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Misfit Replay</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+  <section id="update" class="card note row" role="status" hidden><b class="grow"></b><button class="main" data-act="update" data-t="download"></button></section>
+  <section class="card status row">
+    <img src="assets/crest.webp" alt="">
+    <div class="grow" role="status"><div class="state"><span class="dot" id="dot"></span><h1 id="state"></h1></div><small id="detail"></small></div>
+    <button class="main" id="save" data-act="clip"></button><button class="plain" id="pause"></button>
+  </section>
+  <section class="card row">
+    <div class="grow"><h2 data-t="hotkey"></h2><span class="hint" id="keyhint" role="status"></span></div>
+    <div class="keys" id="keys"></div><button id="learn"></button>
+  </section>
+  <section class="card note row" id="connect" hidden><div class="grow"><h2 data-t="connect"></h2><span class="hint" id="connecthint"></span></div><button class="main" data-act="connect" data-t="connectButton"></button></section>
+  <section class="card"><div class="row"><h2 class="grow" data-t="clips"></h2><button class="plain" data-act="clips-folder" data-t="openFolder"></button></div><ul id="clips"></ul><p class="empty" id="none" data-t="none"></p></section>
+  <section class="card" id="settings"><h2 data-t="settings"></h2>
+    <div class="setting"><label for="minutes" data-t="length"></label><input type="range" id="minutes" min="1" max="30"><output for="minutes"></output></div>
+    <div class="setting"><div><label for="limitGb" data-t="limit"></label><span class="hint" id="used"></span></div><input type="range" id="limitGb" min="0" max="100"><output for="limitGb"></output></div>
+    <div class="setting"><label for="quality" data-t="quality"></label><select id="quality"><option value="light" data-t="light"></option><option value="standard" data-t="standard"></option><option value="high" data-t="high"></option></select></div>
+    <div class="setting"><div><span data-t="folder"></span><span class="hint path" id="path"></span></div><button id="folder" data-t="change"></button></div>
+    <div class="setting"><div><label for="share" data-t="share"></label><span class="hint" data-t="shareHint"></span></div><input type="checkbox" class="switch" id="share"></div>
+    <div class="setting"><label for="accent" data-t="accent"></label><input type="color" id="accent"></div>
+    <div class="setting"><label for="startWithComputer" data-t="startup"></label><input type="checkbox" class="switch" id="startWithComputer"></div>
+    <div class="setting"><label for="language" data-t="language"></label><select id="language"></select></div>
+    <div class="setting"><div><label for="game" data-t="game"></label><span class="hint" data-t="gameHint"></span></div><input type="text" id="game" maxlength="120" spellcheck="false"></div>
+  </section>
+  <small id="about"></small>
+</main><script src="strings.js"></script><script src="app.js"></script></body></html>

@@ -1,0 +1,86 @@
+name: Misfit Replay
+# Builds and tests the recorder on all three systems. A merge to main with a new version publishes it.
+on:
+  push:
+    branches: [main]
+    paths: [tools/replay/**, .github/workflows/misfit-replay.yml]
+  pull_request:
+    paths: [tools/replay/**, .github/workflows/misfit-replay.yml]
+permissions:
+  contents: read
+concurrency:
+  group: replay-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-14]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run: { shell: bash, working-directory: tools/replay }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            tools/replay/target
+          key: replay-${{ matrix.os }}-${{ hashFiles('tools/replay/Cargo.lock') }}
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils xvfb openbox pulseaudio ffmpeg
+      - run: ./vendor.sh
+      - run: cargo test --locked
+      - run: npx --yes @tauri-apps/cli@2.13.1 build
+      - name: Record a window on Windows
+        if: runner.os == 'Windows'
+        run: WAIT=60 ./selftest.sh target/release/misfit-replay.exe vendor/ffmpeg.exe vendor/test/ffplay.exe
+      - name: Record a window on Linux
+        if: runner.os == 'Linux'
+        run: |
+          export XDG_RUNTIME_DIR=$RUNNER_TEMP DISPLAY=:9
+          (Xvfb :9 -screen 0 1280x900x24 &) ; sleep 2; (openbox &) ; pulseaudio --start --exit-idle-time=-1; sleep 1
+          pactl load-module module-null-sink sink_name=out; pactl set-default-sink out
+          sudo dpkg -i target/release/bundle/deb/*.deb || sudo apt-get install -yf
+          ./selftest.sh misfit-replay ffmpeg ffplay
+      - name: Record a window on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg
+          bash macos/selftest.sh
+          app="target/release/bundle/macos/Misfit Replay.app/Contents/MacOS/misfit-replay"
+          # Build machines may refuse screen recording, which only a person can allow.
+          ./selftest.sh "$app" ffmpeg ffplay || echo "::warning::Screen recording was not tested on macOS"
+      - name: Collect installers
+        run: |
+          mkdir -p out
+          version=$(node -p "require('./tauri.conf.json').version")
+          for f in target/release/bundle/nsis/*-setup.exe; do [ -f "$f" ] && cp "$f" "out/misfit-replay-$version-setup.exe"; done
+          for e in AppImage deb dmg; do for f in target/release/bundle/*/*.$e; do [ -f "$f" ] && cp "$f" "out/misfit-replay-$version.$e"; done; done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: "replay-${{ runner.os }}", path: tools/replay/out/*, if-no-files-found: error }
+  publish:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Publish a new version
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          version=$(node -p "require('./tools/replay/tauri.conf.json').version")
+          if gh release view "replay-v$version" >/dev/null 2>&1; then echo "Version $version is already published."; exit 0; fi
+          (cd out && sha256sum * > checksums.txt)
+          gh release create "replay-v$version" out/* --target "$GITHUB_SHA" --latest=false --title "Misfit Replay $version" --notes-file tools/replay/NOTES.md

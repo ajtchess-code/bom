@@ -79,6 +79,8 @@ function sectionFor(pathname: string) {
     return { title: "Leave of Absence", subtitle: "Away records, check-ins and returning members" };
   if (pathname.startsWith("/dashboard/members"))
     return { title: "Members", subtitle: "Guild roster, profiles and membership" };
+  if (pathname.startsWith("/dashboard/replay"))
+    return { title: "Misfit Replay", subtitle: "Record and share battles" };
   if (pathname.startsWith("/dashboard/misfit"))
     return { title: "Misfit Companion", subtitle: "Windows download and live captions" };
   if (pathname.startsWith("/dashboard/music"))
