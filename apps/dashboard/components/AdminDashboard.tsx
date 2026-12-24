@@ -582,6 +582,9 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
                       {h.lavalinkPingMs ?? "?"} ms
                     </small>
                   )}
+                  {bad && Number(h.audioServers ?? 1) < 2 && (
+                    <small>The bot can switch by itself when a second audio server is set in LAVALINK_SECONDARY_URLS.</small>
+                  )}
                 </p>
               );
             })()}
