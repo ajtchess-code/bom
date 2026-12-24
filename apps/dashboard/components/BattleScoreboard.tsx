@@ -258,7 +258,7 @@ export default function BattleScoreboard({ battleId, refreshKey = 0 }: { battleI
       ) : (
         <p className={styles.muted}>
           {meta?.status === "processing"
-            ? "Reading uploaded screenshots with AI vision…"
+            ? "Reading uploaded screenshots locally with PaddleOCR…"
             : "No scoreboard rows extracted yet. Upload battle result screenshots above to populate Rankings."}
         </p>
       )}

@@ -31,8 +31,7 @@ import {
   type SideStatsSummary,
 } from '@bom/shared';
 import { AAR_MAX_IMAGES, decodeImage } from './pbAar.js';
-import { extractAarScreenshot } from './pbAarVision.js';
-import { LOCAL_OCR_MODEL_VERSION } from './pbAarOcr.js';
+import { extractAarScreenshot, LOCAL_OCR_MODEL_VERSION } from './pbAarOcr.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const migrationPath = join(here, '../../../packages/db/migrations/138_pb_rankings_and_vision.sql');
@@ -400,14 +399,14 @@ async function parseBattleAarScreenshotsInner(
     oneOrNone<any>('SELECT * FROM pb_aar_scoreboard_meta WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]),
     many<any>('SELECT * FROM pb_aar_image_extractions WHERE battle_id=$1 AND guild_id=$2', [battleId, guildId]),
   ]);
-  const hasStaleLocalOcr = existingExtractions.some(
-    (e) => e.provider === 'local-ocr' && e.model !== LOCAL_OCR_MODEL_VERSION,
+  const hasStaleOcr = existingExtractions.some(
+    (e) => e.model !== LOCAL_OCR_MODEL_VERSION,
   );
 
   if (
     !opts.force &&
     !opts.flipSides &&
-    !hasStaleLocalOcr &&
+    !hasStaleOcr &&
     existingMeta?.status === 'parsed' &&
     existingMeta?.images_fingerprint === fingerprint
   ) {
@@ -428,12 +427,12 @@ async function parseBattleAarScreenshotsInner(
     const identical=new Map<string,Awaited<ReturnType<typeof extractAarScreenshot>>>();
     for (const { img, hash } of hashes) {
       const cached = extMap.get(String(img.id));
-      const cachedStaleLocal = cached?.provider === 'local-ocr' && cached?.model !== LOCAL_OCR_MODEL_VERSION;
-      if (!opts.force && !cachedStaleLocal && cached && cached.image_hash === hash && cached.status === 'ok' && cached.raw_json) {
+      const cachedStale = cached?.model !== LOCAL_OCR_MODEL_VERSION;
+      if (!opts.force && !cachedStale && cached && cached.image_hash === hash && cached.status === 'ok' && cached.raw_json) {
         parts.push(jsonVal<ExtractedScreenshot>(cached.raw_json, { isScoreboard: false }));
         continue;
       }
-      const result=identical.get(hash)??await extractAarScreenshot(img.mime, Buffer.from(img.bytes));
+      const result=identical.get(hash)??await extractAarScreenshot(Buffer.from(img.bytes));
       identical.set(hash,result);
       const { extracted, provider, model } = result;
       stage(
@@ -766,7 +765,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
                OR m.status IN ('pending','error')
                OR (NOT EXISTS (SELECT 1 FROM pb_ocr_history h WHERE h.guild_id=i.guild_id AND h.battle_id=i.battle_id AND h.kind='scan' AND h.status IN ('preview','discarded','undone') AND h.after_state->'cache' @> jsonb_build_array(jsonb_build_object('model',$2::text))) AND EXISTS (
                  SELECT 1 FROM pb_aar_image_extractions e
-                 WHERE e.battle_id=i.battle_id AND e.provider='local-ocr' AND (e.model IS NULL OR e.model <> $2)
+                 WHERE e.battle_id=i.battle_id AND e.model IS DISTINCT FROM $2
                ))
              )
              ORDER BY b.starts_at DESC NULLS LAST`,
@@ -783,11 +782,10 @@ export function registerRankings(app: any, deps: RankingsDeps) {
         backfillState.processedBattles++;
         if (res.status === 'error') {
           backfillState.failedBattles++;
-          backfillState.lastError = res.error ?? 'Unknown vision error';
-          if (res.error && /unavailable or rate-limited/i.test(res.error)) break;
+          backfillState.lastError = res.error ?? 'Unknown PaddleOCR error';
+          if (res.error && /PaddleOCR failed/i.test(res.error)) break;
         }
-        // Brief yield between battles (longer when hitting remote AI vision APIs).
-        const gapMs = String(process.env.BOM_AAR_OCR_ENGINE ?? 'auto').toLowerCase() === 'local' ? 300 : 1200;
+        const gapMs = 300;
         await new Promise((r) => setTimeout(r, gapMs));
       }
     } catch (err: any) {
@@ -1755,7 +1753,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       [guildId, hash],
     );
 
-    const { extracted, provider, model } = await extractAarScreenshot(img.mime, img.bytes);
+    const { extracted, provider, model } = await extractAarScreenshot(img.bytes);
     const uploadId = randomUUID();
     stagedUploads.set(uploadId, {
       id: uploadId,

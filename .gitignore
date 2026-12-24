@@ -45,3 +45,4 @@ data/compendium-active.json
 
 # Local Misfit model weights
 data/misfit-models/
+data/paddle-models/

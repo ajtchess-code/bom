@@ -1,3 +1,5 @@
+import {prepareMedium} from './medium.mjs';
+import {silero} from './vad.mjs';
 import {koreanModel} from './korean.mjs';
 import {englishModel} from './english.mjs';
 import {pairs,bilingual,router} from './translate.mjs';
@@ -50,6 +52,21 @@ export function languagePrefix(config,spoken){
  return {ids,force};
 }
 
+export function whisperSize(env){
+ const size=env.MISFIT_WHISPER_MODEL||'medium';
+ if(!['tiny','base','small','medium'].includes(size))throw Error('Choose tiny, base, small or medium for MISFIT_WHISPER_MODEL');
+ return size;
+}
+
+// Correct only unambiguous spoken spellings. Keep ordinary words and headings intact.
+export function callout(line,src){
+ if(src!=='en')return line;
+ return line.replace(/\bB[ .-]+O[ .-]+M\b/gi,'BOM')
+  .replace(/\b(?:light|lite)[ -]foot\b/gi,'Litefoot')
+  .replace(/\bsaxon shot\b/gi,'Saxon Shot')
+  .replace(/\bheavy shot\b/gi,'Heavy Shot');
+}
+
 export async function createEngine(progress){
  progress('installing');
  const {library,runtime}=await dependencies();
@@ -60,31 +77,59 @@ export async function createEngine(progress){
  const options=modelOptions(runtime,threads);
  const {detect}=await import('tinyld');
  progress('speech');
- const preferred=process.env.MISFIT_WHISPER_MODEL||'base';
- if(!['tiny','base','small'].includes(preferred))throw Error('Choose tiny, base or small for MISFIT_WHISPER_MODEL');
- const loadSpeech=size=>pipeline('automatic-speech-recognition','Xenova/whisper-'+size,options);
- let asr;
- try{asr=await loadSpeech(preferred);console.info('[misfit-local] Whisper',preferred);}
+ const preferred=whisperSize(process.env);
+
+ const loadSpeech=async size=>{
+  if(size==='medium')await prepareMedium(env.cacheDir);
+  return pipeline('automatic-speech-recognition','Xenova/whisper-'+size,options);
+ };
+ async function recognizer(size){
+  const asr=await loadSpeech(size);
+  const config={...asr.model.config,...asr.model.generation_config};
+  if(!config.lang_to_id||!config.task_to_id||!config.decoder_start_token_id)throw Error('Whisper multilingual tokens unavailable');
+  // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all five.
+  const prefixes=new Map();
+  const prefix=hint=>{
+   if(!prefixes.has(hint))prefixes.set(hint,languagePrefix(config,hint==='auto'?undefined:hint.split(',')));
+   return prefixes.get(hint);
+  };
+  const run=async(audio,spoken)=>{
+   const {ids,force}=prefix(spoken);
+   const {input_features}=await asr.processor(audio);
+   const output=await asr.model.generate({inputs:input_features,decoder_input_ids:[config.decoder_start_token_id],
+    logits_processor:[force],max_new_tokens:64,num_beams:1,do_sample:false});
+   const tokens=Array.from(output.data,Number);
+   return {src:ids.get(tokens[1]),line:asr.tokenizer.decode(tokens.slice(4),{skip_special_tokens:true}).trim()};
+  };
+  // Exercise real inference before loading translation weights. A backend
+  // slower than the client deadline would silently lose every caption.
+  const start=performance.now();
+  try{
+   await run(new Float32Array(16000),'auto');
+   const elapsed=Math.round(performance.now()-start);
+   console.info('[misfit-local] Whisper',size,'self-test ms',elapsed);
+   if(size!=='tiny'&&elapsed>=19500)throw Error('Inference exceeded the live caption deadline');
+   return run;
+  }catch(error){
+   await asr.dispose();
+   throw error;
+  }
+ }
+ let recognize;
+ try{recognize=await recognizer(preferred);}
  catch(error){
   if(preferred==='tiny')throw error;
-  console.warn('[misfit-local] Preferred speech model failed to load. Retrying Whisper Tiny.');
-  asr=await loadSpeech('tiny');
+  console.warn('[misfit-local] Whisper',preferred,'unavailable. Retrying Whisper Tiny.',String(error.message).slice(0,160));
+  recognize=await recognizer('tiny');
  }
- const config={...asr.model.config,...asr.model.generation_config};
- if(!config.lang_to_id||!config.task_to_id||!config.decoder_start_token_id)throw Error('Whisper multilingual tokens unavailable');
- // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all five.
- const prefixes=new Map();
- const prefix=hint=>{
-  if(!prefixes.has(hint))prefixes.set(hint,languagePrefix(config,hint==='auto'?undefined:hint.split(',')));
-  return prefixes.get(hint);
- };
  const attempt=async(name,load)=>{
   try{const model=await load();console.info('[misfit-local]',name,'ready');return model;}
   catch(error){console.warn('[misfit-local]',name,'unavailable.',String(error.message).slice(0,160));return null;}
  };
  const free=()=>process.availableMemory?.()??Infinity,GiB=1024**3;
+ let vad=await attempt('Silero VAD',()=>silero(runtime,env.cacheDir));
  let english=null;
- if(process.env.MISFIT_ENGLISH_MODEL!=='whisper'&&free()>1.25*GiB){
+ if(process.env.MISFIT_ENGLISH_MODEL==='moonshine'&&free()>1.25*GiB){
   english=await attempt('English Moonshine',()=>englishModel(library,options));
  }
  progress('translation');
@@ -118,15 +163,19 @@ export async function createEngine(progress){
     console.warn('[misfit-local] English Moonshine failed. Using Whisper until restart.');
    }
   }
-  const {ids,force}=prefix(spoken);
-  const {input_features}=await asr.processor(audio);
-  const output=await asr.model.generate({inputs:input_features,decoder_input_ids:[config.decoder_start_token_id],
-   logits_processor:[force],max_new_tokens:64,num_beams:1,do_sample:false});
-  const tokens=Array.from(output.data,Number);
-  return {src:ids.get(tokens[1]),line:asr.tokenizer.decode(tokens.slice(4),{skip_special_tokens:true}).trim()};
+  return recognize(audio,spoken);
  }
  async function infer(audio,targets,cancelled=()=>false,spoken='auto',emit){
-  const {line,src}=await transcribe(audio,spoken);
+  if(vad){
+   try{if(!await vad(audio,cancelled))return {};}
+   catch(err){
+    console.warn('[misfit-local] Silero unavailable, retaining phrase audio.',String(err).slice(0,120));
+    vad=null;
+   }
+  }
+  if(cancelled())return {};
+  const {line:raw,src}=await transcribe(audio,spoken);
+  const line=callout(raw,src);
   const results={};
   if(!line||!languages.has(src))return results;
   // Deliver the transcript, then direct pairs, before anything that needs two passes.
@@ -141,7 +190,6 @@ export async function createEngine(progress){
  }
  progress('checking');
  // Smoke-test actual model inference before announcing readiness. No Discord audio involved.
- await infer(new Float32Array(16000),[]);
  for(const lang of ['ko','ru','es','zh']){
   const check=await translate('Turn left.',{src_lang:'en',tgt_lang:lang,max_new_tokens:20});
   if(!check[0]?.translation_text)throw Error('Translation self-test failed');
