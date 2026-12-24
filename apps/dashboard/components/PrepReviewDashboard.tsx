@@ -860,12 +860,6 @@ export default function PrepReviewDashboard({ initialPorts, initialSessions, ini
       setBusy(false);
     }
   }
-  function switchKind(k: Kind) {
-    setKind(k);
-    setSession(null);
-    setSelectedId(null);
-    setNotice("");
-  }
   function updateSession(patch: Partial<Session>) {
     setSession((s) => (s ? { ...s, ...patch } : s));
   }

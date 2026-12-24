@@ -80,7 +80,6 @@
 .homeSecondary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; }
 
 /* Utility replacements for one-off inline styles. */
-.uiContain { object-fit: contain; }
 .uiStack { display: grid; gap: 10px; }
 .uiRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .uiMuted { color: var(--cc-muted); }
@@ -100,20 +99,10 @@
 .homeNowGrid > .homeQuiet { grid-column: 1 / -1; }
 
 /* Replacements for former inline styles. */
-.uiBareFieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .uiStackLg { display: grid; gap: 20px; }
-.uiProgress { width: 100%; accent-color: var(--cc-accent); }
-.uiPadY { padding: 8px 0; }
-.uiPadSm { padding: 6px; }
 .uiPadMd { padding: 20px; }
 .uiPadLg { padding: 24px; min-width: 0; }
 .uiGapBelow { margin-bottom: 16px; }
-.uiScrollBox { max-height: 280px; overflow-y: auto; padding: 8px; }
-.uiScrollX { overflow-x: auto; max-width: 100%; }
-.uiPre { white-space: pre-wrap; overflow-wrap: anywhere; }
-.uiBlock { display: block; }
-.uiWarnText { color: var(--cc-warn); }
-.uiInlineIcon { vertical-align: middle; margin-right: 6px; }
 .uiPage { max-width: 1400px; margin: 0 auto; padding: 20px; }
 
 /* Consistent inline empty and loading messages inside cards and lists. */
@@ -649,12 +638,7 @@ body:before { display: none !important; }
 .commandContent :is(.stackForm, .customAchievementForm, .featureSettingsGrid) > * { min-width: 0; }
 
 /* Battle Prep: tactics layer (wind, squadrons, battlefield objects) */
-.tcModes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
-.tcModes button { display: grid; gap: 2px; text-align: left; padding: 9px 12px; border: 1px solid var(--cc-border); border-radius: 9px; background: var(--cc-surface-2); color: var(--cc-text); cursor: pointer; }
-.tcModes button small { color: var(--cc-muted); font-size: 0.72rem; }
-.tcModes button.active { border-color: var(--cc-accent); background: var(--cc-accent-soft); box-shadow: inset 0 -2px 0 var(--cc-accent); }
-.tcModes button:focus-visible, .tcPanel button:focus-visible, .tcPanel :is(input, select):focus-visible { outline: 2px solid var(--cc-accent); outline-offset: 1px; }
-.tcWorkspace { display: grid; gap: 12px; }
+.tcPanel button:focus-visible, .tcPanel :is(input, select):focus-visible { outline: 2px solid var(--cc-accent); outline-offset: 1px; }
 .tcSurface { cursor: default !important; }
 .tcSurface.tcTool-cone, .tcSurface.tcTool-zone, .tcSurface.tcTool-tower { cursor: crosshair !important; }
 .tcPanel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 10px; align-items: start; min-width: 0; }
@@ -694,7 +678,6 @@ body:before { display: none !important; }
 .tcSwatches button.active { box-shadow: 0 0 0 2px var(--cc-accent); }
 .tcSail { margin: 0; display: flex; align-items: center; gap: 6px; font-size: 0.78rem; font-weight: 600; color: var(--cc-text); }
 .tcClear { justify-self: start; align-self: end; }
-.prWorkspaceFullscreen .tcWorkspace { grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
 .prWorkspaceFullscreen .tcPanel { grid-template-columns: 1fr; max-height: calc(100dvh - 200px); overflow: auto; }
 
 

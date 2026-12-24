@@ -1,10 +1,10 @@
 // Discord commands backed by the WoSB Wiki (the public wiki built by WoSB Workbench; "Compendium" internally):
 // /ship, /damage, /fire, /tower and /compendium search. Data comes from the active release on disk
 // (data/compendium-active.json), so publishing a new Compendium updates the bot without a restart.
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import sharp from "sharp";
-import { AttachmentBuilder, EmbedBuilder, MessageFlags, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction } from "discord.js";
+import { AttachmentBuilder, EmbedBuilder, SlashCommandBuilder, type AutocompleteInteraction, type ChatInputCommandInteraction } from "discord.js";
 
 const SITE = (process.env.PUBLIC_WIKI_URL || process.env.PUBLIC_WIKI_REDIRECT || "https://bandofmisfits.org").trim().replace(/\/$/, "");
 const root = () => (process.cwd().replace(/\\/g, "/").endsWith("/apps/controller") ? resolve(process.cwd(), "../..") : process.cwd());
@@ -63,14 +63,6 @@ async function remoteData(): Promise<Data | null> {
   }
   remote = { at: Date.now(), data };
   return data;
-}
-export async function compendiumInstalled() {
-  try {
-    const a = JSON.parse(await readFile(join(root(), "data", "compendium-active.json"), "utf8"));
-    return Boolean(await stat(join(a.directory, "index.html")).catch(() => null));
-  } catch {
-    return false;
-  }
 }
 
 // ---------------------------------------------------------------- hit model (same rules as the Compendium's hit analysis)

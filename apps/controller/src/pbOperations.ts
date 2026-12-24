@@ -7,7 +7,6 @@ import {canDiscordDm} from './notifications.js';
 const row=(components:any[])=>({type:1,components});
 const base=()=>String(process.env.PUBLIC_DASHBOARD_URL??'').replace(/\/$/,'');
 const stamp=(v:any)=>{const n=Math.floor(new Date(v).getTime()/1000);return Number.isFinite(n)?`<t:${n}:f> · <t:${n}:R>`:'Time not set';};
-const day=(d:Date,tz:string)=>new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
 const STICKY_DATE='2000-01-01';
 const STICKY_FOOTER_PREFIX='BOM sticky ';
 const V2_FLAG=32768;
@@ -53,7 +52,6 @@ function messageFingerprint(msg:any){
  const components=(msg.components??[]).map(normalizeV2Component);
  return createHash('sha256').update(JSON.stringify({flags,components})).digest('hex');
 }
-export function nightlyCutoff(now:Date,tz:string,hour:number){let date=day(now,tz);const currentHour=Number(new Intl.DateTimeFormat('en-US',{timeZone:tz,hour:'2-digit',hourCycle:'h23'}).format(now));if(currentHour<hour)date=new Date(Date.parse(date+'T12:00:00Z')-86400000).toISOString().slice(0,10);const [y,m,d]=date.split('-').map(Number),target=Date.UTC(y,m-1,d,hour);let value=target;for(let n=0;n<3;n++){const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,year:'numeric',month:'numeric',day:'numeric',hour:'numeric',minute:'numeric',second:'numeric',hourCycle:'h23'}).formatToParts(new Date(value)).map(p=>[p.type,p.value]));const represented=Date.UTC(+parts.year,+parts.month-1,+parts.day,+parts.hour,+parts.minute,+parts.second);value+=target-represented;}return {date,at:new Date(value)};}
 export function createPBOperations(client:any,guildId:string,api:any,manager:any){
  let running=false;
  let stickySyncPromise:Promise<void>|null=null;

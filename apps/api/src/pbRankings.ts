@@ -18,7 +18,6 @@ import {
   computeSPlusCalibrationScale,
   determineFriendlySide,
   extractIgnGuildTag,
-  groupExtractedScreenshots,
   rankingPoints, captainKey,
   mergeScoreboardParts,
   normalizeGuildTag,

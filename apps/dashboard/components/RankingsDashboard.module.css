@@ -333,13 +333,6 @@
 .top10CardNegative .top10Metric {
   color: #eb8480;
 }
-.unlinkedPill {
-  font-size: 0.68rem;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px dashed #c98b2b;
-  color: #f2c46d;
-}
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -412,20 +405,6 @@
 }
 .modalHead h2 {
   margin: 0;
-}
-.linkRow {
-  display: grid;
-  gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--cc-border);
-  border-radius: 10px;
-  background: var(--cc-surface-2);
-}
-.linkControls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
 }
 .error {
   color: #e5605b;

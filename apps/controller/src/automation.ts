@@ -4,7 +4,6 @@ import { db, many, oneOrNone } from "@bom/db";
 import { redis, keys, publishWorkerCommand } from "@bom/redis";
 
 const asArray=(v:any):string[]=>{if(Array.isArray(v))return v.map(String);if(typeof v==="string")try{const x=JSON.parse(v);return Array.isArray(x)?x.map(String):[];}catch{}return[];};
-const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(max,n));
 
 const superscriptDigits:Record<string,string>={"0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹"};
 function roomNumberText(value:number|null|undefined,style:string){
@@ -34,9 +33,7 @@ function safeChannelName(name:string,voice=true){
   const clean=name.replace(/[\r\n\t]/g," ").replace(/\s+/g," ").trim().slice(0,100);
   return clean|| (voice?"Temporary Voice":"temporary-room");
 }
-function textChannelName(name:string){return name.toLowerCase().replace(/[^a-z0-9-_ ]/g,"").trim().replace(/\s+/g,"-").slice(0,100)||"temporary-room";}
 function hasHumanMembers(channel:any){return channel?.members?.some?.((m:GuildMember)=>!m.user.bot)??false;}
-function premiumBitrateCap(guild:Guild){const tier=Number((guild as any).premiumTier??0);return tier>=3?384000:tier===2?256000:tier===1?128000:96000;}
 export const JOIN_TO_CREATE_CHANNEL_ID='1554170868555448350';
 const EMPTY_DELAY_MS=15*60*1000;
 async function fixedRule(guildId:string){

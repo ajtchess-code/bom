@@ -178,8 +178,7 @@ export default function DashboardShell({
     [actionUsage, setActionUsage] = useState<any[]>([]);
   const [searchNotice, setSearchNotice] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null),
-    toastId = useRef(0),
-    browserShown = useRef<Set<string>>(new Set());
+    toastId = useRef(0);
   const section = sectionFor(pathname);
   const pbManager = Boolean(memberMe?.capabilities?.pbManager ?? admin);
   const sections: NavSection[] = useMemo(
@@ -243,7 +242,6 @@ export default function DashboardShell({
     (x: string) => defaultHomeOrder.includes(x),
   );
   for (const x of defaultHomeOrder) if (!homeOrder.includes(x)) homeOrder.push(x);
-  const currentFavorite = experience.favorites.some((x: any) => x.kind === "page" && x.item_key === pathname);
   async function refreshExperience() {
     try {
       const fresh = await experienceApi("/experience");
@@ -315,25 +313,6 @@ export default function DashboardShell({
           : 0,
       }));
     } catch {}
-  }
-  async function saveNotificationPrefs(next: any) {
-    const merged = { ...(notificationPrefs ?? {}), ...next };
-    setNotificationPrefs(merged);
-    try {
-      await platformApi("/notification-preferences", {
-        method: "PUT",
-        body: JSON.stringify({
-          dashboardEnabled: merged.dashboard_enabled ?? merged.dashboardEnabled ?? true,
-          discordDmEnabled: merged.discord_dm_enabled ?? merged.discordDmEnabled ?? true,
-          browserEnabled: merged.browser_enabled ?? merged.browserEnabled ?? false,
-          categories: merged.categories ?? {},
-          quietHours: merged.quiet_hours ?? merged.quietHours ?? {},
-        }),
-      });
-      addToast({ message: "Notification preferences saved.", tone: "success" });
-    } catch {
-      addToast({ message: "Could not save notification preferences.", tone: "error" });
-    }
   }
 
   useEffect(() => {
@@ -706,10 +685,6 @@ export default function DashboardShell({
     .filter((n: any) => noticeFilter === "all" || !n.read)
     .filter((n: any) => noticeCategory === "all" || noticeCategoryOf(n) === noticeCategory);
   const unreadShown = shownNotifications.filter((n: any) => !n.read).length;
-  async function snoozeNotification(key: string) {
-    await savePreferences({ notificationSnoozes: { ...snoozes, [key]: Date.now() + 60 * 60 * 1000 } });
-    addToast({ message: "Notification snoozed for 1 hour.", tone: "success" });
-  }
   async function chooseTheme(next: "dark" | "light") {
     setTheme(next);
     try {
@@ -720,7 +695,6 @@ export default function DashboardShell({
     await savePreferences({ theme: next });
   }
 
-  const latestUnreadRelease = experience.notifications.find((n: any) => n.kind === "release" && !n.read);
   const shellClass = `commandDeck shell ${prefs.sidebarCollapsed ? "sidebarCollapsed" : ""} ${prefs.density === "compact" ? "densityCompact" : ""} ${prefs.reducedMotion ? "reducedMotion" : ""}`;
 
   return (

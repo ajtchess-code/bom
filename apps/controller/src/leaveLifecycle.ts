@@ -1,4 +1,4 @@
-import {ChannelType,PermissionFlagsBits} from 'discord.js';
+import {ChannelType} from 'discord.js';
 import {db,many,oneOrNone} from '@bom/db';
 const guildId=process.env.DISCORD_GUILD_ID??'';
 const json=(v:any)=>typeof v==='string'?JSON.parse(v):v;

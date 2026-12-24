@@ -139,9 +139,7 @@
   font-size: 0.76rem;
 }
 
-.unlinkedPill,
 .enemyPill,
-.bomPill,
 .manualBadge,
 .detectedTag {
   display: inline-block;
@@ -151,19 +149,9 @@
   border: 1px solid var(--cc-border);
 }
 
-.unlinkedPill {
-  border-color: #d8ad44;
-  color: #d8ad44;
-}
-
 .enemyPill {
   border-color: #d9534f;
   color: #d9534f;
-}
-
-.bomPill {
-  border-color: #4aa8d8;
-  color: #4aa8d8;
 }
 
 .manualBadge {
@@ -184,10 +172,6 @@
 
 .guildSelect {
   min-width: 155px;
-}
-
-.customInput {
-  width: 140px;
 }
 
 .resetBtn {

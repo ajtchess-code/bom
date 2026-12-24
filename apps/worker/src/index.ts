@@ -41,9 +41,7 @@ function parseLavalinkAddress(value:string){
   return {url:raw.replace(/\/$/,""),secure:secureEnv,restBase:`${secureEnv?"https":"http"}://${raw.replace(/\/$/,"")}`};
 }
 const lavalink=parseLavalinkEndpoint(lavalinkConfigured);
-const lavalinkUrl=lavalink.url;
 const secure=lavalink.secure;
-const protocol=secure?"https":"http";
 const lavalinkEndpoints=[lavalink,...lavalinkSecondary.map(parseLavalinkEndpoint)];
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]});
@@ -164,13 +162,6 @@ function normalizeQuery(q:string){
 function toInfo(t:any):TrackInfo{
   const i=t.info??{};
   return {encoded:t.encoded,identifier:String(i.identifier??"unknown"),title:String(i.title??"Unknown title"),author:String(i.author??"Unknown artist"),length:Number(i.length??0),uri:i.uri??null,artworkUrl:i.artworkUrl??null,isrc:i.isrc??null,sourceName:String(i.sourceName??"unknown"),isStream:Boolean(i.isStream)};
-}
-function tracksFromResult(result:any):any[]{
-  if(!result)return[];
-  if(result.loadType==="track")return result.data?[result.data]:[];
-  if(result.loadType==="search")return Array.isArray(result.data)?result.data:[];
-  if(result.loadType==="playlist")return result.data?.tracks??[];
-  return[];
 }
 async function setPresence(track?:TrackInfo){
   if(!client.user)return;

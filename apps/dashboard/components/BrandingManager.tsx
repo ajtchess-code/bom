@@ -103,19 +103,6 @@ export default function BrandingManager() {
     setBusy((b) => ({ ...b, [id]: "" }));
     await load();
   }
-  async function applyOnly(id: number) {
-    setBusy((b) => ({ ...b, [id]: "Applying" }));
-    const r = await api(`/api/internal/music/branding/${id}/apply`, { method: "POST", body: "{}" });
-    const j = await r.json().catch(() => null);
-    setBusy((b) => ({ ...b, [id]: "" }));
-    setNotice(
-      r.ok
-        ? j?.bannerApplied === false
-          ? `Worker ${id}: avatar/role applied; Discord did not accept the banner.`
-          : `Worker ${id} branding applied.`
-        : (j?.message ?? `Apply failed (${r.status})`),
-    );
-  }
   async function reset(id: number) {
     if (!confirm(`Restore BOM Music Bot ${id} to its official default logo, banner and color?`)) return;
     setBusy((b) => ({ ...b, [id]: "Restoring" }));

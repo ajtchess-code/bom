@@ -88,7 +88,6 @@ export const membershipCommands=[
       .addRoleOption(o=>o.setName('fifth').setDescription('Fifth linked role').setRequired(false)))
 ];
 
-function xml(v:string){return v.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':'&quot;',"'":'&apos;'}[c]!));}
 function parseJson(v:any,fallback:any){try{return typeof v==='string'?JSON.parse(v):v??fallback;}catch{return fallback;}}
 function validUrl(v:any){try{const u=new URL(String(v??''));return /^https?:$/.test(u.protocol)?u.toString():null;}catch{return null;}}
 async function settings(){await db.query(`INSERT INTO membership_settings(guild_id) VALUES($1) ON CONFLICT DO NOTHING`,[guildId]);return oneOrNone<any>(`SELECT * FROM membership_settings WHERE guild_id=$1`,[guildId]);}

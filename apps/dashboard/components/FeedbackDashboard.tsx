@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { emitToast, usePersistedState } from "@/lib/dashboardQoL";
 
 type Kind = "BUG" | "SUGGESTION" | "FEEDBACK";

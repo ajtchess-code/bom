@@ -41,7 +41,6 @@ span.duty{cursor:default}
 .guildGroup .namesHead{display:flex;align-items:center;gap:8px;margin-top:12px}
 .guildGroup:first-of-type .namesHead{margin-top:2px}
 .namesHead>span:last-child{margin-left:auto;font-weight:600}
-.hostTag{font-size:.65rem;padding:2px 6px;border-radius:999px;background:rgb(127 212 155 / .15);color:#7fd49b;border:1px solid rgb(127 212 155 / .35)}
 /* Officers' private player Rating: a small coloured tile that is also its own picker. */
 .rating{appearance:none;-webkit-appearance:none;flex:none;width:30px;height:22px;padding:0 !important;min-height:0 !important;border-radius:6px;border:1px solid var(--cc-border);background:transparent;color:var(--cc-muted);font:800 .7rem/20px system-ui,sans-serif;text-align:center;text-align-last:center;cursor:pointer}
 .rating[data-rating="S+"]{background:#f5c542;color:#2a1d00;border-color:#f5c542;box-shadow:0 0 8px rgb(245 197 66 / .5)}

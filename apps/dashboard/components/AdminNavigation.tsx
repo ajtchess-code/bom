@@ -162,7 +162,6 @@ export const ADMIN_SECTION_LIST: Section[] = [
 ];
 
 // Kept for older imports: [key, title, description] tuples.
-export const ADMIN_SECTIONS = ADMIN_SECTION_LIST.map((s) => [s.key, s.title, s.description] as const);
 
 export const adminSectionTitle = (key: string) =>
   ADMIN_SECTION_LIST.find((s) => s.key === key)?.title ?? null;

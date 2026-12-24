@@ -4,7 +4,6 @@
  */
 import {db,many} from '@bom/db';
 
-export type IntelligenceScope='wiki'|'sentinel'|'both';
 export const intelligenceLanguages=['en','es','ru','ko','zh','zh-tw','ja','pt','fr','de'] as const;
 export type IntelligenceLanguage=typeof intelligenceLanguages[number];
 export const languageNames:Record<IntelligenceLanguage,string>={en:'English',es:'Spanish',ru:'Russian',ko:'Korean',zh:'Simplified Chinese','zh-tw':'Traditional Chinese',ja:'Japanese',pt:'Portuguese',fr:'French',de:'German'};
