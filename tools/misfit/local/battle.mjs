@@ -28,6 +28,21 @@ export function sentences(line){
  return out;
 }
 
+const englishNumbers='zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ');
+export function numbersMatch(text,output,src){
+ const digits=s=>(s.match(/\d+/g)||[]).join('|');
+ const expected=digits(text),actual=digits(output);
+ if(expected===actual)return true;
+ // Permit written numbers becoming digits, without relaxing checks on
+ // existing coordinates, quantities or headings.
+ if(src!=='en'||!actual)return false;
+ const normalized=text.replace(/\b[a-z]+\b/gi,word=>{
+  const n=englishNumbers.indexOf(word.toLowerCase());
+  return n<0?word:String(n);
+ });
+ return digits(normalized)===actual;
+}
+
 export async function render(line,target,translate,detect,cancelled,spoken){
  const fallback=spoken||sourceOf(line,detect);
  const result=[];
@@ -42,7 +57,7 @@ export async function render(line,target,translate,detect,cancelled,spoken){
    const response=await translate(text,{src_lang:src,tgt_lang:target,max_new_tokens:spoken?96:224,num_beams:1,do_sample:false});
    output=response[0]?.translation_text?.trim();
    if(!output)return '';
-   if((text.match(/\d+/g)||[]).join('|')!==(output.match(/\d+/g)||[]).join('|'))output='⚠ '+text;
+   if(!numbersMatch(text,output,src))output='⚠ '+text;
   }
   result.push(part.line.match(/^\s*/)[0]+output+part.line.match(/\s*$/)[0]);
  }

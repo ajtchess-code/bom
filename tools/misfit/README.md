@@ -79,7 +79,7 @@ A ready caption worker takes priority for new playback in the same channel. An e
 
 Run node --test tools/misfit/*.test.mjs and texlua tools/misfit/leases.lua from the repository root. For drag, resize, opacity and monitor geometry run gcc -fshort-wchar -ffunction-sections -Wl,--gc-sections tools/misfit/windows/placement_test.c -o /tmp/misfit-placement && /tmp/misfit-placement on Linux.
 
-Offline tests exercise language routing, consent, overlapping simulated streams, authenticated loopback requests, buffering, TTL filtering, 100-listener routing, mock dashboard pairing and translated Discord controls. A full workspace build, live Redis and Discord, real local model inference, actual Windows install and game FPS were not tested.
+Offline tests exercise language routing, consent, overlapping simulated streams, authenticated loopback requests, buffering, TTL filtering, 100-listener routing, mock dashboard pairing and translated Discord controls. A full workspace build, live Redis and Discord, actual Windows install and game FPS were not tested.
 
 Before release, pair two users in separate channels, switch one mid-caption, revoke a role and consent, and verify no stale captions cross rooms. Have two captains give opposing orders at once and compare the text, time to first useful caption and final correction against a human listener. Exercise all three translated forms against one test battle and confirm one database change and consistent counts. Compare the same game scene without the app, with startup only and with four active speakers. Record CPU, memory, GPU, average FPS and 1% lows. Sign both executables with an appropriate Windows code-signing certificate for public distribution, embedding the signed client before signing setup.
 
@@ -103,11 +103,19 @@ On Node 24 the engine tries native ONNX first. Containers missing the glibc load
 
 The engine processes one job at a time with single-threaded ONNX sessions. It drops queued requests older than 3.5 seconds and refuses new work when five requests are waiting. More concurrent speakers can increase delay or cause missed phrases. Short callouts, names and mixed languages can be misidentified. There is no paid fallback. Validate latency, memory and recognition with real speakers before a port battle.
 
+## English to Korean
+
+Voice and Apps → Translate share a dedicated local model. On first startup allow about 283 MB of extra disk space and check for `[misfit-local] English to Korean OPUS-MT ready`. No desktop update is required for this change. The engine skips this model if less than 1.5 GiB remains available after loading the shared models. Loading or inference failures fall back to M2M100. Set MISFIT_KOREAN_MODEL=multilingual and restart to use the previous route. No message or recording is sent to the model host.
+
+Model credit goes to [Helsinki-NLP](https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-ko) and [teamwon's quantized ONNX export](https://huggingface.co/teamwon/opus-mt-en-ko-onnx) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). We use the unmodified export and its separate Korean vocabulary. Conversational tone, formality, names and pronouns can vary. Check meaning with bilingual listeners.
+
+For an optional model check after installing local dependencies, run `node tools/misfit/local/check-korean.mjs` from the repository root on a test host. It uses the model cache and may download the export. The default tests run offline.
+
 ## Recognition and translation
 
 The default multilingual speech model is now Whisper Base. On the first restart allow time for its download. Look for the Whisper model name and ready or ready-wasm in the host log. If loading fails, Misfit retries Tiny. Set MISFIT_WHISPER_MODEL=tiny to favor lower latency on constrained hosts, or small to test a larger model with more available resources. Restart after changes. Compare the same calls for recognition, translation, dropped phrases and latency before a battle. The larger models may run too slowly on a shared WebAssembly host.
 
-Spoken language defaults to English, independent of what the listener reads. Designated speakers can override it in Misfit Companion or use Auto for English, Korean, Russian and Spanish. Captions prefer pauses after 1.5 seconds and still split continuous speech at three seconds.
+Spoken language defaults to English, independent of what the listener reads. Designated speakers can override it in Misfit Companion or use Auto for English, Korean, Russian and Spanish. After 800 ms of audio, captions look for 240 ms of quiet so short hesitations stay inside the sentence. At three seconds the worker prefers a recent word break and carries the remaining audio forward. Discord inactivity ends input after 380 ms. A completed caption prompts a fresh role and channel check before publication. The loopback engine streams each finished language independently, with same-language captions and English-to-Korean first. Model processing, queueing, the desktop polling interval and network time still add delay.
 
 Voice and Apps → Translate use the local model without preset commands. If the model changes a sequence of digits, Misfit shows the original sentence with ⚠. For errors, compare the same phrase as a typed message, a same-language voice test and a translated voice test. If only the voice test mishears the words, check the speaker language first. No recordings are needed.
 

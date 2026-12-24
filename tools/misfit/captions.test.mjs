@@ -38,7 +38,8 @@ test('solo test captures first packet, keeps late finals through a pause and rev
   randomUUID:()=>'test',VoiceConnectionStatus:{},entersState:async()=>{},EndBehaviorType:{},
   opus:{name:'mock',OpusEncoder:class{decode(packet){return packet;}}},
   speech,
-  setTimeout(fn){timers.push(fn);return {unref(){}};},
+  setTimeout(fn,ms){fn.delay=ms;timers.push(fn);fn.unref=()=>fn;return fn;},
+  clearTimeout(fn){timers.splice(timers.indexOf(fn),1);},
   joinVoiceChannel(opts){
    assert.equal(opts.selfDeaf,false);guild.members.me.voice=voice;
    return {on(){},destroy(){},receiver:{speaking:new EventEmitter(),subscribe(id){
@@ -59,6 +60,7 @@ test('solo test captures first packet, keeps late finals through a pause and rev
  inputs[0].emit('end');await tick();
  inputs[1].emit('data',Buffer.from([2]));
  sockets[0].text('Gira');
+ assert.equal(timers.length,1);assert.equal(timers[0].delay,20);
  assert.match((await tick()).text,/Captain.*Gira/);
  sockets[1].text('Fuego');sockets[0].text('Viejo');
  const result=await tick();

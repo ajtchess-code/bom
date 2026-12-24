@@ -72,7 +72,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
  function subscribe(r,id){
   if(room!==r||r.inputs.has(id)||!r.byId.has(id))return;
   if(r.channel.members.get(id)?.user?.bot!==false)return;
-  const input=r.voice.receiver.subscribe(id,{end:{behavior:EndBehaviorType.AfterInactivity,duration:780}});
+  const input=r.voice.receiver.subscribe(id,{end:{behavior:EndBehaviorType.AfterInactivity,duration:380}});
   r.inputs.set(id,input);
   let decoder;
   function end(){
@@ -122,7 +122,10 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
       stream=speech(j.lang,text=>{
        if(room!==r||!r.jobs.has(j.key)||!text.trim())return;
        if(r.streams.get(j.key)!==stream&&r.draining.get(j.key)!==stream)return;
-       if((r.lines.get(j.key)?.sequence??0)<=sequence)r.lines.set(j.key,{text,at:Date.now(),sequence});
+       if((r.lines.get(j.key)?.sequence??0)<=sequence){
+        r.lines.set(j.key,{text,at:Date.now(),sequence});
+        wake();
+       }
       },(code)=>{
        if(room!==r||r.streams.get(j.key)!==stream)return;
        r.warning=code===429?'Local captions busy · Dropping stale speech':
@@ -278,9 +281,21 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   }
   await pipe.exec();
  }
+ // Publish through the ordinary role and channel checks, without waiting
+ // for the next 400 ms poll. Coalesce completions and never overlap ticks.
+ let timer,urgent=false;
+ function wake(){
+  if(urgent)return;
+  urgent=true;
+  if(timer){
+   clearTimeout(timer);
+   timer=setTimeout(loop,20);timer.unref();
+  }
+ }
  async function loop(){
+  timer=null;urgent=false;
   try{await tick();}catch{if(room)close(room);retry=Date.now()+5000;console.warn('[misfit] Paused worker',workerId);}
-  setTimeout(loop,room?400:1700).unref();
+  timer=setTimeout(loop,urgent?20:room?400:1700);timer.unref();
  }
  void loop();
  return {playerFor:(cid)=>room?.channel.id===cid?room.player:null,holds:()=>!!room?.player};

@@ -23,7 +23,7 @@ export function downsample(chunks){
 }
 
 async function submit(batch){
- const active=batch.clients.filter(c=>!c.cancelled());
+ let active=batch.clients.filter(c=>!c.cancelled());
  if(!active.length)return;
  try{
   const token=process.env.MISFIT_LOCAL_TOKEN;
@@ -31,19 +31,35 @@ async function submit(batch){
   const port=Number(process.env.MISFIT_LOCAL_PORT);
   const response=await batch.request('http://127.0.0.1:'+port+'/phrase',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body:downsample(batch.chunks),
-   headers:{Authorization:'Bearer '+token,'X-Spoken-Language':batch.spoken,'X-Languages':[...new Set(active.map(c=>c.lang))].join(',')}
+   headers:{Accept:'application/x-ndjson',Authorization:'Bearer '+token,'X-Spoken-Language':batch.spoken,'X-Languages':[...new Set(active.map(c=>c.lang))].join(',')}
   });
   if(!response.ok){for(const c of active)c.done(null,response.status);return;}
+  if(response.headers?.get('content-type')==='application/x-ndjson'){
+   let buffer='';
+   const decoder=new TextDecoder();
+   for await(const chunk of response.body){
+    buffer+=decoder.decode(chunk,{stream:true});
+    let end;
+    while((end=buffer.indexOf('\n'))>=0){
+     const result=JSON.parse(buffer.slice(0,end));buffer=buffer.slice(end+1);
+     const ready=active.filter(c=>Object.hasOwn(result,c.lang));
+     active=active.filter(c=>!Object.hasOwn(result,c.lang));
+     for(const c of ready)c.done(result[c.lang]);
+    }
+   }
+   for(const c of active)c.done(null,503);
+   return;
+  }
   const results=await response.json();
   for(const c of active)c.done(results[c.lang]);
  }catch{for(const c of active)c.done(null,503);}
 }
 export function speech(lang,onText,onError,request=fetch,spoken='auto'){
- let quiet=0,peak=0;
+ let quiet=0,peak=0,breakAt=0;
  let chunks=[],bytes=0,closed=false,ended=false,pending=0,sequence=0,last=0;
  function stop(){closed=true;chunks=[];bytes=0;}
  function flush(){
-  quiet=0;peak=0;
+  quiet=0;peak=0;breakAt=0;
   if(bytes<19200){chunks=[];bytes=0;return;}
   const seq=++sequence,first=chunks[0];
   let batch=batches.get(first);
@@ -73,6 +89,15 @@ export function speech(lang,onText,onError,request=fetch,spoken='auto'){
   const power=energy/Math.max(1,Math.ceil(packet.length/8));
   peak=Math.max(peak,power);
   quiet=peak>1600&&power<Math.max(400,peak*0.003)?quiet+packet.length:0;
-  if(bytes>=288000||bytes>=144000&&quiet>=11520)flush();
+  // Keep brief hesitations inside the same sentence. At the three-second
+  // limit prefer a recent word boundary over splitting an active syllable.
+  if(bytes>=201600&&bytes<=268800&&quiet>=7680)breakAt=chunks.length;
+  if(bytes>=76800&&quiet>=23040){flush();return;}
+  if(bytes>=288000){
+   const tail=breakAt?chunks.splice(breakAt):[];
+   for(const chunk of tail)bytes-=chunk.length;
+   flush();
+   for(const chunk of tail){chunks.push(chunk);bytes+=chunk.length;}
+  }
  }};
 }

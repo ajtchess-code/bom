@@ -1,3 +1,4 @@
+import {koreanModel,routeTranslation} from './korean.mjs';
 import {render} from './battle.mjs';
 import {loadRuntime,modelOptions} from './runtime.mjs';
 import {fileURLToPath} from 'node:url';
@@ -47,7 +48,8 @@ export function languagePrefix(config,spoken){
 
 export async function createEngine(progress){
  progress('installing');
- const {library:{pipeline,env},runtime}=await dependencies();
+ const {library,runtime}=await dependencies();
+ const {pipeline,env}=library;
  console.info('[misfit-local] ONNX backend',runtime);
  env.cacheDir=join(process.cwd(),'data','misfit-models');
  const options=modelOptions(runtime);
@@ -68,8 +70,21 @@ export async function createEngine(progress){
  const automatic=languagePrefix(config);
  const fixed=new Map([...languages].map(code=>[code,languagePrefix(config,code)]));
  progress('translation');
- const translate=await pipeline('translation','Xenova/m2m100_418M',options);
- async function infer(audio,targets,cancelled=()=>false,spoken){
+ const general=await pipeline('translation','Xenova/m2m100_418M',options);
+ let translate=general;
+ const memory=process.availableMemory?.();
+ if(process.env.MISFIT_KOREAN_MODEL==='multilingual'||(memory!==undefined&&memory<1536*1024*1024)){
+  console.info('[misfit-local] Korean using multilingual model due to configuration or available memory');
+ }else{
+  try{
+   const korean=await koreanModel(library,options);
+   translate=routeTranslation(general,korean);
+   console.info('[misfit-local] English to Korean OPUS-MT ready');
+  }catch(error){
+   console.warn('[misfit-local] Korean model unavailable. Using multilingual model.',String(error.message).slice(0,160));
+  }
+ }
+ async function infer(audio,targets,cancelled=()=>false,spoken,emit){
   const {ids,force}=fixed.get(spoken)??automatic;
   const {input_features}=await asr.processor(audio);
   const output=await asr.model.generate({inputs:input_features,decoder_input_ids:[config.decoder_start_token_id],
@@ -79,10 +94,13 @@ export async function createEngine(progress){
   const line=asr.tokenizer.decode(tokens.slice(4),{skip_special_tokens:true}).trim();
   const results={};
   if(!line||!languages.has(src))return results;
-  for(const lang of targets){
+  // Deliver the transcript and the fast bilingual path before slower decodes.
+  const rank=lang=>lang===src?0:src==='en'&&lang==='ko'?1:2;
+  for(const lang of [...targets].sort((a,b)=>rank(a)-rank(b))){
    if(cancelled())break;
    if(!languages.has(lang))continue;
    results[lang]=src===lang?line:await render(line,lang,translate,detect,cancelled,src);
+   if(!cancelled())emit?.(lang,results[lang]);
   }
   return results;
  }
