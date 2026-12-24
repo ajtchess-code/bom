@@ -50,9 +50,16 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "rules",
     title: "Server Rules",
-    description: "Write the rules that the bot posts, each with a short and a full version",
+    description: "Everyone sees the short version of a rule. The full rule folds out when someone clicks it",
     group: "Members & community",
     keywords: ["rules", "server rules", "guild rules", "conduct"],
+  },
+  {
+    key: "donations",
+    title: "Donations",
+    description: "Hosting days left, donors and PayPal, as shown in the links panel in Discord",
+    group: "Members & community",
+    keywords: ["donation", "donate", "donor", "paypal", "hosting", "host", "money", "links panel"],
   },
   {
     key: "roles",

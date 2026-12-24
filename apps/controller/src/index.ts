@@ -32,6 +32,7 @@ import {handleReplayReview} from './replayClips.js';
 import {handleAllianceInteraction} from './alliance.js';
 import {installChangelog} from './changelog.js';
 import {installGuildLinks} from './guildLinks.js';
+import {handleDonation,installDonations} from './donations.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
 import {
@@ -85,7 +86,8 @@ installDashboardRoleAudit(client,guildId!);
 installEventTool(client,guildId!);
 installMembership(client,{afterDeskMove:async(channelId:string)=>{const rooms=await many<RoomRow>('SELECT * FROM music_rooms WHERE guild_id=$1 AND text_channel_id=$2',[guildId,channelId]);for(const room of rooms)await refreshPanel(room,true);}});
 installCommunity(client);
-installGuildLinks(client);
+installGuildLinks(client,guildId);
+installDonations(client,guildId,pbDashboardUrl);
 installPBInvitations(client,async(interaction,battleId)=>pbOpenForm(interaction,battleId));
 
 installRecruitment(client);
@@ -1118,9 +1120,10 @@ client.on("interactionCreate",async interaction=>{
     const dmSafeFlags=(extra=0)=>interaction.guildId?(MessageFlags.Ephemeral|extra):extra;
     if(interaction.isButton()&&/^pb:(auto|all):/.test(interaction.customId)){const [,action,id]=interaction.customId.split(':');let focus=id;if(action==='all'){const list=await wosbApi('/port-battles',interaction.user.id).catch(()=>[]);focus=(Array.isArray(list)?list:[]).filter((b:any)=>b.status==='OPEN').sort((a:any,b:any)=>String(a.starts_at??'').localeCompare(String(b.starts_at??'')))[0]?.id;if(!focus)return void await interaction.reply({content:'There are no open port battles right now.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})});}return void await pbOpenForm(interaction,focus!);}
     if(interaction.isRepliable()&&'customId' in interaction&&String((interaction as any).customId).startsWith('pbprefs'))return void await interaction.reply({content:'Saved ships per rate are gone. You now choose your roles each time you sign up: press **Sign up** on a battle.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
-    const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:'));
+    const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:')||cid.startsWith('donate:'));
     if(interaction.guildId!==guildId&&!allowDm)return;
     if(interaction.isStringSelectMenu()&&cid.startsWith('courier:claim:'))return void await pickUp(interaction,wosbApi,pbDashboardUrl());
+    if(await handleDonation(interaction,client,guildId,pbDashboardUrl()))return;
     if(await handleAllianceInteraction(interaction))return;
     if(await handleReplayReview(interaction,redis as any,pbDashboardUrl()))return;
     if(await handleEventDonationRequests(interaction))return;

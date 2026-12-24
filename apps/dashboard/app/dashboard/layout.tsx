@@ -12,7 +12,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const accessResponse = await internalFetch("/v1/access");
   if (accessResponse.status === 401 || accessResponse.status === 403) redirect("/?auth=member");
   const access = accessResponse.ok ? await accessResponse.json() : { dashboardAdmin: false };
-  const leader = Boolean(access.access?.roles?.includes(ALLIANCE.leader));
+  // Alliance Self-Service: leaders and officers for their own guild, admins for every guild.
+  const leader = Boolean(access.dashboardAdmin || [ALLIANCE.leader, ALLIANCE.officer].some((r) => access.access?.roles?.includes(r)));
   if (access.guestOnly)
     return (
       <div className="pbAlliedShell">

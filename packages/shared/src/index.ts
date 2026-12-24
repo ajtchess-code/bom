@@ -206,3 +206,4 @@ export * from './wikiCopy.js';
 export * from './winterEvent.js';
 export * from './messageText.js';
 export * from './serverRules.js';
+export * from './hosting.js';

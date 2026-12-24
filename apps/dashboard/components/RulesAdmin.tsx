@@ -44,10 +44,6 @@ export default function RulesAdmin({ initial, channels }: { initial: Data; chann
 
   return (
     <div className={s.page}>
-      <header>
-        <h1>Server Rules</h1>
-        <p>Everyone sees the title and the short version. The full rule folds out when someone clicks it.</p>
-      </header>
       <div className={s.columns}>
         <div className={s.form}>
           <div className={s.top}>

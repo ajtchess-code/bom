@@ -11,6 +11,7 @@ import {checkAssignableRoles,discord} from './roleAssign.js';
 import {invalidateAuthzCache} from './authz.js';
 import {placeBelow} from './customization.js';
 import {nicknameBase} from './prefixHygiene.js';
+import {profiles,restoreLogos,setInvite,setLogo} from './allianceProfile.js';
 
 type Guild={roleId:string;prefix:string};
 const fail=(message:string,status=409)=>Object.assign(new Error(message),{statusCode:status});
@@ -126,6 +127,7 @@ async function removeGuild(guildId:string,job:string,plan:Awaited<ReturnType<typ
     }
     await discord(`/guilds/${guildId}/roles/${guild.roleId}`,{method:'DELETE',reason}).catch((e:any)=>{if(e.status!==404)throw e;});
     await db.query(`DELETE FROM guild_prefix_rules WHERE guild_id=$1 AND role_id=$2`,[guildId,guild.roleId]);
+    await db.query(`DELETE FROM alliance_guild_profiles WHERE guild_id=$1 AND role_id=$2`,[guildId,guild.roleId]);
     await db.query(`DELETE FROM role_connections WHERE guild_id=$1 AND source_role_id=$2`,[guildId,guild.roleId]);
     await db.query(`UPDATE role_connections SET destination_role_ids=destination_role_ids-$2::text WHERE guild_id=$1 AND destination_role_ids ? $2::text`,[guildId,guild.roleId]);
     await db.query(`UPDATE alliance_requests SET status='CANCELLED',decided_at=NOW() WHERE guild_id=$1 AND role_id=$2 AND status='PENDING'`,[guildId,guild.roleId]);
@@ -148,7 +150,7 @@ export function recentMembers(guildId:string,fresh=false){
   const list=everyone(guildId);people.set(guildId,{at:Date.now(),list});list.catch(()=>people.delete(guildId));return list;
 }
 
-export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdmin,userId}:{guildId:string;requireMember:any;requireAdmin:any;userId:(req:any)=>string}){
+export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdmin,userId,isAdmin}:{guildId:string;requireMember:any;requireAdmin:any;userId:(req:any)=>string;isAdmin:(uid:string)=>Promise<boolean>}){
   const answer=(run:(req:any,reply:any)=>Promise<any>)=>async(req:any,reply:any)=>{
     try{return await run(req,reply);}
     catch(e:any){
@@ -191,13 +193,35 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
     return {ok:true,job};
   }));
 
-  // Alliance leaders, for their own guild.
+  // Alliance leaders and officers, for their own guild. Dashboard admins can help every guild with its invite and logo.
+  const helped=async(req:any,roles:string[])=>{
+    const allied=await allianceGuilds(guildId);
+    if(await isAdmin(userId(req)))return allied;
+    return roles.includes(ALLIANCE.leader)||roles.includes(ALLIANCE.officer)?allied.filter(g=>roles.includes(g.roleId)):[];
+  };
+  const profileOf=async(req:any)=>{
+    const roleId=role.parse(req.params.roleId),me=await discord(`/guilds/${guildId}/members/${userId(req)}`),guild=(await helped(req,(me.roles??[]).map(String))).find(g=>g.roleId===roleId);
+    if(!guild)throw fail('Only leaders and officers of this guild can change this.',403);
+    return {roleId,tag:tagOf(guild.prefix)};
+  };
+  void restoreLogos(guildId).catch(e=>app.log?.warn?.({err:e},'guild logos could not be restored'));
+  app.put('/v1/alliance/self/:roleId/invite',answer(async(req,reply)=>{
+    if(!(await requireMember(req,reply))?.member)return;
+    const b=z.object({invite:z.string().max(200)}).parse(req.body??{});return setInvite(guildId,await profileOf(req),userId(req),b.invite);
+  }));
+  app.put('/v1/alliance/self/:roleId/logo',{bodyLimit:12_000_000},answer(async(req,reply)=>{
+    if(!(await requireMember(req,reply))?.member)return;
+    const guild=await profileOf(req),data=z.object({data:z.string().max(11_500_000).nullable()}).parse(req.body??{}).data;
+    const m=data===null?null:/^data:image\/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(data);if(data!==null&&!m)throw fail('Use a PNG, JPEG or WebP picture.',400);
+    return setLogo(guildId,guild,userId(req),m?Buffer.from(m[1]!,'base64'):null);
+  }));
   app.get('/v1/alliance/self',answer(async(req,reply)=>{
     if(!(await requireMember(req,reply))?.member)return;
-    const me=await discord(`/guilds/${guildId}/members/${userId(req)}`),mine=ledGuilds((me.roles??[]).map(String),await prefixes(guildId));
-    if(!mine.length)return reply.code(403).send({error:'alliance_leader_required',message:'This page is for alliance leaders who have the role of their guild.'});
-    const members=await recentMembers(guildId);
-    return {me:userId(req),guilds:mine.map(g=>({...g,members:members.filter(m=>!m.user?.bot&&(m.roles??[]).includes(g.roleId)).map(m=>({id:String(m.user.id),name:nameOf(m),username:String(m.user.username??''),avatar:avatarOf(m),leader:m.roles.includes(ALLIANCE.leader),officer:m.roles.includes(ALLIANCE.officer)})).sort((a,b)=>a.name.localeCompare(b.name))}))};
+    const me=await discord(`/guilds/${guildId}/members/${userId(req)}`),roles=(me.roles??[]).map(String),led=ledGuilds(roles,await prefixes(guildId)),help=await helped(req,roles);
+    const mine=[...help,...led.filter(g=>!help.some(h=>h.roleId===g.roleId))];
+    if(!mine.length)return reply.code(403).send({error:'alliance_leader_required',message:'This page is for alliance leaders and officers who have the role of their guild.'});
+    const [members,shown]=await Promise.all([recentMembers(guildId),profiles(guildId)]),none={invite:'',inviteName:null,logo:null};
+    return {me:userId(req),guilds:mine.map(g=>({...g,leads:led.some(l=>l.roleId===g.roleId),helps:help.some(h=>h.roleId===g.roleId),...(shown.get(g.roleId)??none),members:members.filter(m=>!m.user?.bot&&(m.roles??[]).includes(g.roleId)).map(m=>({id:String(m.user.id),name:nameOf(m),username:String(m.user.username??''),avatar:avatarOf(m),leader:m.roles.includes(ALLIANCE.leader),officer:m.roles.includes(ALLIANCE.officer)})).sort((a,b)=>a.name.localeCompare(b.name))}))};
   }));
   app.post('/v1/alliance/self',answer(async(req,reply)=>{
     if(!(await requireMember(req,reply))?.member)return;
