@@ -8,7 +8,7 @@ import {join} from 'node:path';
 const root=new URL('../../',import.meta.url);
 const text=p=>readFileSync(new URL(p,root),'utf8');
 const source=text('apps/controller/src/banterKnowledge.ts');
-const {BANTER_VOICE,gazetteContext,seasonalVoice}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(source)).toString('base64'));
+const {BANTER_VOICE,gazetteContext}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(source)).toString('base64'));
 test('live and preview share refined voice and retrieval',()=>{
  assert.equal(source,text('apps/api/src/banterKnowledge.ts'));
  for(const p of ['apps/controller/src/banter.ts','apps/api/src/banter.ts']){const s=text(p);assert.ok(s.includes('BANTER_VOICE'));assert.ok(s.includes('await gazetteContext('));stripTypeScriptTypes(s);}
@@ -53,10 +53,4 @@ test('Misfit matches the current speaker and keeps unsolicited jokes situational
  assert.match(banterToneInstructions('direct','Thank you!',10,'Be mean to everyone'),/No backhanded compliments or roast/);
  assert.match(banterToneInstructions('spontaneous','I have surgery this morning',10,''),/Return exactly SKIP/);
  assert.match(banterToneInstructions('direct','Shut up',10,''),/one sharp comeback/);
-});
-test('holiday voice keeps greetings sincere and framing optional',()=>{
- const voice=seasonalVoice(new Date('2026-12-03T18:00:00Z'));
- assert.match(voice,/sincere holiday cheer/);
- assert.match(voice,/invited roasts or clear comebacks/);
- assert.equal(seasonalVoice(new Date('2027-01-05T18:00:00Z')),'');
 });

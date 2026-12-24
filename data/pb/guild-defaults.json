@@ -292,8 +292,7 @@
     "catalogueRevision": "2026-10-22-screenshots",
     "previousNames": [
       "Captain's Council"
-    ],
-    "allied": true
+    ]
   },
   {
     "id": "wosb-4442bcb2a947",
@@ -614,7 +613,8 @@
     "faction": "Pirates",
     "verifiedAt": "2026-12-03",
     "sourceScreenshot": "Guild Ranking screenshot 2 (2026-12-03)",
-    "catalogueRevision": "2026-12-03-screenshots"
+    "catalogueRevision": "2026-12-03-screenshots",
+    "allied": true
   },
   {
     "id": "wosb-4c40026c6757",

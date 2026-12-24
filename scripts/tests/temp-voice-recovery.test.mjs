@@ -41,4 +41,10 @@ test('every message in the thread channel gets a thread, also from bots, and oth
  await handleMessage('guild',message({system:true}));await handleMessage('guild',message({hasThread:true}));await handleMessage('guild',message({channelId:'5'}));await handleMessage('guild',message({cleanContent:'x'.repeat(500)}));
  assert.deepEqual(made.slice(0,2),['Captain Kai — Hello there','News']);assert.equal(made.length,3);assert.ok(made[2].length<=100);
 });
+test('Hall of Salt: both reactions on every message, and a thread',async()=>{
+ const got=[],threads=[],emojis=[{id:'1',name:'Salty'},{id:'1547037051214500052',name:'litefootz'}];
+ const message=o=>({guildId:'guild',channelId:'1535016999779041451',system:false,hasThread:false,cleanContent:'ouch',author:{username:'kai',bot:true},member:null,guild:{emojis:{cache:{find:f=>emojis.find(f)}}},react:async e=>{got.push(e.id??e);},startThread:async x=>threads.push(x.name),...o});
+ await handleMessage('guild',message({}));await handleMessage('guild',message({channelId:'5'}));await handleMessage('guild',message({system:true}));
+ assert.deepEqual(got,['1','1547037051214500052']);assert.deepEqual(threads,['kai — ouch']);
+});
 test.after(()=>pg.close());

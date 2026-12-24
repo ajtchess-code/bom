@@ -1,13 +1,11 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import ChristmasDecor from "./ChristmasDecor";
 import "./CommunityOperations.css";
 export default function AllianceDashboardShell({ children, season = null, leader = false }: { children: React.ReactNode; season?: "christmas" | null; leader?: boolean }) {
   const path = usePathname();
   return (
     <div className="allianceShell">
-      {season === "christmas" && <ChristmasDecor />}
       <header>
         <Link href="/dashboard/port-battles">
           <b>Band of Misfits · Alliance Dashboard</b>

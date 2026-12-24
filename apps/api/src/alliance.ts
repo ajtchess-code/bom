@@ -63,6 +63,12 @@ export function copyOf(template:any,templatePrefix:string,tag:string){
   return {name:(old&&name.includes(old)?name.replace(old,tag):tag).slice(0,100),permissions:String(template.permissions??'0'),hoist:Boolean(template.hoist),mentionable:Boolean(template.mentionable),
     ...(template.colors?{colors:template.colors}:{color:Number(template.color??0)}),...(template.unicode_emoji?{unicode_emoji:template.unicode_emoji}:{})};
 }
+/** The port battle catalogue marks allied guilds too. Keep it in step when a guild joins or leaves. */
+export async function markAllied(guildId:string,tag:string,allied:boolean){
+  await db.query(`UPDATE pb_discord_settings SET guild_catalog=(SELECT COALESCE(jsonb_agg(CASE WHEN upper(g->>'tag')=upper($2::text) THEN g||jsonb_build_object('allied',$3::boolean) ELSE g END ORDER BY n),'[]'::jsonb) FROM jsonb_array_elements(guild_catalog) WITH ORDINALITY x(g,n))
+    || CASE WHEN $3::boolean AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(guild_catalog) g WHERE upper(g->>'tag')=upper($2::text)) THEN jsonb_build_array(jsonb_build_object('tag',$2::text,'allied',true)) ELSE '[]'::jsonb END,updated_at=NOW()
+    WHERE guild_id=$1 AND jsonb_typeof(guild_catalog)='array'`,[guildId,tag,allied]);
+}
 async function addGuild(guildId:string,actor:string,tag:string){
   const prefix=`[${tag}]`,[rules,roles]=await Promise.all([prefixes(guildId),discord(`/guilds/${guildId}/roles`)]);
   if(rules.some(r=>r.prefix.toLowerCase()===prefix.toLowerCase()))throw fail(`${prefix} is already in use.`);
@@ -94,6 +100,7 @@ async function addGuild(guildId:string,actor:string,tag:string){
     // Leave nothing half made.
     await discord(`/guilds/${guildId}/roles/${roleId}`,{method:'DELETE',reason:'The new guild could not be set up'}).catch(()=>{});throw e;
   }
+  await markAllied(guildId,tag,true).catch(e=>console.warn('[alliance] the guild catalogue was not updated',e.message));
   return {roleId,prefix,name:copy.name};
 }
 
@@ -126,6 +133,7 @@ async function removeGuild(guildId:string,job:string,plan:Awaited<ReturnType<typ
       const other=rules.find(r=>r.roleId!==guild.roleId&&(member.roles??[]).includes(r.roleId)),base=nicknameBase(nameOf(member),rules.map(r=>r.prefix));
       await discord(`/guilds/${guildId}/members/${member.user.id}`,{method:'PATCH',body:JSON.stringify({nick:(other?`${other.prefix} ${base}`:base).slice(0,32)}),reason}).catch(()=>{});
     }
+    await markAllied(guildId,tagOf(guild.prefix),false).catch(e=>console.warn('[alliance] the guild catalogue was not updated',e.message));
     await note('DONE');
   }catch(e:any){await note('FAILED',String(e?.message??e).slice(0,300)).catch(()=>{});}
   finally{invalidateAuthzCache();}

@@ -7,14 +7,13 @@ const PROBLEMS: Record<string, string> = {
   service: "The dashboard is still starting up. Wait a minute, then sign in again.",
 };
 
-export default function LoginPage({ christmas, signedIn, problem, siteUrl, wikiUrl }: { christmas: boolean; signedIn: boolean; problem: string; siteUrl: string; wikiUrl: string }) {
+export default function LoginPage({ signedIn, problem, siteUrl, wikiUrl }: { signedIn: boolean; problem: string; siteUrl: string; wikiUrl: string }) {
   return (
-    <main className={styles.deck} data-christmas={christmas || undefined}>
+    <main className={styles.deck}>
       <div className={styles.backdrop} />
-      {christmas && <div className={styles.snowLayer} aria-hidden="true" />}
       <header className={styles.header}>
         <a href={siteUrl} aria-label="Band of Misfits">
-          <img src={christmas ? "/branding/christmas/crest-small.webp" : "/branding/defaults/crest-small.webp"} alt="" />
+          <img src="/branding/defaults/crest-small.webp" alt="" />
           <span className={styles.brandText}>
             <strong>Band of Misfits</strong>
           </span>
@@ -22,7 +21,7 @@ export default function LoginPage({ christmas, signedIn, problem, siteUrl, wikiU
       </header>
       <section className={styles.content}>
         <div className={styles.card}>
-          <h1>{christmas ? "Merry Christmas, Misfits." : "Welcome aboard, Misfits."}</h1>
+          <h1>Welcome aboard, Misfits.</h1>
           <p>Sign up for port battles, plan the fight and keep your captain profile current.</p>
           {problem && (
             <p className={styles.problem} role="alert">

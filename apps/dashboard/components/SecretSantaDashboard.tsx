@@ -389,7 +389,7 @@ export default function SecretSantaDashboard({
       await Promise.all([refreshAdmin(selectedEventId), refreshMember()]);
       if (action === "publish") showNotice("ok", "Discord Secret Santa card queued for publishing.");
       else if (action === "match")
-        showNotice("ok", `Matched ${res.matched} participants! DMs are being delivered by Jolly Misfit.`);
+        showNotice("ok", `Matched ${res.matched} participants! DMs are being delivered by Misfit.`);
       else if (action === "remind")
         showNotice("ok", "Gift reminders queued for Santas who haven't marked their gift sent.");
       else if (action === "retry-dms")
@@ -476,7 +476,7 @@ export default function SecretSantaDashboard({
       setReassignChoice("");
       setReassignCustomId("");
       await refreshAdmin(selectedEventId);
-      showNotice("ok", "Match reassigned! Jolly Misfit is DMing the Backup Elf their new recipient.");
+      showNotice("ok", "Match reassigned! Misfit is DMing the Backup Elf their new recipient.");
     } catch (err: any) {
       showNotice("err", err.message);
     } finally {
@@ -524,17 +524,17 @@ export default function SecretSantaDashboard({
       <section className="ssHero">
         <img
           className="ssHeroAvatar"
-          src="/branding/christmas/jolly-misfit-avatar.webp"
-          alt="Jolly Misfit"
+          src="/branding/defaults/misfit.webp"
+          alt="Misfit"
           width={82}
           height={82}
         />
         <div className="ssHeroInfo">
-          <span className="eyebrow">JOLLY MISFIT · CHRISTMAS EXCHANGE</span>
+          <span className="eyebrow">MISFIT · GIFT EXCHANGE</span>
           <h1>{event ? event.title : "BOM Secret Santa"}</h1>
           <p>
             {event?.description ||
-              "Anonymous guild Secret Santa powered by Jolly Misfit. Share your wishlist privately with your Secret Santa — on Discord or right here on the Dashboard."}
+              "Anonymous guild Secret Santa powered by Misfit. Share your wishlist privately with your Secret Santa — on Discord or right here on the Dashboard."}
           </p>
           <div className="ssMetaRow">
             {event && <span className={statusBadgeClass(event.status)}>{statusLabel(event.status)}</span>}
@@ -598,7 +598,7 @@ export default function SecretSantaDashboard({
               <h2>No Active Secret Santa Yet</h2>
             </div>
             <p className="uiMuted">
-              Jolly Misfit is still polishing the sleigh. Once Officers open a Secret Santa exchange, you'll be
+              Misfit is still polishing the sleigh. Once Officers open a Secret Santa exchange, you'll be
               able to join here or in Discord with <code>/secret-santa</code>.
             </p>
             {isAdmin && (
@@ -765,7 +765,7 @@ export default function SecretSantaDashboard({
                   <form className="ssForm" onSubmit={handleSaveWishlist}>
                     {event.status === "MATCHED" && (
                       <p className="uiMuted" style={{ margin: 0 }}>
-                        Matches are drawn! You can still update your wishlist — Jolly Misfit will privately
+                        Matches are drawn! You can still update your wishlist — Misfit will privately
                         notify your Secret Santa when you save.
                       </p>
                     )}
@@ -1300,7 +1300,7 @@ export default function SecretSantaDashboard({
                     </div>
                     <p className="uiMuted" style={{ margin: 0 }}>
                       Transfer an active Santa's recipient to an unassigned Backup Elf without spoiling the
-                      recipient's name to you. Jolly Misfit will DM the Backup Elf automatically.
+                      recipient's name to you. Misfit will DM the Backup Elf automatically.
                     </p>
                     <form className="ssForm" onSubmit={handleReassign}>
                       <label>

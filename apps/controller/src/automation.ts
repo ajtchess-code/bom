@@ -37,7 +37,10 @@ function hasHumanMembers(channel:any){return channel?.members?.some?.((m:GuildMe
 /** Joining one of these creates a room. Each hub's rooms sit under it, with its permissions. */
 export const JOIN_TO_CREATE_CHANNEL_IDS=['1554170868555448350','1573277133030035646'];
 /** Every message here gets its own thread, whoever sent it. */
-export const THREAD_EVERY_MESSAGE=new Set(['1546259650788335617']);
+export const HALL_OF_SALT='1535016999779041451';
+export const THREAD_EVERY_MESSAGE=new Set(['1546259650788335617',HALL_OF_SALT]);
+/** Reactions that every message in a channel gets: the name of a server emoji, or the emoji's ID. */
+export const REACT_EVERY_MESSAGE:Record<string,string[]>={[HALL_OF_SALT]:['salty','1547037051214500052']};
 const ROOM_LIMIT=99;
 const EMPTY_DELAY_MS=15*60*1000;
 async function fixedRule(guildId:string,hub:string){
@@ -131,6 +134,10 @@ async function handleMessage(guildId:string,message:Message){
     const author=message.member?.displayName??message.author.globalName??message.author.username,text=message.cleanContent.replace(/\s+/g,' ').trim();
     await message.startThread({name:safeChannelName(`${author}${text?` — ${text}`:''}`,false),autoArchiveDuration:4320,reason:'BOM thread for every message'})
       .catch(error=>console.warn(`[automation:thread] failed in ${message.channelId}: ${error?.message??error}`));
+  }
+  if(!message.system)for(const wanted of REACT_EVERY_MESSAGE[message.channelId]??[]){
+    const emoji=message.guild?.emojis.cache.find(e=>e.id===wanted||e.name?.toLowerCase()===wanted);
+    await message.react(emoji??wanted).catch(error=>console.warn(`[automation:reaction] ${wanted} failed in ${message.channelId}: ${error?.message??error}`));
   }
   const rule=await oneOrNone<any>(`SELECT * FROM channel_automation_rules WHERE guild_id=$1 AND channel_id=$2 AND enabled=TRUE LIMIT 1`,[guildId,message.channelId]);
   if(!rule||!messageMatchesRule(message,rule))return;

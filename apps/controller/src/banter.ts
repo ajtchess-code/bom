@@ -1,4 +1,4 @@
-import {BANTER_VOICE,gazetteContext,seasonalVoice} from './banterKnowledge.js';
+import {BANTER_VOICE,gazetteContext} from './banterKnowledge.js';
 import {wikiFactsContext} from './wikiFacts.js';
 import {MessageFlags,SlashCommandBuilder,PermissionFlagsBits,type Client,type Message,type ChatInputCommandInteraction} from 'discord.js';
 import {oneOrNone,db} from '@bom/db';
@@ -101,7 +101,7 @@ async function contextFor(message:Message,limit:number,s:BanterSettings){
 async function generate(settings:BanterSettings,mode:BanterMode,input:string,triggeringText:string,sensitivity:'public'|'private'='private',askerId=''){
   if(Date.now()<apiCoolingDownUntil)return null;
   const knowledge=await gazetteContext(input)+(askerId?await wikiFactsContext(triggeringText??'',askerId):'');
-  const res=await openAIResponse({feature:'banter',sensitivity,model,instructions:BANTER_VOICE+seasonalVoice()+banterToneInstructions(mode,triggeringText,settings.aggression,settings.custom_instructions),input:input+knowledge,maxOutputTokens:320,timeoutMs:11_000});
+  const res=await openAIResponse({feature:'banter',sensitivity,model,instructions:BANTER_VOICE+banterToneInstructions(mode,triggeringText,settings.aggression,settings.custom_instructions),input:input+knowledge,maxOutputTokens:320,timeoutMs:11_000});
   if(!res){apiCoolingDownUntil=Date.now()+15_000;return null;}
   return cleanOutput(res.text);
 }

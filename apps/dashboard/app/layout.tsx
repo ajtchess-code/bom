@@ -2,7 +2,6 @@ import "./globals.css";
 import "./ui.css";
 import "./studio.css";
 import type { Metadata } from "next";
-import { seasonFor } from "@bom/shared";
 
 export const metadata: Metadata = {
   title: { default: "Band of Misfits", template: "%s · Band of Misfits" },
@@ -22,7 +21,7 @@ const themeBootstrap = `(()=>{try{const saved=localStorage.getItem("bom:theme");
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-season={seasonFor(new Date(), process.env.BOM_SEASON) ?? undefined} suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
       </head>

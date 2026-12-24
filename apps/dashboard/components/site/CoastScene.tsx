@@ -51,25 +51,23 @@ function Ship({ x, y, s, far = false }: { x: number; y: number; s: number; far?:
   );
 }
 
-function Hut({ x, y, s = 1, snow }: { x: number; y: number; s?: number; snow: boolean }) {
+function Hut({ x, y, s = 1 }: { x: number; y: number; s?: number }) {
   return (
     <g transform={`translate(${x} ${y}) scale(${s})`}>
       <rect x="-30" y="-34" width="60" height="34" fill="#6f4a2c" /><rect x="-30" y="-34" width="14" height="34" fill="#543620" />
       <path fill="#a8452c" d="M-42 -32L0 -72L42 -32Z" /><path fill="#7f3020" d="M-42 -32L0 -72L-10 -32Z" />
-      {snow && <path fill="#eef4fb" d="M-36 -38L0 -73L36 -38Q26 -44 18 -46Q8 -54 0 -54Q-10 -52 -18 -46Q-28 -46 -36 -38Z" />}
       <path fill="#2a180e" d="M-7 0V-16a7 7 0 0 1 14 0V0Z" /><rect x="14" y="-24" width="9" height="9" fill="#ffcf7a" />
     </g>
   );
 }
 
-function Tower({ x, y, h, snow }: { x: number; y: number; h: number; snow: boolean }) {
+function Tower({ x, y, h }: { x: number; y: number; h: number }) {
   return (
     <g transform={`translate(${x} ${y})`}>
       <rect x="-19" y={-h} width="38" height={h} fill="#7c8592" /><rect x="-19" y={-h} width="12" height={h} fill="#5c6572" />
       {Array.from({ length: Math.floor(h / 18) }, (_, i) => <path key={i} stroke="#525a67" strokeWidth="1.6" d={`M${i % 2 ? -4 : 4} ${-h + 16 + i * 18}h12`} />)}
       <path fill="#6a7380" d={`M-26 ${-h - 4}h52v12h-52z`} />
       {[-26, -10, 6, 18].map((b) => <rect key={b} x={b} y={-h - 14} width="8" height="11" fill="#6a7380" />)}
-      {snow && <path fill="#eef4fb" d={`M-27 ${-h - 14}h10v4h-10zM-11 ${-h - 14}h10v4h-10zM5 ${-h - 14}h10v4H5zM17 ${-h - 14}h10v4H17zM-26 ${-h - 4}h52v3q-26 5 -52 0z`} />}
       <rect x="-4" y={-h + 22} width="8" height="18" rx="4" fill="#ffb54a" />
       <circle cx="0" cy={-h - 22} r="22" fill="#ff8a3a" opacity=".25" />
       <path fill="#ff9d3f" d={`M-7 ${-h - 14}q-3 -11 7 -22q10 11 7 22z`} /><path fill="#ffe09a" d={`M-3 ${-h - 14}q-1 -7 3 -12q5 6 3 12z`} />
@@ -78,7 +76,7 @@ function Tower({ x, y, h, snow }: { x: number; y: number; h: number; snow: boole
 }
 
 
-export default function CoastScene({ view = "0 0 1600 560", snow = false, className, label }: { view?: string; snow?: boolean; className?: string; label?: string }) {
+export default function CoastScene({ view = "0 0 1600 560", className, label }: { view?: string; className?: string; label?: string }) {
   const id = useId().replaceAll(":", "");
   return (
     <svg className={className} viewBox={view} preserveAspectRatio="xMidYMax slice" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
@@ -91,7 +89,6 @@ export default function CoastScene({ view = "0 0 1600 560", snow = false, classN
       {Array.from({ length: 90 }, (_, i) => <circle key={i} cx={num(rand(i) * 1600)} cy={num(rand(i + 200) * 230)} r={num(0.6 + rand(i + 400) * 1.1)} fill="#f4ead0" opacity={num(0.3 + rand(i + 600) * 0.6)} />)}
       <circle cx="640" cy="130" r="150" fill={`url(#${id}m)`} /><circle cx="640" cy="130" r="38" fill="#f3e3bb" /><path fill="#e0cb9c" d="M626 112a8 8 0 1 0 .1 0zM652 136a6 6 0 1 0 .1 0zM636 148a4 4 0 1 0 .1 0z" />
       <path fill="#2b4560" d="M470 412L560 346L606 366L690 282L742 322L800 262L872 330L926 296L1000 352L1080 318L1170 372L1260 340L1600 388V430H470Z" />
-      {snow && <path fill="#dfe9f4" opacity=".8" d="M690 282L668 306L688 302L704 312L718 303ZM800 262L772 294L796 286L812 298L832 294ZM926 296L908 312L928 308L944 314Z" />}
 
       <rect y="400" width="1600" height="160" fill={`url(#${id}w)`} />
       <path fill="#f3e3bb" opacity=".35" d="M612 404h56v3h-56zM600 414h74v3h-74zM618 425h52v3h-52zM596 438h88v3h-88zM622 452h44v3h-44z" />
@@ -106,16 +103,16 @@ export default function CoastScene({ view = "0 0 1600 560", snow = false, classN
       <path fill="#0a1c2e" d="M0 534q60 -12 120 0t120 0t120 0t120 0t120 0t120 0t120 0H1600V560H0Z" />
       {/* The headland and its walled village */}
       <path fill="#24303a" d="M690 560Q708 470 742 446Q760 408 800 398H1190V560Z" />
-      <path fill={snow ? "#dbe6f1" : "#3f5a3c"} d="M742 446Q760 404 804 392Q960 370 1190 396V420Q980 396 830 418Q772 426 742 446Z" />
-      <Hut x={902} y={392} s={1} snow={snow} /><Hut x={1042} y={390} s={1.05} snow={snow} /><Hut x={972} y={382} s={1.35} snow={snow} />
+      <path fill="#3f5a3c" d="M742 446Q760 404 804 392Q960 370 1190 396V420Q980 396 830 418Q772 426 742 446Z" />
+      <Hut x={902} y={392} s={1} /><Hut x={1042} y={390} s={1.05} /><Hut x={972} y={382} s={1.35} />
       <g>
         <rect x="969" y="242" width="5" height="50" fill="#2a180e" />
         <path fill="#b3272d" d="M974 244q22 -8 40 2q10 4 18 0v26q-18 8 -32 0q-14 -5 -26 0z" /><path fill="#e9dcc0" d="M1000 250a6 6 0 0 1 6 6l-2 5v3h-8v-3l-2 -5a6 6 0 0 1 6 -6z" />
       </g>
       <path fill="#69727f" d="M826 420V378h286v42z" /><path fill="#535c69" d="M826 404h286v16H826z" />
-      {Array.from({ length: 15 }, (_, i) => <g key={i}><rect x={830 + i * 19} y="369" width="11" height="11" fill="#69727f" />{snow && <rect x={829 + i * 19} y="367" width="13" height="4" rx="2" fill="#eef4fb" />}</g>)}
+      {Array.from({ length: 15 }, (_, i) => <g key={i}><rect x={830 + i * 19} y="369" width="11" height="11" fill="#69727f" /></g>)}
       <path fill="#2a180e" d="M950 420v-22a18 18 0 0 1 36 0v22z" /><path stroke="#8a5a30" strokeWidth="3" d="M959 420v-32M968 420v-39M977 420v-32M951 402h34" />
-      <Tower x={828} y={422} h={86} snow={snow} /><Tower x={1112} y={422} h={98} snow={snow} />
+      <Tower x={828} y={422} h={86} /><Tower x={1112} y={422} h={98} />
 
       {/* The headland runs down into open water, with more of the fleet out past it */}
       <path fill="#1b262f" d="M700 560Q712 478 742 446Q800 428 880 428Q1010 426 1140 434Q1220 440 1280 470Q1330 500 1380 560Z" />

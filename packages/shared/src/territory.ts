@@ -13,6 +13,8 @@ export function portWindows(port:any,from:number,to:number):{start:number;end:nu
  const zone=port.time_zone??'America/Chicago',a=String(port.window_start).split(':').map(Number),b=portWindowEnd(port.window_start).split(':').map(Number),start=a[0]*60+a[1],end=b[0]*60+b[1],offset=Number(port.game_offset_minutes??60),p=zonedParts(from,zone),base=Date.UTC(+p.year,+p.month-1,+p.day);const rows=[];
  for(let i=-2;i<Math.ceil((to-from)/86400000)+3;i++){const date=new Date(base+i*86400000).toISOString().slice(0,10);const s=zonedInstant(date,start+offset,zone),e=zonedInstant(date,end+offset+(end<=start?1440:0),zone);if(e>from&&s<to)rows.push({start:s,end:e});}return rows;
 }
+/** Allied guilds for data without its own flag. The guild catalogue decides where it is known. */
+const ALLIES=['FAT','KKG','DED','PAL','TNC'];
 export function portStatus(port:any,now=Date.now()){
  const protectedUntil=effectiveProtectionUntil(port);
  const timerBacked=Object.hasOwn(port,'timer_hour');
@@ -23,7 +25,7 @@ export function portStatus(port:any,now=Date.now()){
  const next=windows.find(w=>w.start>now&&w.end>protectedUntil);
  const soon=timerBacked?timerNext!==null&&timerNext-now<7200000:!pending&&!isFixedPort(port.name)&&protectedUntil<=now&&Boolean(next&&next.start-now<7200000);
  const tag=String(port.owner_tag??'').toUpperCase();
- const color=!Object.prototype.hasOwnProperty.call(port,'owner_tag')?'#718096':!tag?'#ffffff':['BOM','BOM 2'].includes(tag)?'#4cce87':['FAT','CCE','DED','PAL','TNC'].includes(tag)?'#62a8ff':active?'#f26363':soon?'#f6d365':'transparent';
+ const color=!Object.prototype.hasOwnProperty.call(port,'owner_tag')?'#718096':!tag?'#ffffff':['BOM','BOM 2'].includes(tag)?'#4cce87':(typeof port.timer_defense==='boolean'?port.timer_defense:ALLIES.includes(tag))?'#62a8ff':active?'#f26363':soon?'#f6d365':'transparent';
  return {active,soon,color,protected:protectedUntil>now,protectionMs:Math.max(0,protectedUntil-now),nextStart:timerNext??next?.start??null};
 }
 export function couldChange(port:any,from:number,to:number){if(isFixedPort(port.name))return false;const until=effectiveProtectionUntil(port),since=effectiveProtectionSince(port);return portWindows(port,from,to).some(w=>Math.max(w.start,from)<Math.min(w.end,to)&&!(since<=Math.max(w.start,from)&&until>=Math.min(w.end,to)));}
@@ -95,7 +97,7 @@ export function territoryMapSummary(ports:any[],now=Date.now(),budget=3500,conte
  const group=(p:any)=>{
   const g=guilds.find(g=>territoryKey(g.tag)===territoryKey(p.owner_tag)),ref=g?guildReference(g):String(p.owner_tag??'');
   const alliance=diplomacyMemberships({alliances:dip.alliances??[],memberships:dip.memberships??[],relations:[],trackedGuilds:[]},ref).map(a=>a.name).join(' / ');
-  return {priority:['bom','fat','cce','ded','pal','tnc'].includes(territoryKey(p.owner_tag))?0:1,faction:diplomacyFaction(ref,g,dip),alliance:alliance||'Independent guilds'};
+  return {priority:territoryKey(p.owner_tag)==='bom'||(typeof g?.allied==='boolean'?g.allied:ALLIES.includes(territoryKey(p.owner_tag).toUpperCase()))?0:1,faction:diplomacyFaction(ref,g,dip),alliance:alliance||'Independent guilds'};
  };
  list.sort((a,b)=>{const x=group(a),y=group(b);return x.priority-y.priority||String(x.faction).localeCompare(String(y.faction))||x.alliance.localeCompare(y.alliance)||(nextPortAttackAt(a,now)??Infinity)-(nextPortAttackAt(b,now)??Infinity);});
  const lines:string[]=[];let last='',shown=0;
