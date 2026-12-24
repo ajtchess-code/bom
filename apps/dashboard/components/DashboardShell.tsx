@@ -68,7 +68,7 @@ function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/winter-event"))
     return { title: "Winter Event", subtitle: "Fort Heavy & Saxon Shot donations, Sea Goat shop calculator and farming planner" };
   if (pathname.startsWith("/dashboard/recruitment"))
-    return { title: "Recruitment", subtitle: "Applications, interviews, trials and final review" };
+    return { title: "Recruitment", subtitle: "Applicants and their conversations" };
   if (pathname.startsWith("/dashboard/diplomacy"))
     return { title: "Guilds & Alliances", subtitle: "Selected guilds and alliance relationships" };
   if (pathname.startsWith("/dashboard/guild-ledger"))
@@ -184,17 +184,19 @@ export default function DashboardShell({
   const searchRef = useRef<HTMLInputElement | null>(null),
     toastId = useRef(0);
   const section = sectionFor(pathname);
-  const pbManager = Boolean(memberMe?.capabilities?.pbManager ?? admin);
+  const pbManager = Boolean(memberMe?.capabilities?.pbManager ?? admin),
+    recruiter = Boolean(memberMe?.capabilities?.recruitmentStaff);
   const sections: NavSection[] = useMemo(
     () =>
       visibleSections({
         admin,
         pbManager,
         allianceLeader: leader,
+        recruiter,
         featureFlags: platform?.featureFlags ?? {},
         season,
       }),
-    [admin, pbManager, leader, platform, season],
+    [admin, pbManager, leader, recruiter, platform, season],
   );
   const groups = sections.reduce<{ label: string; sections: NavSection[] }[]>((out, s) => {
     const last = out.at(-1);
@@ -557,8 +559,7 @@ export default function DashboardShell({
     };
   }, [search, paletteOpen]);
 
-  const canPB = Boolean(memberMe?.capabilities?.pbManager ?? admin),
-    canRecruit = Boolean(memberMe?.capabilities?.recruitmentStaff ?? admin);
+  const canPB = Boolean(memberMe?.capabilities?.pbManager ?? admin);
   const commandActions = [
     ...(canPB
       ? [
@@ -603,12 +604,12 @@ export default function DashboardShell({
       href: "/dashboard/wiki",
       key: "ask-wiki",
     },
-    ...(canRecruit
+    ...(recruiter
       ? [
           {
             kind: "Action",
-            label: "Open Recruitment Pipeline",
-            detail: "Review applications, interviews, and trials",
+            label: "Open Recruitment",
+            detail: "Applicants and their conversations",
             href: "/dashboard/recruitment",
             key: "recruitment",
           },

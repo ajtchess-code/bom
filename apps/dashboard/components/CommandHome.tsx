@@ -126,13 +126,14 @@ export default function CommandHome() {
             <ul className="homeList">
               {applications.map((a) => (
                 <li key={a.id}>
-                  <Link href={`/dashboard/recruitment?application=${a.id}`}>
+                  {/* Applications are handled in their Discord channel. */}
+                  <a href={`https://discord.com/channels/${data.guildId}/${a.ticket_channel_id ?? ""}`} target="_blank" rel="noreferrer">
                     <b>{a.captain_name || "Application"}</b>
                     <small>
                       {String(a.status).replaceAll("_", " ").toLowerCase()} · waiting on{" "}
                       {String(a.waiting_on).toLowerCase()}
                     </small>
-                  </Link>
+                  </a>
                 </li>
               ))}
               {attention.map((a) => (

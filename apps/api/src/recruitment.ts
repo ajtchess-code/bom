@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {db,many,oneOrNone,finishApplication,pool} from '@bom/db';
+import {messageText} from '@bom/shared';
 import {discordAccess,discordContext,hasDashboardAdminAccess} from './authz.js';
 
 const token=process.env.DISCORD_BOT_TOKEN??'';
@@ -10,10 +11,6 @@ const botHeaders={Authorization:`Bot ${token}`};
 const VOUCH_ROLE=process.env.VOUCH_ROLE_ID||'1279444726277341184';
 // Members who can vouch may read an application, but not write, react or start threads in it.
 const VOUCH_ALLOW=String(1024+65536),VOUCH_DENY=String(64+2048+2**35+2**36+2**38);
-
-let recruiterCache:{expires:number,rows:any[]}|null=null;
-async function allMembers(guildId:string){const out:any[]=[];let after='0';for(let page=0;page<10;page++){const rows:any[]=await discord(`/guilds/${guildId}/members?limit=1000&after=${after}`);out.push(...rows);if(rows.length<1000)break;after=rows.at(-1)?.user?.id??after;}return out;}
-async function recruiterDirectory(guildId:string,s:any){if(recruiterCache&&recruiterCache.expires>Date.now())return recruiterCache.rows;const roleIds=new Set(json<string[]>(s?.recruiter_role_ids,[]).map(String));const members=await allMembers(guildId);const rows=members.filter((m:any)=>!m.user?.bot&&(m.roles??[]).some((r:string)=>roleIds.has(String(r)))).map((m:any)=>({id:String(m.user.id),displayName:String(m.nick??m.user.global_name??m.user.username??'Recruiter'),username:String(m.user.username??''),avatarUrl:m.user.avatar?`https://cdn.discordapp.com/avatars/${m.user.id}/${m.user.avatar}.png?size=128`:null})).sort((a:any,b:any)=>a.displayName.localeCompare(b.displayName));recruiterCache={expires:Date.now()+60_000,rows};return rows;}
 
 function json<T=any>(v:any,fallback:T):T{if(v==null)return fallback;try{return typeof v==='string'?JSON.parse(v):v;}catch{return fallback;}}
 function clean(v:any,max=2000){return String(v??'').trim().slice(0,max);}
@@ -32,43 +29,40 @@ async function seedResponses(guildId:string){
   ];
   for(const [i,r] of rows.entries())await db.query(`INSERT INTO recruitment_canned_responses(id,guild_id,name,category,body,sort_order) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(guild_id,name) DO NOTHING`,[randomUUID(),guildId,...r,i*10]);
 }
-async function accessFor(userId:string,guildId:string){const [s,access,admin]=await Promise.all([settings(guildId),discordAccess(userId),hasDashboardAdminAccess(userId)]);const roles=new Set(access.roles??[]);const recruiterIds=json<string[]>(s?.recruiter_role_ids,[]);return {s,access,admin,recruiter:admin||recruiterIds.some(r=>roles.has(String(r))),feedback:admin||recruiterIds.some(r=>roles.has(String(r)))||Boolean(s?.community_feedback_role_id&&roles.has(String(s.community_feedback_role_id)))};}
-async function requireRecruiter(userId:string,guildId:string){const a=await accessFor(userId,guildId);if(!a.recruiter)throw Object.assign(new Error('Recruiter access is required.'),{statusCode:403});return a;}
-async function application(guildId:string,id:string){return oneOrNone<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND id=$2`,[guildId,id]);}
-async function recruitmentAnalytics(guildId:string){
-  const r=await oneOrNone<any>(`SELECT COUNT(*) FILTER (WHERE submitted_at IS NOT NULL)::int submitted,COUNT(*) FILTER (WHERE status='ACCEPTED')::int accepted,COUNT(*) FILTER (WHERE status='DECLINED')::int declined,COUNT(*) FILTER (WHERE status='WITHDRAWN')::int withdrawn,AVG(EXTRACT(EPOCH FROM (first_recruiter_response_at-submitted_at))/3600.0) FILTER (WHERE first_recruiter_response_at IS NOT NULL AND submitted_at IS NOT NULL)::float avg_first_response_hours,AVG(EXTRACT(EPOCH FROM (closed_at-submitted_at))/3600.0) FILTER (WHERE closed_at IS NOT NULL AND submitted_at IS NOT NULL)::float avg_total_hours FROM recruitment_applications WHERE guild_id=$1 AND created_at>CURRENT_TIMESTAMP-INTERVAL '180 days'`,[guildId]);
-  const submitted=Number(r?.submitted??0),accepted=Number(r?.accepted??0);return {windowDays:180,submitted,accepted,declined:Number(r?.declined??0),withdrawn:Number(r?.withdrawn??0),acceptanceRate:submitted?accepted/submitted:0,avgFirstResponseHours:r?.avg_first_response_hours==null?null:Number(r.avg_first_response_hours),avgTotalHours:r?.avg_total_hours==null?null:Number(r.avg_total_hours)};
-}
-async function detail(guildId:string,app:any,viewerId:string,isRecruiter:boolean){
-  const [events,interviews,feedback,prior,profile,assignedRecruiter]=await Promise.all([many<any>(`SELECT * FROM recruitment_application_events WHERE application_id=$1 ORDER BY created_at DESC LIMIT 250`,[app.id]),many<any>(`SELECT * FROM recruitment_interviews WHERE application_id=$1 ORDER BY scheduled_at DESC`,[app.id]),many<any>(`SELECT * FROM recruitment_applicant_feedback WHERE application_id=$1 ORDER BY created_at DESC`,[app.id]),many<any>(`SELECT id,status,submitted_at,closed_at,decision_reason FROM recruitment_applications WHERE guild_id=$1 AND user_id=$2 AND id<>$3 AND status IN ('ACCEPTED','DECLINED','WITHDRAWN','CLOSED') ORDER BY created_at DESC LIMIT 10`,[guildId,app.user_id,app.id]),oneOrNone<any>(`SELECT display_name,username,avatar_url,joined_at FROM member_profiles WHERE guild_id=$1 AND user_id=$2`,[guildId,app.user_id]),app.assigned_recruiter_id?oneOrNone<any>(`SELECT display_name,username,avatar_url FROM member_profiles WHERE guild_id=$1 AND user_id=$2`,[guildId,app.assigned_recruiter_id]):Promise.resolve(null)]);
-  return {...app,profile,assignedRecruiter,events:isRecruiter?events:events.filter((e:any)=>e.visibility==='APPLICANT'),completion:isRecruiter?await oneOrNone<any>('SELECT application_id,status,role_state,dm_state,archive_state,transcript_state,delete_after,error,deletion_cancelled,channel_deleted_at FROM recruitment_completion_jobs WHERE application_id=$1',[app.id]):null,screening:isRecruiter?app.screening:undefined,interviews:isRecruiter?interviews:interviews.map((i:any)=>({id:i.id,scheduled_at:i.scheduled_at,duration_minutes:i.duration_minutes,status:i.status})),communityFeedback:isRecruiter?feedback:[],previousApplications:isRecruiter?prior:[]};
-}
-
+async function accessFor(userId:string,guildId:string){const [s,access,admin]=await Promise.all([settings(guildId),discordAccess(userId),hasDashboardAdminAccess(userId)]);const roles=new Set(access.roles??[]);const recruiterIds=json<string[]>(s?.recruiter_role_ids,[]);return {s,access,admin,reader:recruiterIds.some(r=>roles.has(String(r))),recruiter:admin||recruiterIds.some(r=>roles.has(String(r))),feedback:admin||recruiterIds.some(r=>roles.has(String(r)))||Boolean(s?.community_feedback_role_id&&roles.has(String(s.community_feedback_role_id)))};}
 export function registerRecruitmentRoutes(app:any,{guildId,requireMember,requireAdmin,userId}:{guildId:string;requireMember:any;requireAdmin:any;userId:(req:any)=>string}){
-  app.get('/v1/recruitment/summary',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const uid=userId(req),a=await accessFor(uid,guildId);const mine=await oneOrNone<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 1`,[guildId,uid]);if(!a.recruiter)return {access:'applicant',enabled:Boolean(a.s?.enabled),application:mine?await detail(guildId,mine,uid,false):null};const rows=await many<any>(`SELECT a.*,p.display_name,p.avatar_url FROM recruitment_applications a LEFT JOIN member_profiles p ON p.guild_id=a.guild_id AND p.user_id=a.user_id WHERE a.guild_id=$1 AND a.status<>'DRAFT' ORDER BY CASE a.status WHEN 'RECRUITER_REVIEW' THEN 1 ELSE 2 END,a.updated_at DESC LIMIT 500`,[guildId]);const counts:Record<string,number>={};for(const r of rows)counts[r.status]=(counts[r.status]??0)+1;return {access:'recruiter',enabled:Boolean(a.s?.enabled),admin:a.admin,counts,applications:rows,myApplication:mine,recruiters:await recruiterDirectory(guildId,a.s),analytics:await recruitmentAnalytics(guildId)};});
-
-  app.get('/v1/recruitment/applications',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const uid=userId(req);try{await requireRecruiter(uid,guildId);}catch(e:any){return reply.code(403).send({error:'recruiter_required'});}return many<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND status<>'DRAFT' ORDER BY updated_at DESC LIMIT 500`,[guildId]);});
-  app.get('/v1/recruitment/applications/:id',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const uid=userId(req),row=await application(guildId,String(req.params.id));if(!row)return reply.code(404).send({error:'application_not_found'});const a=await accessFor(uid,guildId);if(String(row.user_id)!==uid&&!a.recruiter)return reply.code(403).send({error:'forbidden'});return detail(guildId,row,uid,a.recruiter);});
-
-  app.post('/v1/recruitment/applications/:id/repair-ticket',async(req:any,reply:any)=>{
-    if(!(await requireMember(req,reply))?.member)return;const uid=userId(req),id=String(req.params.id),a=await accessFor(uid,guildId);
-    const tx=await pool.connect();let created:any=null;
-    try{await tx.query('BEGIN');await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id+':ticket']);const row=(await tx.query('SELECT * FROM recruitment_applications WHERE guild_id=$1 AND id=$2 FOR UPDATE',[guildId,id])).rows[0];
-      if(!row){await tx.query('ROLLBACK');return reply.code(404).send({error:'Application not found'});}if(row.user_id!==uid&&!a.recruiter){await tx.query('ROLLBACK');return reply.code(403).send({error:'Application owner or recruiter required'});}
-      if(['DRAFT','CLOSED','DECLINED','WITHDRAWN','ACCEPTED'].includes(row.status)){await tx.query('ROLLBACK');return reply.code(409).send({error:'This application has no active ticket to repair'});}
-      const review=(await tx.query("SELECT review_status FROM member_departures WHERE guild_id=$1 AND user_id=$2 ORDER BY departed_at DESC LIMIT 1",[guildId,row.user_id])).rows[0];if(review&&review.review_status!=='APPROVED'){await tx.query('ROLLBACK');return reply.code(409).send({error:'An officer must approve returning-member access first.'});}
-      let channel:any=null;if(row.ticket_channel_id){try{channel=await discord(`/channels/${row.ticket_channel_id}`);}catch(e:any){if(Number(e.status)!==404)throw e;}}
-      if(channel){await tx.query('COMMIT');return {ok:true,channelId:channel.id};}
-      if(!a.s.ticket_category_id)throw Error('Configure a recruitment ticket category first');const bot=await discord('/users/@me');const permissions=[{id:guildId,type:0,deny:'1024'},{id:row.user_id,type:1,allow:'101440'},{id:bot.id,type:1,allow:'101456'},...json<string[]>(a.s.recruiter_role_ids,[]).map(id=>({id,type:0,allow:'101440'})),...((await discord(`/guilds/${guildId}/roles`)).some((r:any)=>String(r.id)===VOUCH_ROLE)&&!json<string[]>(a.s.recruiter_role_ids,[]).includes(VOUCH_ROLE)?[{id:VOUCH_ROLE,type:0,allow:VOUCH_ALLOW,deny:VOUCH_DENY}]:[])];
-      created=await discord(`/guilds/${guildId}/channels`,{method:'POST',body:JSON.stringify({name:'app-'+String(row.captain_name??'recovered').replace(/[^a-z0-9-]/gi,'-').slice(0,60),type:0,parent_id:a.s.ticket_category_id,permission_overwrites:permissions})});
-      await tx.query('UPDATE recruitment_applications SET ticket_channel_id=$2,status_message_id=NULL,applicant_message_id=NULL,updated_at=now() WHERE id=$1',[id,created.id]);
-      await tx.query("INSERT INTO recruitment_application_events(application_id,event_type,actor_id,visibility,message) VALUES($1,'ticket.repaired',$2,'APPLICANT','Deleted application ticket recreated; the application history is preserved.')",[id,uid]);await tx.query('COMMIT');return {ok:true,channelId:created.id};
-    }catch(e){await tx.query('ROLLBACK');if(created)await discord(`/channels/${created.id}`,{method:'DELETE'}).catch(()=>{});throw e;}finally{tx.release();}
+  // Reading applications on the dashboard takes the Recruiter role itself. Everything else about them happens in Discord.
+  app.get('/v1/recruitment/summary',async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;const uid=userId(req),a=await accessFor(uid,guildId);
+    if(!a.reader){const mine=await oneOrNone<any>(`SELECT id,captain_name,status,ticket_channel_id FROM recruitment_applications WHERE guild_id=$1 AND user_id=$2 AND status<>'DRAFT' ORDER BY created_at DESC LIMIT 1`,[guildId,uid]);return {access:'applicant',application:mine};}
+    return {access:'recruiter',guildId,applications:await many<any>(`SELECT a.id,a.user_id,a.captain_name,a.game_rank,a.language,a.status,a.submitted_at,a.closed_at,a.ticket_channel_id,coalesce(p.display_name,p.username) AS member_name,coalesce(d.display_name,d.username) AS decided_by
+      FROM recruitment_applications a LEFT JOIN member_profiles p ON p.guild_id=a.guild_id AND p.user_id=a.user_id LEFT JOIN member_profiles d ON d.guild_id=a.guild_id AND d.user_id=a.decision_by
+      WHERE a.guild_id=$1 AND a.status<>'DRAFT' ORDER BY (a.status IN ('ACCEPTED','DECLINED','WITHDRAWN','CLOSED')),coalesce(a.submitted_at,a.created_at) DESC LIMIT 1000`,[guildId])};
   });
-  app.post('/v1/recruitment/applications/:id/discard-draft',async(req:any,reply:any)=>{
-    if(!(await requireMember(req,reply))?.member)return;const r=await db.query("DELETE FROM recruitment_applications WHERE guild_id=$1 AND id=$2 AND user_id=$3 AND status='DRAFT' RETURNING id",[guildId,req.params.id,userId(req)]);return r.rowCount?{ok:true}:reply.code(409).send({error:'Draft no longer available'});
+  /** One application with its conversation: the stored transcript, or the channel itself while it is still open. */
+  app.get('/v1/recruitment/applications/:id/transcript',async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;if(!(await accessFor(userId(req),guildId)).reader)return reply.code(403).send({error:'recruiter_required',message:'Only recruiters can read applications.'});
+    const id=String(req.params.id);if(!z.string().uuid().safeParse(id).success)return reply.code(404).send({error:'application_not_found',message:'This application no longer exists.'});
+    const row=await oneOrNone<any>(`SELECT id,user_id,captain_name,game_rank,timezone,why_bom,pb_experience,previous_guilds,activity_expectation,extra,language,status,decision_reason,submitted_at,closed_at,ticket_channel_id FROM recruitment_applications WHERE guild_id=$1 AND id=$2 AND status<>'DRAFT'`,[guildId,id]);
+    if(!row)return reply.code(404).send({error:'application_not_found',message:'This application no longer exists.'});
+    const [job,vouches,earlier]=await Promise.all([
+      oneOrNone<any>('SELECT transcript,transcript_state FROM recruitment_completion_jobs WHERE application_id=$1',[id]),
+      many<any>(`SELECT f.kind,f.note,f.created_at,coalesce(p.display_name,p.username,'A member') AS name FROM recruitment_applicant_feedback f LEFT JOIN member_profiles p ON p.guild_id=$2 AND p.user_id=f.author_id WHERE f.application_id=$1 ORDER BY f.created_at`,[id,guildId]),
+      many<any>(`SELECT id,status,submitted_at FROM recruitment_applications WHERE guild_id=$1 AND user_id=$2 AND id<>$3 AND status<>'DRAFT' ORDER BY created_at DESC LIMIT 10`,[guildId,row.user_id,id])]);
+    let raw:any[]=json<any[]>(job?.transcript,[]).map(m=>({id:m.id,at:m.at,author:{id:m.author?.id,name:m.author?.name,bot:Boolean(m.author?.bot)},text:messageText(m),files:m.attachments??[]})),problem:string|null=null;
+    if(job?.transcript_state!=='COMPLETE'&&row.ticket_channel_id){
+      try{
+        raw=[];
+        for(let before='';raw.length<1000;){
+          const batch:any[]=await discord(`/channels/${row.ticket_channel_id}/messages?limit=100${before?`&before=${before}`:''}`);
+          raw.push(...batch.map(m=>({id:m.id,at:m.timestamp,author:{id:m.author?.id,name:m.author?.global_name??m.author?.username,bot:Boolean(m.author?.bot)},text:messageText(m),files:(m.attachments??[]).map((f:any)=>({name:f.filename,url:f.url}))})));
+          if(batch.length<100)break;before=batch.at(-1).id;
+        }
+      }catch(e:any){problem=e.status===404?'The Discord channel of this application no longer exists.':'Discord did not answer. Try again in a moment.';}
+    }
+    const messages=raw.filter(m=>m.text||m.files.length).sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:1);
+    return {application:row,guildId,messages,problem,vouches,earlier};
   });
-
 
   app.post('/v1/recruitment/applications/:id/decision',async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;const uid=userId(req),a=await accessFor(uid,guildId);
@@ -85,19 +79,7 @@ export function registerRecruitmentRoutes(app:any,{guildId,requireMember,require
 
 
 
-  app.get('/v1/recruitment/analytics',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;const a=await accessFor(userId(req),guildId);if(!a.recruiter)return reply.code(403).send({error:'recruiter_required'});return recruitmentAnalytics(guildId);});
   app.get('/v1/recruitment/discord-context',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;return {discord:await discordContext(true)};});
-  app.get('/v1/recruitment/applications/:id/transcript',async(req:any,reply:any)=>{
-    if(!(await requireMember(req,reply))?.member)return;await requireRecruiter(userId(req),guildId);
-    const job=await oneOrNone<any>('SELECT j.transcript,j.transcript_state FROM recruitment_completion_jobs j WHERE j.guild_id=$1 AND j.application_id=$2',[guildId,String(req.params.id)]);
-    if(!job)return reply.code(404).send({error:'transcript_not_ready'});return job;
-  });
-  app.post('/v1/recruitment/applications/:id/cleanup',async(req:any,reply:any)=>{
-    if(!(await requireMember(req,reply))?.member)return;await requireRecruiter(userId(req),guildId);
-    const b=z.object({action:z.enum(['CANCEL','RETRY','RESEND_DM'])}).parse(req.body??{});
-    const result=await db.query(`UPDATE recruitment_completion_jobs SET status=CASE WHEN $3='CANCEL' THEN 'CANCELLED' ELSE 'QUEUED' END,deletion_cancelled=CASE WHEN $3='RESEND_DM' THEN deletion_cancelled ELSE ($3='CANCEL') END,dm_state=CASE WHEN $3='RESEND_DM' THEN 'PENDING' ELSE dm_state END,error=NULL,next_attempt_at=now(),updated_at=now() WHERE guild_id=$1 AND application_id=$2 AND (status<>'COMPLETE' OR $3='RESEND_DM') AND (lease_until IS NULL OR lease_until<now()) RETURNING application_id`,[guildId,String(req.params.id),b.action]);
-    if(!result.rowCount)return reply.code(409).send({error:'cleanup_busy_or_finished'});return {ok:true};
-  });
   app.get('/v1/recruitment/settings',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const [s,ctx,responses]=await Promise.all([settings(guildId),discordContext(),many<any>(`SELECT * FROM recruitment_canned_responses WHERE guild_id=$1 ORDER BY category,sort_order,name`,[guildId])]);return {...s,recruiter_role_ids:json(s?.recruiter_role_ids,[]),trial_voter_role_ids:json(s?.trial_voter_role_ids,[]),discord:ctx,responses};});
   app.put('/v1/recruitment/settings',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const uid=userId(req),b=z.object({cleanupDelaySeconds:z.number().int().min(10).max(86400).optional(),archiveChannelId:z.string().nullable().optional(),enabled:z.boolean().optional(),ticketCategoryId:z.string().nullable().optional(),recruiterRoleIds:z.array(z.string()).max(20).optional(),applicantRoleId:z.string().nullable().optional(),trialRoleId:z.string().nullable().optional(),acceptedRoleId:z.string().nullable().optional(),acceptedSecondGuildRoleId:z.string().nullable().optional(),interviewVoiceCategoryId:z.string().nullable().optional(),communityFeedbackRoleId:z.string().nullable().optional(),trialVoterRoleIds:z.array(z.string()).max(20).optional(),applicationReapplyDays:z.number().int().min(0).max(3650).optional(),trialReapplyDays:z.number().int().min(0).max(3650).optional(),defaultTrialDays:z.number().int().min(1).max(90).optional(),midpointDay:z.number().int().min(1).max(90).optional(),screenshotRequired:z.boolean().optional(),autoCloseHours:z.number().int().min(0).max(8760).optional(),unclaimedReminderMinutes:z.number().int().min(0).max(10080).optional(),applicantReminderHours:z.number().int().min(0).max(720).optional(),anonymousVotes:z.boolean().optional()}).parse(req.body??{});await settings(guildId);const map:any={cleanupDelaySeconds:'cleanup_delay_seconds',archiveChannelId:'archive_channel_id',enabled:'enabled',ticketCategoryId:'ticket_category_id',recruiterRoleIds:'recruiter_role_ids',applicantRoleId:'applicant_role_id',trialRoleId:'trial_role_id',acceptedRoleId:'accepted_role_id',acceptedSecondGuildRoleId:'accepted_second_guild_role_id',interviewVoiceCategoryId:'interview_voice_category_id',communityFeedbackRoleId:'community_feedback_role_id',trialVoterRoleIds:'trial_voter_role_ids',applicationReapplyDays:'application_reapply_days',trialReapplyDays:'trial_reapply_days',defaultTrialDays:'default_trial_days',midpointDay:'midpoint_day',screenshotRequired:'screenshot_required',autoCloseHours:'auto_close_hours',unclaimedReminderMinutes:'unclaimed_reminder_minutes',applicantReminderHours:'applicant_reminder_hours',anonymousVotes:'anonymous_votes'};const sets:string[]=[],values:any[]=[guildId];for(const [k,col] of Object.entries(map)){if(!(k in b))continue;let v=(b as any)[k];const isJson=['recruiterRoleIds','trialVoterRoleIds'].includes(k);if(isJson)v=JSON.stringify(v??[]);values.push(v);sets.push(`${col}=$${values.length}${isJson?'::jsonb':''}`);}values.push(uid);sets.push(`updated_by=$${values.length}`,'updated_at=NOW()');if(sets.length)await db.query(`UPDATE recruitment_settings SET ${sets.join(',')} WHERE guild_id=$1`,values);return {ok:true};});
 }
