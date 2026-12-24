@@ -38,7 +38,7 @@ export function registerTerritoryRoutes(app:any,opts:any){
    oneOrNone<any>('SELECT * FROM port_strategy_notes WHERE guild_id=$1 AND port_key=$2',[guildId,key]),
    many<any>('SELECT * FROM wosb_territory_events WHERE guild_id=$1 AND port_key=$2 ORDER BY created_at DESC LIMIT 200',[guildId,key]),
    many<any>("SELECT id,port_name,starts_at,status,attacker,defender FROM pb_battles WHERE guild_id=$1 AND lower(port_name)=lower($2) AND status<>'DELETED' ORDER BY starts_at DESC NULLS LAST LIMIT 100",[guildId,port.name]),
-   many<any>('SELECT id,kind,title,updated_at FROM prep_review_sessions WHERE guild_id=$1 AND lower(port_name)=lower($2) ORDER BY updated_at DESC LIMIT 100',[guildId,port.name])
+   many<any>('SELECT id,kind,title,updated_at FROM prep_review_sessions WHERE guild_id=$1 AND saved AND lower(port_name)=lower($2) ORDER BY updated_at DESC LIMIT 100',[guildId,port.name])
   ]);const now=Date.now(),protectedUntil=effectiveProtectionUntil(port);const windows=portWindows(port,now,now+7*86400000).map(w=>({start:Math.max(w.start,now,protectedUntil),end:w.end})).filter(w=>w.start<w.end);return {port,strategy,events,battles,sessions,windows};
  });
  app.put('/v1/wosb/territory/ports/:key/strategy',async(req:any,reply:any)=>{

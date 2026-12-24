@@ -10,7 +10,7 @@ export async function handleReplayReview(interaction:any,redis:Store,dashboard:s
   if(!await redis.set(key,interaction.user.id,'EX',30*86400,'NX')){await interaction.reply({content:'A review was already requested for this clip.',flags:MessageFlags.Ephemeral});return true;}
   try{
     await interaction.reply({content:`<@&${REVIEW_ROLE}> ${interaction.user} asks for a VOD review of this clip.`,allowedMentions:{parse:[],roles:[REVIEW_ROLE]},
-      components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open in Video Review').setURL(`${dashboard}/dashboard/battle-review?clip=${id}`))]});
+      components:[new ActionRowBuilder<ButtonBuilder>().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Open in VOD Review').setURL(`${dashboard}/dashboard/battle-review?clip=${id}`))]});
   }catch(error){await redis.del(key);throw error;}
   // The dashboard then fetches the whole clip while the player's PC is still on.
   await redis.sadd(`replay:${interaction.guildId}:wanted`,id).catch(()=>{});

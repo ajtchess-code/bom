@@ -14,7 +14,7 @@ const categories = [
   "Map",
   "Wiki",
   "Music",
-  "Prep & Review",
+  "Strategy Hub",
   "Administration",
   "Community",
   "Other",

@@ -82,10 +82,10 @@ export async function discordAccess(userId:string){
   const now=Date.now(),cached=accessCache.get(userId);if(cached&&cached.expires>now)return cached.value;const pending=accessInflight.get(userId);if(pending)return pending;
   const promise=(async()=>{try{
     const [{guild,roles},member]=await Promise.all([guildAndRoles(),guildMember(userId)]);
-    if(!member&&isDashboardOwner(userId)){const value={member:true,owner:true,manageGuild:true,roles:[guildId!],guild:{id:guild.id,name:guild.name,icon:guild.icon,ownerId:guild.owner_id,premiumTier:guild.premium_tier??0}};accessCache.set(userId,{expires:Date.now()+accessCacheMs,staleUntil:Date.now()+accessCacheMs+staleGraceMs,value});return value;}
-    if(!member){const value={member:false,owner:false,manageGuild:false,roles:[] as string[],guild:null};accessCache.set(userId,{expires:Date.now()+30_000,staleUntil:Date.now()+60_000,value});return value;}
+    if(!member&&isDashboardOwner(userId)){const value={member:true,owner:true,administrator:true,manageGuild:true,roles:[guildId!],guild:{id:guild.id,name:guild.name,icon:guild.icon,ownerId:guild.owner_id,premiumTier:guild.premium_tier??0}};accessCache.set(userId,{expires:Date.now()+accessCacheMs,staleUntil:Date.now()+accessCacheMs+staleGraceMs,value});return value;}
+    if(!member){const value={member:false,owner:false,administrator:false,manageGuild:false,roles:[] as string[],guild:null};accessCache.set(userId,{expires:Date.now()+30_000,staleUntil:Date.now()+60_000,value});return value;}
     const roleSet=new Set(member.roles);roleSet.add(guildId!);let bits=0n;for(const role of roles)if(roleSet.has(role.id))bits|=BigInt(role.permissions);
-    const owner=guild.owner_id===userId||isDashboardOwner(userId);const displayName=member.nick??member.user?.global_name??member.user?.username??null;const username=member.user?.username??null;const value={member:true,owner,manageGuild:owner||Boolean(bits&ADMINISTRATOR)||Boolean(bits&MANAGE_GUILD),roles:[...roleSet],displayName,username,guild:{id:guild.id,name:guild.name,icon:guild.icon,ownerId:guild.owner_id,premiumTier:guild.premium_tier??0}};
+    const owner=guild.owner_id===userId||isDashboardOwner(userId);const displayName=member.nick??member.user?.global_name??member.user?.username??null;const username=member.user?.username??null;const value={member:true,owner,administrator:owner||Boolean(bits&ADMINISTRATOR),manageGuild:owner||Boolean(bits&ADMINISTRATOR)||Boolean(bits&MANAGE_GUILD),roles:[...roleSet],displayName,username,guild:{id:guild.id,name:guild.name,icon:guild.icon,ownerId:guild.owner_id,premiumTier:guild.premium_tier??0}};
     accessCache.set(userId,{expires:Date.now()+accessCacheMs,staleUntil:Date.now()+accessCacheMs+staleGraceMs,value});return value;
   }catch(err){if(cached&&cached.staleUntil>Date.now()){console.warn(`[authz] Discord access refresh failed for ${userId}; using stale access`,err);cached.expires=Date.now()+30_000;return cached.value;}throw err;}finally{accessInflight.delete(userId);}})();
   accessInflight.set(userId,promise);return promise;
@@ -114,6 +114,12 @@ export async function hasDashboardAdminAccess(userId:string){
   if(!access.member)return false;
   if(access.manageGuild)return true;
   return Boolean(dashboardAdminRoleId&&access.roles.includes(dashboardAdminRoleId));
+}
+
+/** Has Discord's Administrator permission in the server (the owner always does). */
+export async function isAdministrator(userId:string){
+  const access=await discordAccess(userId);
+  return Boolean(access.member&&access.administrator);
 }
 
 export function dashboardAdminRole(){return dashboardAdminRoleId||null;}

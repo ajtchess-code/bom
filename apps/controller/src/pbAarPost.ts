@@ -54,13 +54,13 @@ async function buildAar(r: any, dashboard: string) {
   return { body, files };
 }
 
-/** Officers can send an AAR to any text channel from Battle Reports. Each request posts one fresh copy there. */
+/** Officers can send an AAR to any text channel from After Action Reports. Each request posts one fresh copy there. */
 export async function deliverAarSends(client: any, guildId: string) {
   if (!client.isReady()) return;
   const due = await many<any>(
     `SELECT x.id AS send_id,x.channel_id AS target,r.*,b.id AS bid,b.port_name,b.attacker,b.defender,b.starts_at,b.team_size
      FROM pb_aar_sends x JOIN pb_battle_reviews r ON r.battle_id=x.battle_id JOIN pb_battles b ON b.id=x.battle_id
-     WHERE x.guild_id=$1 AND x.sent_at IS NULL AND x.error IS NULL ORDER BY x.created_at LIMIT 5`,
+     WHERE x.guild_id=$1 AND b.status<>'DELETED' AND x.sent_at IS NULL AND x.error IS NULL ORDER BY x.created_at LIMIT 5`,
     [guildId],
   );
   const dashboard = String(process.env.PUBLIC_DASHBOARD_URL ?? "").replace(/\/$/, "");
@@ -84,7 +84,7 @@ export async function syncAarPosts(client: any, guildId: string) {
   const settings = await oneOrNone<any>("SELECT alliance_channel_id FROM pb_experience_settings WHERE guild_id=$1", [guildId]);
   const due = await many<any>(
     `SELECT r.*,b.id AS bid,b.port_name,b.attacker,b.defender,b.starts_at,b.team_size FROM pb_battle_reviews r JOIN pb_battles b ON b.id=r.battle_id
-     WHERE r.guild_id=$1 AND r.report_submitted_at IS NOT NULL AND r.aar_revision>r.aar_posted_revision ORDER BY r.updated_at LIMIT 5`,
+     WHERE r.guild_id=$1 AND b.status<>'DELETED' AND r.report_submitted_at IS NOT NULL AND r.aar_revision>r.aar_posted_revision ORDER BY r.updated_at LIMIT 5`,
     [guildId],
   );
   if (!due.length) return;

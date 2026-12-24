@@ -4,9 +4,9 @@ import PublicPrep from "@/components/prep/PublicPrep";
 import { publicFetch } from "@/lib/publicApi";
 
 export const metadata: Metadata = {
-  title: "Battle Prep & Review",
+  title: "Strategy Hub",
   description:
-    "Free port battle planner for World of Sea Battle: draw on the real tactical maps, place squadrons, set the wind and review fights from video.",
+    "Free port battle planner for World of Sea Battle: draw on the real tactical maps, place ships, set the wind and review fights from video.",
 };
 export const dynamic = "force-dynamic";
 

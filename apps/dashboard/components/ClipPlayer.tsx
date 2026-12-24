@@ -46,7 +46,7 @@ export default function ClipPlayer(p: Props) {
           </button>
           {p.member && (
             <a className="outlineButton" href={`/dashboard/battle-review?clip=${p.id}`}>
-              Open in Video Review
+              Open in VOD Review
             </a>
           )}
           {p.live && (

@@ -9,6 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {db,pool,many,oneOrNone} from '@bom/db';
 import {discordRequest} from '@bom/redis';
 import {pbRoleOrder} from '@bom/shared';
+import {isAdministrator} from './authz.js';
 
 export const AAR_MAX_IMAGES=10;
 export const AAR_MAX_BYTES=8*1024*1024;
@@ -39,9 +40,23 @@ export async function syncAttendanceFromFleet(q:{query:(sql:string,args:any[])=>
   for(const f of fleet){const late=Number(f.late_minutes)||0;await q.query(`INSERT INTO pb_attendance_outcomes(battle_id,guild_id,user_id,outcome,minutes_late,note,recorded_by,recorded_at) VALUES($1,$2,$3,$4,$5,'From the AAR fleet',$6,now()) ON CONFLICT(battle_id,user_id) DO UPDATE SET outcome=EXCLUDED.outcome,minutes_late=EXCLUDED.minutes_late,note=EXCLUDED.note,recorded_by=EXCLUDED.recorded_by,recorded_at=now()`,[battleId,guildId,String(f.user_id),late?'LATE':'ATTENDED',late,actor]);}
 }
 
-export function registerAar(app:any,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer,onImagesChanged}:{guildId:string;requireMember:any;pbManager:any;userId:(req:any)=>string;isOfficer:(access:any,uid:string)=>Promise<boolean>;closePBResult:(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport?:boolean)=>Promise<any>;onImagesChanged?:(battleId:string)=>void}){
+/** Deleted reports are kept this long. After that the battle and its screenshots are gone for good. */
+const ARCHIVE='1 year';
+export async function clearOldReports(guildId:string){
+  const old=await many<any>(`SELECT id FROM pb_battles WHERE guild_id=$1 AND status='DELETED' AND deleted_at<now()-interval '${ARCHIVE}'`,[guildId]);
+  for(const b of old){
+    // The only battle records that don't go with the battle by themselves.
+    await db.query('DELETE FROM pb_cancellation_deliveries WHERE battle_id=$1',[b.id]);
+    await db.query(`DELETE FROM pb_battles WHERE guild_id=$1 AND id=$2 AND status='DELETED'`,[guildId,b.id]);
+  }
+  return old.length;
+}
+
+export function registerAar(app:any,{guildId,requireMember,pbManager,userId,closePBResult,isOfficer,onImagesChanged,onArchive}:{guildId:string;requireMember:any;pbManager:any;userId:(req:any)=>string;isOfficer:(access:any,uid:string)=>Promise<boolean>;closePBResult:(guildId:string,id:string,actor:string,result:string,notes?:string,reportUrl?:string,submitReport?:boolean)=>Promise<any>;onImagesChanged?:(battleId:string)=>void;onArchive?:()=>void}){
+  const clear=()=>void clearOldReports(guildId).catch(err=>app.log.warn({err},'old deleted reports could not be cleared'));
+  const timer=setInterval(clear,6*3_600_000);timer.unref();app.addHook('onClose',async()=>clearInterval(timer));setTimeout(clear,90_000).unref();
   async function payload(battleId:string){
-    const battle=await oneOrNone<any>('SELECT id,port_name,attacker,defender,starts_at,status,rate,team_size FROM pb_battles WHERE guild_id=$1 AND id=$2',[guildId,battleId]);if(!battle)return null;
+    const battle=await oneOrNone<any>('SELECT id,port_name,attacker,defender,starts_at,status,rate,team_size,deleted_at FROM pb_battles WHERE guild_id=$1 AND id=$2',[guildId,battleId]);if(!battle)return null;
     const [review,images,signups,settings]=await Promise.all([
       oneOrNone<any>('SELECT * FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2',[guildId,battleId]),
       many<any>('SELECT id,position,mime,octet_length(bytes) AS size FROM pb_aar_images WHERE guild_id=$1 AND battle_id=$2 ORDER BY position,created_at',[guildId,battleId]),
@@ -58,19 +73,24 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
   }
   const bump=(battleId:string)=>db.query(`UPDATE pb_battle_reviews SET aar_revision=aar_revision+1,aar_post_error=NULL,updated_at=now() WHERE guild_id=$1 AND battle_id=$2 AND report_submitted_at IS NOT NULL`,[guildId,battleId]);
   const okId=(id:any)=>UUID.test(String(id));
+  const adminOnly={error:'administrator_required',message:'Only people with Administrator in the Discord server can do this.'};
+  const audit=(actor:string,action:string,details:any)=>db.query('INSERT INTO audit_log(guild_id,actor_id,action,details) VALUES($1,$2,$3,$4)',[guildId,actor,action,JSON.stringify(details)]);
 
   // Officers see every AAR (and drafts); everyone else can read an AAR once it has been saved.
   app.get('/v1/wosb/port-battles/:id/aar',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;if(!okId(req.params.id))return reply.code(400).send({error:'invalid_battle'});
     const officer=await isOfficer(access,userId(req));if(!officer&&access.pbOnly){if(!await pbManager(req,reply))return;}
     const p=await payload(String(req.params.id));if(!p)return reply.code(404).send({error:'battle_not_found'});
+    const administrator=await isAdministrator(userId(req));
+    if(p.battle.status==='DELETED'&&!administrator)return reply.code(404).send({error:'aar_deleted',message:'This report was deleted.'});
     if(!officer&&!access.pbOnly&&!p.review?.submitted)return reply.code(404).send({error:'aar_not_written',message:'No report has been written for this battle yet.'});
     const sends=await many<any>('SELECT channel_id,sent_at,message_id,error,created_at FROM pb_aar_sends WHERE guild_id=$1 AND battle_id=$2 ORDER BY created_at DESC LIMIT 10',[guildId,p.battle.id]);
-    return {...p,guildId,officer,sends:sends.map(x=>({channelId:x.channel_id,sentAt:x.sent_at,messageId:x.message_id,error:x.error,requestedAt:x.created_at}))};});
+    return {...p,guildId,officer,administrator,sends:sends.map(x=>({channelId:x.channel_id,sentAt:x.sent_at,messageId:x.message_id,error:x.error,requestedAt:x.created_at}))};});
 
-  // Every saved AAR, newest first, for the Battle Reports page.
+  // Every saved AAR, newest first, for the After Action Reports page.
   app.get('/v1/wosb/aar-reports',async(req:any,reply:any)=>{const access=await requireMember(req,reply);if(!access?.member)return;if(access.pbOnly||access.allianceOnly)return reply.code(403).send({error:'bom_members_only'});
-    const officer=await isOfficer(access,userId(req));
-    const rows=await many<any>(`SELECT b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.status,r.result,r.notes,r.report_submitted_at,r.aar_channel_id,r.aar_message_id,r.aar_posted_at,r.aar_post_error,r.aar_revision,r.aar_posted_revision,
+    const officer=await isOfficer(access,userId(req)),administrator=await isAdministrator(userId(req)),archived=String(req.query?.archived??'')==='1';
+    if(archived&&!administrator)return reply.code(403).send(adminOnly);
+    const rows=await many<any>(`SELECT b.deleted_at,(SELECT coalesce(p.display_name,p.captain_name) FROM member_profiles p WHERE p.guild_id=b.guild_id AND p.user_id=b.deleted_by) AS deleted_by_name,b.id,b.port_name,b.attacker,b.defender,b.starts_at,b.rate,b.team_size,b.status,r.result,r.notes,r.report_submitted_at,r.aar_channel_id,r.aar_message_id,r.aar_posted_at,r.aar_post_error,r.aar_revision,r.aar_posted_revision,
         (SELECT COUNT(*)::int FROM pb_aar_images i WHERE i.battle_id=b.id) AS image_count,
         (SELECT i.id FROM pb_aar_images i WHERE i.battle_id=b.id ORDER BY i.position,i.created_at LIMIT 1) AS cover_id,
         GREATEST(
@@ -78,12 +98,29 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
           COALESCE((SELECT m.ally_count FROM pb_aar_scoreboard_meta m WHERE m.battle_id=b.id),0)
         ) AS fleet_count
       FROM pb_battles b LEFT JOIN pb_battle_reviews r ON r.battle_id=b.id
-      WHERE b.guild_id=$1 AND (r.report_submitted_at IS NOT NULL OR ($2 AND b.status='FINISHED'))
-      ORDER BY b.starts_at DESC NULLS LAST LIMIT 300`,[guildId,officer]);
-    return {officer,guildId,reports:rows.map(r=>({id:r.id,port:r.port_name,attacker:r.attacker,defender:r.defender,startsAt:r.starts_at,rate:r.rate,teamSize:r.team_size,result:r.result,
+      WHERE b.guild_id=$1 AND CASE WHEN $3 THEN b.status='DELETED' AND b.deleted_at IS NOT NULL ELSE b.status<>'DELETED' AND (r.report_submitted_at IS NOT NULL OR ($2 AND b.status='FINISHED')) END
+      ORDER BY b.deleted_at DESC NULLS LAST,b.starts_at DESC NULLS LAST LIMIT 300`,[guildId,officer,archived]);
+    return {officer,administrator,guildId,reports:rows.map(r=>({deletedAt:r.deleted_at,deletedBy:r.deleted_by_name,id:r.id,port:r.port_name,attacker:r.attacker,defender:r.defender,startsAt:r.starts_at,rate:r.rate,teamSize:r.team_size,result:r.result,
       summary:String(r.notes??'').replace(/\s+/g,' ').trim().slice(0,220),written:Boolean(r.report_submitted_at),images:Number(r.image_count),fleet:Number(r.fleet_count),
       cover:r.cover_id?`/api/internal/wosb/port-battles/${r.id}/aar/images/${r.cover_id}`:null,
       post:r.aar_message_id?{channelId:r.aar_channel_id,messageId:r.aar_message_id,at:r.aar_posted_at}:null,postError:r.aar_post_error,pending:Boolean(r.report_submitted_at)&&Number(r.aar_revision)>Number(r.aar_posted_revision)}))};});
+
+  // Deleting a report takes its battle off every list and out of the rankings. It can be put back for a year.
+  app.delete('/v1/wosb/aar-reports/:id',async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;if(!await isAdministrator(userId(req)))return reply.code(403).send(adminOnly);
+    if(!okId(req.params.id))return reply.code(400).send({error:'invalid_battle'});
+    const r=await db.query(`UPDATE pb_battles b SET deleted_status=status,status='DELETED',deleted_at=now(),deleted_by=$3,revision=revision+1,updated_at=now() WHERE guild_id=$1 AND id=$2
+      AND (status='FINISHED' OR status<>'DELETED' AND EXISTS(SELECT 1 FROM pb_battle_reviews v WHERE v.battle_id=b.id AND v.report_submitted_at IS NOT NULL)) RETURNING port_name`,[guildId,String(req.params.id),userId(req)]);
+    if(!r.rowCount)return reply.code(404).send({error:'report_not_found',message:'That report no longer exists.'});
+    await audit(userId(req),'aar.delete',{battleId:req.params.id,port:r.rows[0].port_name});onArchive?.();return {ok:true};
+  });
+  app.post('/v1/wosb/aar-reports/:id/restore',async(req:any,reply:any)=>{
+    if(!(await requireMember(req,reply))?.member)return;if(!await isAdministrator(userId(req)))return reply.code(403).send(adminOnly);
+    if(!okId(req.params.id))return reply.code(400).send({error:'invalid_battle'});
+    const r=await db.query(`UPDATE pb_battles SET status=coalesce(deleted_status,'FINISHED'),deleted_status=NULL,deleted_at=NULL,deleted_by=NULL,revision=revision+1,updated_at=now() WHERE guild_id=$1 AND id=$2 AND status='DELETED' AND deleted_at IS NOT NULL RETURNING port_name`,[guildId,String(req.params.id)]);
+    if(!r.rowCount)return reply.code(404).send({error:'report_not_found',message:'That report is not in the archive.'});
+    await audit(userId(req),'aar.restore',{battleId:req.params.id,port:r.rows[0].port_name});onArchive?.();return {ok:true};
+  });
 
   // Text channels the bot can be asked to send an AAR to. Cached for a minute.
   let channelCache:{at:number,list:any[]}|null=null;
@@ -174,6 +211,7 @@ export function registerAar(app:any,{guildId,requireMember,pbManager,userId,clos
     const access=await requireMember(req,reply);if(!access?.member)return;
     if(!okId(req.params.id)||!okId(req.params.imageId))return reply.code(400).send({error:'invalid_image'});
     const battleId=String(req.params.id),officer=await isOfficer(access,userId(req));
+    if((await oneOrNone<any>('SELECT status FROM pb_battles WHERE guild_id=$1 AND id=$2',[guildId,battleId]))?.status==='DELETED'&&!await isAdministrator(userId(req)))return reply.code(404).send({error:'image_not_found'});
     if(!officer){
       if(access.pbOnly){if(!await pbManager(req,reply))return;}
       else{const rev=await oneOrNone<any>('SELECT report_submitted_at FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2',[guildId,battleId]);if(!rev?.report_submitted_at)return reply.code(404).send({error:'aar_not_written',message:'No report has been written for this battle yet.'});}

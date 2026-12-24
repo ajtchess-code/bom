@@ -37,7 +37,7 @@ test("schedulers create for allied guilds and manage only their own battles", as
       return { rows: r.rows, rowCount: r.affectedRows ?? r.rows.length };
     };
     const dbx = { encryptCredential: (v) => v, decryptCredential: (v) => v, recordDmDelivery: async () => {}, discordDmsMuted: async () => false, cancelPortBattle: async () => ({}), db: { query }, pool: { connect: async () => ({ query, release() {} }) }, many: async (...a) => (await query(...a)).rows, oneOrNone: async (...a) => (await query(...a)).rows[0] ?? null };
-    const overrides = { "@bom/db": dbx, "@bom/redis": { redis: { set: async () => null }, discordRequest: fetch }, "./authz.js": { discordMemberProfile: async () => null, discordContext: async () => ({ roles: [{ id: ROLE, name: "Alliance PB Scheduler" }], textChannels: [], categories: [], voiceChannels: [] }), hasDashboardAdminAccess: async () => false, discordAccess: async () => ({ member: true }) } };
+    const overrides = { "@bom/db": dbx, "@bom/redis": { redis: { set: async () => null }, discordRequest: fetch }, "./authz.js": { isAdministrator: async () => false, discordMemberProfile: async () => null, discordContext: async () => ({ roles: [{ id: ROLE, name: "Alliance PB Scheduler" }], textChannels: [], categories: [], voiceChannels: [] }), hasDashboardAdminAccess: async () => false, discordAccess: async () => ({ member: true }) } };
     const context = vm.createContext({ console, process, Buffer, URL, AbortSignal, fetch, setTimeout, clearTimeout, setInterval, clearInterval });
     const cache = new Map();
     const synthetic = (o) => new vm.SyntheticModule(Object.keys(o), function () { for (const [k, v] of Object.entries(o)) this.setExport(k, v); }, { context });

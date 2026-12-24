@@ -90,7 +90,7 @@ test('review, crop, rollback, row audits, stale writes and authorization on Post
     await app.close();
     await db.close();
   });
-  await db.exec(`CREATE TABLE pb_battles(id uuid primary key,guild_id text,port_name text,starts_at timestamptz);
+  await db.exec(`CREATE TABLE pb_battles(id uuid primary key,guild_id text,port_name text,starts_at timestamptz,status text DEFAULT 'FINISHED');
  CREATE TABLE pb_aar_images(id uuid primary key,battle_id uuid,guild_id text,bytes bytea,position int,created_at timestamptz);
  CREATE TABLE pb_player_ratings(guild_id text);CREATE TABLE pb_player_guild_overrides(guild_id text,player_key text);
  CREATE TABLE member_profiles(guild_id text,user_id text,display_name text,captain_name text,username text);
