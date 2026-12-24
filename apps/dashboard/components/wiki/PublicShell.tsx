@@ -85,7 +85,7 @@ export default function PublicShell({ settings, children }: { settings: Settings
         <nav aria-label="Site">
           <a href="/wiki">Wiki</a>
           <a href="/compendium/wiki/ships-guns-and-consumables.html">New Player Guide</a>
-          <a href={prep}>Battle Prep</a>
+          <a href={prep}>Strategy Hub</a>
           {settings.discordUrl && (
             <a href={settings.discordUrl} target="_blank" rel="noreferrer">
               Join BOM

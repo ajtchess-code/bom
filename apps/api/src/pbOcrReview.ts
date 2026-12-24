@@ -632,7 +632,7 @@ export function registerOcrReview(app: any, deps: ReviewDeps) {
     ARRAY(SELECT i.id FROM pb_aar_images i WHERE i.guild_id=s.guild_id AND i.battle_id=s.battle_id ORDER BY i.position) image_ids,s.ign,s.ign_key,s.player_key,s.discord_user_id,s.battle_id,s.side,s.match_method,s.match_confidence,s.guild_tag,s.damage,s.kills,s.deaths,s.ocr_evidence,s.ocr_verified,s.updated_at,b.port_name,b.starts_at,m.row_audit,
     count(*) OVER (PARTITION BY s.battle_id,s.side,pb_captain_key(s.ign))>1 repeated,
     count(*) OVER (PARTITION BY s.battle_id)::int detected
-    FROM pb_aar_player_stats s JOIN pb_battles b ON b.id=s.battle_id LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=s.battle_id
+    FROM pb_aar_player_stats s JOIN pb_battles b ON b.id=s.battle_id AND b.status<>'DELETED' LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=s.battle_id
     WHERE s.guild_id=$1 ORDER BY b.starts_at DESC,s.battle_id,s.side,s.rank_in_side`);
       const query = String(q.q ?? '')
         .trim()
@@ -726,7 +726,7 @@ export function registerOcrReview(app: any, deps: ReviewDeps) {
           `SELECT i.id,i.battle_id,b.port_name,b.starts_at,e.status,e.is_scoreboard,
       s.id row_id,s.ign,s.ocr_evidence,s.ocr_verified,m.row_audit,
       CASE WHEN audit.checked_at>=max(s.updated_at) OVER(PARTITION BY i.id) THEN audit.ok END checked
-      FROM pb_aar_images i JOIN pb_battles b ON b.id=i.battle_id AND b.guild_id=i.guild_id
+      FROM pb_aar_images i JOIN pb_battles b ON b.id=i.battle_id AND b.guild_id=i.guild_id AND b.status<>'DELETED'
       LEFT JOIN LATERAL (SELECT ok,checked_at FROM pb_ocr_spot_checks WHERE image_id=i.id AND guild_id=i.guild_id ORDER BY checked_at DESC LIMIT 1) audit ON true
       LEFT JOIN pb_aar_image_extractions e ON e.image_id=i.id
       LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=i.battle_id

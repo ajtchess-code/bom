@@ -2,7 +2,7 @@ export const DESK_DESTINATIONS = [
   { value: "home", label: "Dashboard", path: "/dashboard" },
   { value: "battles", label: "Port Battles · Signups & Schedule", path: "/dashboard/port-battles" },
   { value: "prep", label: "Battle Prep", path: "/dashboard/battle-prep" },
-  { value: "review", label: "Battle Review · VODs", path: "/dashboard/battle-review" },
+  { value: "review", label: "VOD Review", path: "/dashboard/battle-review" },
   { value: "aar", label: "After Action Reports", path: "/dashboard/after-action-reports" },
   { value: "wiki", label: "Wiki", path: "/dashboard/wiki" },
   { value: "builder", label: "Build Library", path: "/dashboard/ship-builder" },

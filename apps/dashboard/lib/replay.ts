@@ -13,7 +13,7 @@ export type Clip = {
   preview: number; // bytes kept on this host, 0 until uploaded
   ready: number; // bytes of the same preview on the player's PC, 0 until made
   previewSeconds: number;
-  // A full copy for Video Review, deleted after 48 hours. The player can upload it again.
+  // A full copy for VOD Review, deleted after 48 hours. The player can upload it again.
   wanted?: number; // when somebody asked for it, 0 when nobody is waiting
   full?: number; // bytes of the finished copy
   until?: number; // when it is deleted
@@ -99,7 +99,7 @@ export async function trimPreviews() {
   }
 }
 
-// --- full copies for Video Review --------------------------------------------
+// --- full copies for VOD Review --------------------------------------------
 /** Finished copy that may still be used. */
 export const hosted = (c: Clip) => (c.full && (c.until ?? 0) > Date.now() ? c.full : 0);
 export async function uploadState(c: Clip) {

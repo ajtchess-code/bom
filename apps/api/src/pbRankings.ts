@@ -755,11 +755,11 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       const battles = await many<any>(
         force
           ? `SELECT DISTINCT i.battle_id, b.starts_at
-             FROM pb_aar_images i JOIN pb_battles b ON b.id=i.battle_id
+             FROM pb_aar_images i JOIN pb_battles b ON b.id=i.battle_id AND b.status<>'DELETED'
              WHERE i.guild_id=$1 ORDER BY b.starts_at DESC NULLS LAST`
           : `SELECT DISTINCT i.battle_id, b.starts_at
              FROM pb_aar_images i
-             JOIN pb_battles b ON b.id=i.battle_id
+             JOIN pb_battles b ON b.id=i.battle_id AND b.status<>'DELETED'
              LEFT JOIN pb_aar_scoreboard_meta m ON m.battle_id=i.battle_id
              WHERE i.guild_id=$1 AND (
                m.battle_id IS NULL
@@ -1399,7 +1399,7 @@ export function registerRankings(app: any, deps: RankingsDeps) {
       if (access.pbOnly) {
         if (!(await pbManager(req, reply))) return;
       } else {
-        const rev = await oneOrNone<any>('SELECT report_submitted_at FROM pb_battle_reviews WHERE guild_id=$1 AND battle_id=$2', [guildId, battleId]);
+        const rev = await oneOrNone<any>("SELECT r.report_submitted_at FROM pb_battle_reviews r JOIN pb_battles b ON b.id=r.battle_id AND b.status<>'DELETED' WHERE r.guild_id=$1 AND r.battle_id=$2", [guildId, battleId]);
         if (!rev?.report_submitted_at) {
           return reply.code(404).send({ error: 'aar_not_written', message: 'No report has been written for this battle yet.' });
         }
@@ -1999,5 +1999,10 @@ export function registerRankings(app: any, deps: RankingsDeps) {
     void recomputeAutoRatings(guildId).catch((err) => console.warn('[pb-rankings] startup rating recalibration failed', err));
   }, 2_000).unref?.();
 
-  return { scheduleBattleParse, startRankingsBackfill, getBackfillStatus: () => backfillState };
+  /** After a battle leaves or rejoins the rankings. */
+  const refreshRatings = () =>
+    void recomputeAutoRatings(guildId)
+      .then(() => redis.publish('pb:live', JSON.stringify({ battleId: null, kind: 'ratings', at: Date.now() })))
+      .catch((err) => console.warn('[pb-rankings] ratings refresh failed', err));
+  return { scheduleBattleParse, startRankingsBackfill, refreshRatings, getBackfillStatus: () => backfillState };
 }

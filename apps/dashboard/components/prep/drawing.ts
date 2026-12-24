@@ -60,11 +60,11 @@ export const groupOf = (s: Pick<Shape, "layer">): Group =>
 // ---- Ships ----
 type Hull = { name: string; rates: string; length: number; beam: number; sails: [number, number][] };
 export const SHIPS: Record<ShipSize, Hull> = {
-  small: { name: "Small ship", rates: "6th and 7th rate", length: 32, beam: 12, sails: [[-1, 19]] },
-  frigate: { name: "Frigate", rates: "4th and 5th rate", length: 44, beam: 15, sails: [[-9, 21], [7, 23]] },
-  line: { name: "Ship of the line", rates: "2nd and 3rd rate", length: 57, beam: 19, sails: [[-17, 24], [0, 29], [17, 22]] },
-  first: { name: "First rate", rates: "1st rate", length: 71, beam: 25, sails: [[-22, 31], [0, 38], [22, 29]] },
-  siege: { name: "Siege ship", rates: "Mortars", length: 48, beam: 21, sails: [[10, 28]] },
+  small: { name: "Small ship", rates: "6th and 7th rate", length: 36, beam: 11, sails: [[-2, 25]] },
+  frigate: { name: "Frigate", rates: "4th and 5th rate", length: 48, beam: 13, sails: [[-9, 27], [9, 30]] },
+  line: { name: "Ship of the line", rates: "2nd and 3rd rate", length: 62, beam: 17, sails: [[-17, 31], [2, 38], [20, 28]] },
+  first: { name: "First rate", rates: "1st rate", length: 78, beam: 22, sails: [[-22, 39], [2, 49], [25, 36]] },
+  siege: { name: "Siege ship", rates: "Mortars", length: 50, beam: 20, sails: [[12, 34]] },
 };
 export const SHIP_SIZES = Object.keys(SHIPS) as ShipSize[];
 export const shipOf = (s: Shape) => SHIPS[s.size ?? "frigate"] ?? SHIPS.frigate;
@@ -76,7 +76,7 @@ export function hullPath({ length: l, beam: b }: Pick<Hull, "length" | "beam">) 
 }
 /** A sail filled by wind from behind. */
 export const sailPath = ([y, w]: [number, number]) =>
-  `M${-w / 2},${y + 2} Q0,${y - w * 0.36} ${w / 2},${y + 2} Q0,${y - w * 0.04} ${-w / 2},${y + 2} Z`;
+  `M${-w / 2},${y} C${-w * 0.36},${y - w * 0.3} ${w * 0.36},${y - w * 0.3} ${w / 2},${y} Q0,${y - w * 0.09} ${-w / 2},${y} Z`;
 
 // ---- Freehand paths ----
 export function pathLength(pts: Point[]) {
@@ -117,7 +117,7 @@ export function smoothPath(pts: Point[]): Point[] {
   const known = smoothed.get(pts);
   if (known) return known;
   let p = resample(pts, GAP);
-  for (let pass = 0; pass < 14; pass++)
+  for (let pass = 0; pass < 20; pass++)
     p = p.map((v, i) =>
       i === 0 || i === p.length - 1
         ? v

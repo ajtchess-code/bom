@@ -15,7 +15,6 @@ export default function ReviewBookmarks({
   return (
     <details className="reviewBookmarks">
       <summary>Review bookmarks · {items.length}</summary>
-      <p>Bookmarks are saved with the review revision. Use “Save revision” after editing.</p>
       <label>
         Seconds
         <input type="number" min={0} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} />

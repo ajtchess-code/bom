@@ -48,7 +48,10 @@ export function ShipGlyph({ size, color }: { size: ShipSize; color: string }) {
         </>
       )}
       {s.sails.map((v) => (
-        <path key={v[0]} d={sailPath(v)} fill="#f7f2e6" stroke={INK} strokeWidth="1.5" strokeLinejoin="round" />
+        <g key={v[0]}>
+          <path d={sailPath(v)} fill="#f7f2e6" stroke={INK} strokeWidth="1.6" strokeLinejoin="round" />
+          <circle cy={v[0]} r="1.8" fill={INK} />
+        </g>
       ))}
     </>
   );
@@ -142,6 +145,10 @@ export function Marks({ shapes, hidden }: { shapes: Shape[]; hidden: Set<Group> 
 }
 function span(s: Shape) {
   if (s.tool === "ship" || s.tool === "tower") return { x1: -20, y1: -20, x2: 20, y2: 20 };
+  // Along the path from its start to its end, unless it comes back to where it began.
+  const a = s.points[0],
+    b = s.points[s.points.length - 1];
+  if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 40) return { x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
   const xs = s.points.map((p) => p[0]),
     ys = s.points.map((p) => p[1]);
   return { x1: Math.min(...xs) - 2, y1: Math.min(...ys) - 2, x2: Math.max(...xs) + 2, y2: Math.max(...ys) + 2 };

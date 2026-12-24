@@ -1,21 +1,12 @@
 "use client";
-// Public Battle Prep & Review: the same map planner members use, with no login.
+// Public Strategy Hub: the same map planner members use, with no login.
 // Plans are saved in the visitor's browser and can be exported as an image or a file.
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import {
-  AnnotationSurface,
-  DrawingToolbar,
-  VideoSurface,
-  defaultTools,
-  type Port,
-  type Shape,
-  type ToolState,
-} from "../PrepReviewDashboard";
-import { readTactics, type Selection, type TacticTool, type Tactics } from "./Tactics";
-import TacticsPanel from "./TacticsPanel";
-import { PrepDock, PrepPalette, isTacticTool, type PrepTool } from "./PrepDock";
+import type { Port } from "../PrepReviewDashboard";
 import { useWorkspaceFullscreen } from "../useWorkspaceFullscreen";
+import { Studio, type Board } from "./Studio";
+import { readPlan, readShapes, rid, type Shape } from "./drawing";
 
 type Plan = {
   id: string;
@@ -25,38 +16,30 @@ type Plan = {
   videoUrl: string;
   drawing: Shape[];
   mapDrawing: Shape[];
-  tactics: Tactics;
+  tactics: { wind: number };
   updatedAt: string;
 };
 const STORE = "bom:public-prep";
-const rid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-function sanitizeShapes(raw: unknown): Shape[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .slice(0, 2000)
-    .filter(
-      (s): s is Shape =>
-        Boolean(s) &&
-        typeof s === "object" &&
-        Array.isArray((s as any).points) &&
-        (s as any).points.every(
-          (pt: unknown) => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1]),
-        ),
-    );
+/** Reads a stored or imported plan from any version. Old squadrons, arcs and zones become drawings on the map. */
+function readStored(p: any): Plan {
+  const kind = p.kind === "REVIEW" ? "REVIEW" : "PREP",
+    map = readPlan(kind === "REVIEW" ? p.mapDrawing : p.drawing, p.tactics);
+  return {
+    id: String(p.id ?? rid()),
+    kind,
+    title: String(p.title ?? "Imported plan").slice(0, 80),
+    port: String(p.port ?? ""),
+    videoUrl: String(p.videoUrl ?? "").slice(0, 500),
+    drawing: kind === "REVIEW" ? readShapes(p.drawing) : map.shapes,
+    mapDrawing: kind === "REVIEW" ? map.shapes : [],
+    tactics: { wind: map.wind },
+    updatedAt: String(p.updatedAt ?? new Date().toISOString()),
+  };
 }
 function loadPlans(): Plan[] {
   try {
     const v = JSON.parse(localStorage.getItem(STORE) || "[]");
-    return Array.isArray(v)
-      ? v
-          .filter((p) => p && typeof p === "object")
-          .map((p) => ({
-            ...p,
-            drawing: sanitizeShapes(p.drawing),
-            mapDrawing: sanitizeShapes(p.mapDrawing),
-            tactics: readTactics(p.tactics),
-          }))
-      : [];
+    return Array.isArray(v) ? v.filter((p) => p && typeof p === "object").map(readStored) : [];
   } catch {
     return [];
   }
@@ -74,9 +57,9 @@ function savePlans(plans: Plan[]) {
 async function exportImage(root: HTMLElement | null, mapUrl: string | null, name: string) {
   const svg = root?.querySelector("svg[aria-label='Tactical drawing surface']") as SVGSVGElement | null;
   if (!svg) return false;
-  const vb = svg.viewBox.baseVal,
-    W = vb?.width || 1200,
-    H = vb?.height || 900;
+  // The size of the map pictures.
+  const W = 1600,
+    H = 1200;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -95,8 +78,11 @@ async function exportImage(root: HTMLElement | null, mapUrl: string | null, name
     });
   if (mapUrl) await draw(mapUrl);
   const clone = svg.cloneNode(true) as SVGSVGElement;
-  clone.querySelectorAll("image").forEach((n) => n.remove());
+  clone.querySelectorAll("image, .psNoExport").forEach((n) => n.remove());
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("width", String(W));
+  clone.setAttribute("height", String(H));
+  clone.setAttribute("font-family", getComputedStyle(svg).fontFamily);
   await draw(
     `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(clone))}`,
   );
@@ -113,12 +99,6 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
   const [plans, setPlans] = useState<Plan[]>([]),
     [activeId, setActiveId] = useState<string | null>(null),
     [notice, setNotice] = useState(""),
-    [tools, setTools] = useState<ToolState>(defaultTools),
-    [hiddenLayers, setHiddenLayers] = useState<Set<string>>(new Set()),
-    [mode, setMode] = useState<"draw" | "tactics">("tactics"),
-    [tacticTool, setTacticTool] = useState<TacticTool>("select"),
-    [tacticSel, setTacticSel] = useState<Selection>(null),
-    [activeSquadron, setActiveSquadron] = useState<string | null>(null),
     [newPort, setNewPort] = useState(ports[0]?.name ?? "");
   useEffect(() => {
     const saved = loadPlans();
@@ -147,7 +127,7 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
       videoUrl: "",
       drawing: [],
       mapDrawing: [],
-      tactics: readTactics(null),
+      tactics: { wind: 90 },
       updatedAt: new Date().toISOString(),
     };
     const next = [p, ...plans];
@@ -161,16 +141,6 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
     setPlans(next);
     savePlans(next);
     if (activeId === id) setActiveId(next[0]?.id ?? null);
-  };
-  const pickTool = (t: PrepTool) => {
-    if (isTacticTool(t)) {
-      setTacticTool(t);
-      setMode("tactics");
-    } else {
-      setTools((v) => ({ ...v, tool: t }));
-      setMode("draw");
-      setTacticSel(null);
-    }
   };
   const download = () => {
     if (!plan) return;
@@ -186,15 +156,11 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
     try {
       const raw = JSON.parse(await file.text());
       if (!raw || typeof raw !== "object" || !Array.isArray(raw.drawing)) throw new Error();
+      const read = readStored(raw);
       const p: Plan = {
+        ...read,
         id: rid(),
-        kind: raw.kind === "REVIEW" ? "REVIEW" : "PREP",
-        title: String(raw.title ?? "Imported plan").slice(0, 80),
-        port: ports.some((x) => x.name === raw.port) ? raw.port : (ports[0]?.name ?? ""),
-        videoUrl: String(raw.videoUrl ?? "").slice(0, 500),
-        drawing: sanitizeShapes(raw.drawing),
-        mapDrawing: sanitizeShapes(raw.mapDrawing),
-        tactics: readTactics(raw.tactics),
+        port: ports.some((x) => x.name === read.port) ? read.port : (ports[0]?.name ?? ""),
         updatedAt: new Date().toISOString(),
       };
       const next = [p, ...plans];
@@ -205,50 +171,37 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
       setNotice("That file isn't a BOM battle plan.");
     }
   };
-  const tactics = plan?.tactics ?? readTactics(null);
-  const surface = (drawingKey: "drawing" | "mapDrawing", withTactics: boolean) => (
-    <AnnotationSurface
-      background={port?.mapUrl ?? null}
-      missing={port?.name}
-      shapes={plan ? plan[drawingKey] : []}
-      onShapes={(v) => update({ [drawingKey]: v } as Partial<Plan>)}
-      tools={tools}
-      hiddenLayers={hiddenLayers}
-      tactics={
-        withTactics
-          ? {
-              data: tactics,
-              onChange: (t) => update({ tactics: t }),
-              active: mode === "tactics",
-              tool: tacticTool,
-              selected: tacticSel,
-              onSelect: setTacticSel,
-            }
-          : undefined
-      }
-    />
+  const lead = plan && (
+    <>
+      <input className="prTitle" aria-label="Plan name" value={plan.title} onChange={(e) => update({ title: e.target.value.slice(0, 80) })} />
+      <select aria-label="Port" value={plan.port} onChange={(e) => update({ port: e.target.value })}>
+        {ports.map((p) => (
+          <option key={p.name}>{p.name}</option>
+        ))}
+      </select>
+    </>
   );
+  const board: Board | null = plan && { drawing: plan.drawing, map: plan.mapDrawing, wind: plan.tactics.wind };
   return (
     <div
       ref={workspace.ref}
       className={`prepReviewExperience prWorkspaceRoot ppPublic ${workspace.fullscreen ? "prWorkspaceFullscreen" : ""}`}
     >
-      <header className="prHero">
-        <div>
-          <span className="eyebrow">FREE TOOL · NO LOGIN</span>
-          <h1>Battle Prep &amp; Review</h1>
-          <p>
-            Plan port battles on the real maps, or review a fight from video. Your plans save in this browser.
-          </p>
-        </div>
-      </header>
+      {!workspace.fullscreen && (
+        <header className="prHero">
+          <div>
+            <h1>Strategy Hub</h1>
+            <p>Plan port battles on the real maps, or review a fight from video. No login needed: your plans save in this browser.</p>
+          </div>
+        </header>
+      )}
       {notice && (
         <div className="notice" onClick={() => setNotice("")}>
           {notice}
         </div>
       )}
       <div className="prLayout">
-        <aside className="prSidebar panel">
+        {!workspace.fullscreen && <aside className="prSidebar panel">
           <h3>My Plans</h3>
           <label>
             Port
@@ -265,7 +218,7 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
               New Battle Plan
             </button>
             <button type="button" className="outlineButton" onClick={() => create("REVIEW")}>
-              New Video Review
+              New VOD Review
             </button>
           </div>
           <ul className="ppPlanList">
@@ -302,114 +255,55 @@ export default function PublicPrep({ ports }: { ports: Port[] }) {
             Plans are stored only in this browser. Download a plan file to share it or move it to another
             device.
           </p>
-        </aside>
+        </aside>}
         <section className="panel prToolPanel">
           {!plan ? (
             <div className="ppEmpty">
               <h2>Start a Plan</h2>
               <p>
-                Choose a port on the left, then press New Battle Plan. Draw lines and arrows, place squadrons,
-                set the wind and mark towers.
+                Choose a port, then press New Battle Plan. Place ships, draw arrows and lines, set the wind and
+                mark towers.
               </p>
             </div>
           ) : (
             <>
-              <div className="ppPlanHead">
-                <input
-                  value={plan.title}
-                  onChange={(e) => update({ title: e.target.value.slice(0, 80) })}
-                  aria-label="Plan name"
-                />
-                <select
-                  value={plan.port}
-                  onChange={(e) => update({ port: e.target.value })}
-                  aria-label="Port"
-                >
-                  {ports.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => exportImage(workspace.ref.current, port?.mapUrl ?? null, plan.title)}
-                >
-                  Save as Image
-                </button>
-                <button type="button" onClick={download}>
-                  Download Plan File
-                </button>
-                <button type="button" onClick={() => workspace.toggle()}>
-                  {workspace.fullscreen ? "Exit Full Screen" : "Full Screen"}
-                </button>
-              </div>
-              {plan.kind === "REVIEW" && (
-                <div className="ppVideo">
-                  <label>
-                    Video link (YouTube or a direct video file)
-                    <input
-                      value={plan.videoUrl}
-                      onChange={(e) => update({ videoUrl: e.target.value.slice(0, 500) })}
-                      placeholder="https://youtube.com/watch?v=…"
-                    />
-                  </label>
-                  {plan.videoUrl && (
-                    <VideoSurface
-                      url={plan.videoUrl}
-                      shapes={plan.drawing}
-                      onShapes={(v) => update({ drawing: v })}
-                      tools={tools}
-                      hiddenLayers={hiddenLayers}
-                    />
-                  )}
+              {!workspace.fullscreen && (
+                <div className="ppPlanHead">
+                  {lead}
+                  <button type="button" onClick={() => exportImage(workspace.ref.current, port?.mapUrl ?? null, plan.title)}>
+                    Save as Image
+                  </button>
+                  <button type="button" onClick={download}>
+                    Download Plan File
+                  </button>
                 </div>
               )}
-              <div className={`psStudio ${workspace.fullscreen ? "psFull" : ""}`}>
-                <div className="psStage">
-                  {surface(plan.kind === "REVIEW" ? "mapDrawing" : "drawing", true)}
-                </div>
-                <PrepDock
-                  floating={workspace.fullscreen}
-                  palette={
-                    <PrepPalette
-                      tool={mode === "tactics" ? tacticTool : tools.tool}
-                      onTool={pickTool}
-                      canUndo={(plan.kind === "REVIEW" ? plan.mapDrawing : plan.drawing).length > 0}
-                      onUndo={() => {
-                        const key = plan.kind === "REVIEW" ? "mapDrawing" : "drawing";
-                        update({ [key]: plan[key].slice(0, -1) } as Partial<Plan>);
-                      }}
-                    />
-                  }
-                >
-                  <details className="psSection" open>
-                    <summary>Pen &amp; Layers</summary>
-                    <DrawingToolbar
-                      pen
-                      state={tools}
-                      onState={setTools}
-                      shapes={plan.kind === "REVIEW" ? plan.mapDrawing : plan.drawing}
-                      onShapes={(v) =>
-                        update({ [plan.kind === "REVIEW" ? "mapDrawing" : "drawing"]: v } as Partial<Plan>)
-                      }
-                      hiddenLayers={hiddenLayers}
-                      onHiddenLayers={setHiddenLayers}
-                    />
-                  </details>
-                  <TacticsPanel
-                    showTools={false}
-                    tactics={tactics}
-                    onTactics={(t) => update({ tactics: t })}
-                    tool={tacticTool}
-                    onTool={setTacticTool}
-                    selected={tacticSel}
-                    onSelect={setTacticSel}
-                    activeSquadron={activeSquadron}
-                    onActiveSquadron={setActiveSquadron}
+              {plan.kind === "REVIEW" && !workspace.fullscreen && (
+                <label className="prReviewUrl">
+                  Video link
+                  <input
+                    value={plan.videoUrl}
+                    onChange={(e) => update({ videoUrl: e.target.value.slice(0, 500) })}
+                    placeholder="YouTube or a direct video file"
                   />
-                </PrepDock>
-              </div>
+                </label>
+              )}
+              <Studio
+                planId={plan.id}
+                board={board!}
+                onBoard={(b) => update({ drawing: b.drawing, mapDrawing: b.map, tactics: { wind: b.wind } })}
+                mapUrl={port?.mapUrl ?? null}
+                port={plan.port}
+                video={plan.kind === "REVIEW" ? { url: plan.videoUrl } : undefined}
+                fullscreen={workspace.fullscreen}
+                onFullscreen={() => void workspace.toggle()}
+                lead={lead}
+                actions={
+                  <button type="button" onClick={() => exportImage(workspace.ref.current, port?.mapUrl ?? null, plan.title)}>
+                    Save as Image
+                  </button>
+                }
+              />
             </>
           )}
         </section>

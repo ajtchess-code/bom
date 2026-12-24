@@ -1,5 +1,5 @@
 "use client";
-// Battle Reports: every After Action Report in one place. Each report has a link to share, a link to its Discord
+// Every After Action Report in one place. Each report has a link to share, a link to its Discord
 // post, and (for Port Battle Officers) a button to send a copy to any channel. Opening one shows the full report;
 // officers get the editor there.
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -27,10 +27,12 @@ type Report = {
   post: { channelId: string; messageId: string; at: string } | null;
   postError: string | null;
   pending: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
 };
 type Channel = { id: string; name: string; category: string | null };
 const RESULT: Record<string, string> = { WIN: "Victory", LOSS: "Defeat", DRAW: "Draw", UNKNOWN: "Closed · No AAR" };
-type Show = "all" | "WIN" | "LOSS" | "DRAW" | "unwritten";
+type Show = "all" | "WIN" | "LOSS" | "DRAW" | "unwritten" | "archive";
 
 const reportLink = (id: string) => `${typeof window === "undefined" ? "" : window.location.origin}/dashboard/after-action-reports?battle=${id}`;
 const discordLink = (guildId: string, p: { channelId: string; messageId: string }) => `https://discord.com/channels/${guildId}/${p.channelId}/${p.messageId}`;
@@ -39,12 +41,13 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
   const params = useSearchParams();
   const router = useRouter();
   const open = params.get("battle");
-  const [data, setData] = useState<{ officer: boolean; guildId: string; reports: Report[] } | null>(null);
+  const [data, setData] = useState<{ officer: boolean; administrator: boolean; guildId: string; reports: Report[] } | null>(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Show>("all");
   const [sending, setSending] = useState<Report | null>(null);
   const [notice, setNotice] = useState("");
+  const [archive, setArchive] = useState<Report[] | null>(null);
 
   const load = useCallback(
     () =>
@@ -59,18 +62,33 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
   useEffect(() => {
     void load();
   }, [load]);
+  // Deleted reports are only fetched when an administrator looks at them.
+  const loadArchive = () =>
+    api("/aar-reports?archived=1")
+      .then((d) => setArchive(d.reports))
+      .catch((e) => setError(e.message));
+  async function restore(r: Report) {
+    setError("");
+    try {
+      await api(`/aar-reports/${r.id}/restore`, { method: "POST", body: JSON.stringify({}) });
+      setNotice(`The ${r.port} report is back.`);
+      await Promise.all([load(), loadArchive()]);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
 
   const officer = Boolean(data?.officer ?? manager);
-  const reports = data?.reports ?? [];
+  const reports = show === "archive" ? (archive ?? []) : (data?.reports ?? []);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     return reports.filter(
       (r) =>
         (!q || `${r.port} ${r.attacker} ${r.defender}`.toLowerCase().includes(q)) &&
-        (show === "all" ? r.written : show === "unwritten" ? !r.written : r.written && r.result === show),
+        (show === "archive" ? true : show === "all" ? r.written : show === "unwritten" ? !r.written : r.written && r.result === show),
     );
   }, [reports, query, show]);
-  const count = (s: Show) => reports.filter((r) => (s === "all" ? r.written : s === "unwritten" ? !r.written : r.written && r.result === s)).length;
+  const count = (s: Show) => (data?.reports ?? []).filter((r) => (s === "all" ? r.written : s === "unwritten" ? !r.written : r.written && r.result === s)).length;
 
   async function copy(id: string) {
     try {
@@ -108,6 +126,11 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
           }}
           onCopy={() => void copy(open)}
           onSend={(r) => setSending(r)}
+          onDeleted={(port) => {
+            router.push("/dashboard/after-action-reports");
+            setNotice(`The ${port} report was deleted. It can be restored for a year under Deleted.`);
+            void load();
+          }}
           notice={notice}
         />
         {sending && <SendDialog report={sending} onClose={() => setSending(null)} onSent={(m) => { setSending(null); setNotice(m); }} />}
@@ -118,8 +141,8 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
     <div className={styles.page}>
       <header className={styles.head}>
         <div>
-          <h1>Battle Reports</h1>
-          <p>Every After Action Report, newest first. Open one to read it in full{officer ? ", edit it, or send it to a channel" : ""}.</p>
+          <h1>After Action Reports</h1>
+          <p>Every report, newest first. Open one to read it in full{officer ? ", edit it, or send it to a channel" : ""}.</p>
         </div>
         <input type="search" className={styles.search} placeholder="Find a port or guild" aria-label="Find a port or guild" value={query} onChange={(e) => setQuery(e.target.value)} />
       </header>
@@ -137,14 +160,28 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
             {label} · {count(v)}
           </button>
         ))}
+        {data?.administrator && (
+          <button
+            type="button"
+            className={show === "archive" ? "goldButton" : "outlineButton"}
+            aria-pressed={show === "archive"}
+            onClick={() => {
+              setShow("archive");
+              void loadArchive();
+            }}
+          >
+            Deleted
+          </button>
+        )}
       </div>
+      {show === "archive" && <p className={styles.muted}>Deleted reports stay here for a year, then they are gone for good.</p>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
       {notice && <p role="status" className={styles.notice}>{notice}</p>}
-      {!data && !error ? (
+      {(!data || (show === "archive" && !archive)) && !error ? (
         <p className={styles.muted}>Loading reports…</p>
       ) : !shown.length ? (
         <p className={styles.empty}>
-          {show === "unwritten" ? "Every finished battle has a report." : reports.some((r) => r.written) ? "No reports match." : "No reports yet. Officers write one from Manage Battle / AAR after a battle."}
+          {show === "archive" ? "No deleted reports." : show === "unwritten" ? "Every finished battle has a report." : reports.some((r) => r.written) ? "No reports match." : "No reports yet. Officers write one from Manage Battle / AAR after a battle."}
         </p>
       ) : (
         <ul className={styles.grid}>
@@ -168,6 +205,17 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
                   {r.written && (r.post ? (r.pending ? ", Discord post updating" : "") : r.postError ? ", not posted" : r.pending ? ", posting to Discord" : "")}
                 </p>
               </div>
+              {show === "archive" ? (
+                <div className={styles.actions}>
+                  <span className={styles.meta}>
+                    Deleted {r.deletedAt ? fmt(r.deletedAt) : ""}
+                    {r.deletedBy ? ` by ${r.deletedBy}` : ""}
+                  </span>
+                  <button type="button" className="goldButton" onClick={() => void restore(r)}>
+                    Restore
+                  </button>
+                </div>
+              ) : (
               <div className={styles.actions}>
                 <button type="button" className="outlineButton" onClick={() => void copy(r.id)}>
                   Copy link
@@ -193,6 +241,7 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
                   </>
                 )}
               </div>
+              )}
             </li>
           ))}
         </ul>
@@ -202,7 +251,7 @@ export default function AfterActionReports({ manager }: { manager: boolean }) {
   );
 }
 
-function ReportView({ id, onBack, onCopy, onSend, notice }: { id: string; onBack: () => void; onCopy: () => void; onSend: (r: Report) => void; notice: string }) {
+function ReportView({ id, onBack, onCopy, onSend, onDeleted, notice }: { id: string; onBack: () => void; onCopy: () => void; onSend: (r: Report) => void; onDeleted: (port: string) => void; notice: string }) {
   const [d, setD] = useState<any>(null);
   const [error, setError] = useState("");
   const load = useCallback(
@@ -218,7 +267,19 @@ function ReportView({ id, onBack, onCopy, onSend, notice }: { id: string; onBack
     void load();
   }, [load]);
   const b = d?.battle,
-    rv = d?.review;
+    rv = d?.review,
+    deleted = b?.status === "DELETED";
+  async function archiveReport(restore: boolean) {
+    if (!restore && !window.confirm(`Delete the ${b.port_name} report? It also leaves the rankings. You can restore it for a year. Its post in Discord stays.`)) return;
+    setError("");
+    try {
+      await api(`/aar-reports/${id}${restore ? "/restore" : ""}`, restore ? { method: "POST", body: JSON.stringify({}) } : { method: "DELETE" });
+      if (restore) await load();
+      else onDeleted(b.port_name);
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
   const asReport = (): Report => ({ id, port: b.port_name, attacker: b.attacker, defender: b.defender, startsAt: b.starts_at, rate: b.rate, teamSize: b.team_size, result: rv?.result ?? null, summary: "", written: Boolean(rv?.submitted), images: d.images.length, fleet: d.fleet.length, cover: null, post: null, postError: null, pending: false });
 
   return (
@@ -248,13 +309,19 @@ function ReportView({ id, onBack, onCopy, onSend, notice }: { id: string; onBack
                   View in Discord
                 </a>
               )}
-              {d.officer && rv?.submitted && (
+              {d.officer && rv?.submitted && !deleted && (
                 <button type="button" className="goldButton" onClick={() => onSend(asReport())}>
                   Send to channel
                 </button>
               )}
+              {d.administrator && (deleted || rv?.submitted || b.status === "FINISHED") && (
+                <button type="button" className={deleted ? "goldButton" : "dangerGhost"} onClick={() => void archiveReport(deleted)}>
+                  {deleted ? "Restore" : "Delete"}
+                </button>
+              )}
             </div>
           </header>
+          {deleted && <p className={styles.error}>This report was deleted {fmt(b.deleted_at)}. Only administrators can see it.</p>}
           {notice && <p role="status" className={styles.notice}>{notice}</p>}
           {d.officer && d.sends?.length > 0 && (
             <ul className={styles.sends} aria-label="Copies sent to other channels">
@@ -273,7 +340,7 @@ function ReportView({ id, onBack, onCopy, onSend, notice }: { id: string; onBack
               ))}
             </ul>
           )}
-          {d.officer ? (
+          {d.officer && !deleted ? (
             <section className={`panel ${styles.editor}`}>
               <PBReportEditor battleId={id} onChanged={() => void load()} />
             </section>

@@ -117,12 +117,12 @@ function ToolWithMenu({ button, menu, label }: { button: ReactNode; menu: (close
       {button}
       {root &&
         place &&
-        createPortal(
+        (createPortal(
           <div className={`psMenu ${open ? "open" : ""} ${place.down ? "down" : ""}`} style={{ left: place.left, top: place.top }} role="group" aria-label={label} inert={!open} {...keep}>
             {menu(() => setOpen(false))}
           </div>,
           root,
-        )}
+        ) as ReactNode)}
     </div>
   );
 }
@@ -212,7 +212,8 @@ export function Studio({
     [hidden, setHidden] = useState<Set<Group>>(new Set()),
     [selected, setSelected] = useState<{ on: "drawing" | "map"; id: string } | null>(null),
     [stop, setStop] = useState(0),
-    [panel, setPanel] = useState(true);
+    [panel, setPanel] = useState(true),
+    [view, setView] = useState<"both" | "video" | "map">("both");
   const undo = useUndo(planId, board, onBoard);
   useEffect(() => {
     const v = savedPen(),
@@ -352,6 +353,15 @@ export function Studio({
           {hint}
         </p>
         <div className="psBarEnd">
+          {video && (
+            <div className="psView" role="group" aria-label="Show">
+              {(["video", "both", "map"] as const).map((v) => (
+                <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+                  {v === "video" ? "Video" : v === "map" ? "Map" : "Both"}
+                </button>
+              ))}
+            </div>
+          )}
           {fullscreen && actions}
           <button type="button" onClick={() => setPanel((v) => !v)} aria-pressed={panel} title={panel ? "Hide the settings panel" : "Show the settings panel"}>
             Settings
@@ -429,9 +439,9 @@ export function Studio({
         )}
       </div>
 
-      <div className={`psStage ${video ? "two" : ""}`}>
+      <div className={`psStage ${video ? `two ${view}` : ""}`}>
         {video && (
-          <div>
+          <div className="psVideo">
             <VideoSurface url={video.url} {...layer("drawing")} />
             {video.below}
           </div>
@@ -514,7 +524,7 @@ export function Studio({
           </section>
           <button
             type="button"
-            className="dangerGhost psClear"
+            className="psClear"
             disabled={!total}
             onClick={() => {
               // Undo brings it back, so there is no need to ask first.
@@ -532,9 +542,9 @@ export function Studio({
 
 /** A ship on a button. "real" keeps the sizes in proportion to each other. */
 function ShipIcon({ size, color, real = false }: { size: ShipSize; color: string; real?: boolean }) {
-  const l = real ? SHIPS.first.length : SHIPS[size].length;
+  const l = real ? SHIPS.first.length * 0.9 : SHIPS[size].length;
   return (
-    <svg viewBox={`${-l * 0.62} ${-l * 0.66} ${l * 1.24} ${l * 1.24}`} width={real ? 40 : 24} height={real ? 40 : 24} aria-hidden="true">
+    <svg viewBox={`${-l * 0.62} ${-l * 0.66} ${l * 1.24} ${l * 1.24}`} width={real ? 46 : 26} height={real ? 46 : 26} aria-hidden="true">
       <g transform="rotate(38)">
         <ShipGlyph size={size} color={color} />
       </g>
@@ -581,7 +591,7 @@ function Chosen({ s, wind, edit, onRemove }: { s: Shape; wind: number; edit: (p:
           <input type="number" min={1} max={99} value={s.number ?? 1} onChange={(e) => edit({ number: Math.max(1, Math.min(99, Number(e.target.value) || 1)) }, "number")} />
         </label>
       )}
-      <button type="button" className="dangerGhost" onClick={onRemove}>
+      <button type="button" className="psClear" onClick={onRemove}>
         Remove
       </button>
     </section>

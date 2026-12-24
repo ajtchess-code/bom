@@ -1,5 +1,6 @@
 import "./globals.css";
 import "./ui.css";
+import "./studio.css";
 import type { Metadata } from "next";
 import { seasonFor } from "@bom/shared";
 

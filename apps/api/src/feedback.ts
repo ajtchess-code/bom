@@ -62,7 +62,7 @@ async function queueStatusNotifications(guildId:string,item:any,actorId:string){
 function dashboardLabelFromPath(path:string){
   const cleanPath=String(path??'').split('?')[0];
   const names:Record<string,string>={
-    '/dashboard':'Dashboard','/dashboard/music':'Music','/dashboard/port-battles':'Port Battles','/dashboard/ship-builder':'Build Library','/dashboard/ships':'Ships','/dashboard/map':'Map','/dashboard/wiki':'Wiki','/dashboard/prep-review':'Prep & Review','/dashboard/feedback':'Feedback','/dashboard/admin':'Administration'
+    '/dashboard':'Dashboard','/dashboard/music':'Music','/dashboard/port-battles':'Port Battles','/dashboard/ship-builder':'Build Library','/dashboard/ships':'Ships','/dashboard/map':'Map','/dashboard/wiki':'Wiki','/dashboard/prep-review':'Strategy Hub','/dashboard/feedback':'Feedback','/dashboard/admin':'Administration'
   };
   if(names[cleanPath])return names[cleanPath];
   const last=decodeURIComponent(cleanPath.split('/').filter(Boolean).at(-1)??'Dashboard').replace(/[-_]+/g,' ');

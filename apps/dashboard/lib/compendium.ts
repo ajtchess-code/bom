@@ -319,7 +319,7 @@ export function decorate(html: string, c: Chrome, home: string, url = "", baseHr
   const prepLink = home === "/" ? "/prep" : "/wiki/prep";
   const bar = `<header class="bomBar"><a class="bomBrand" href="${home}"><img src="${home}assets/brand/emblem.svg" alt="" width="28" height="28"><span>WoSB Wiki</span><small>by Band of Misfits</small></a>` +
     `<nav aria-label="Band of Misfits"><a href="${home}">Wiki home</a><a href="${home}tools/ship-viewer.html">3D ships</a><a href="${home}category/ships.html">Shipyard</a><a href="${home}map.html">World map</a>` +
-    `<a href="${home}tools/battle-simulator.html">Battle simulator</a><a href="${prepLink}">Battle Prep</a>` +
+    `<a href="${home}tools/battle-simulator.html">Battle simulator</a><a href="${prepLink}">Strategy Hub</a>` +
     (c.discordUrl ? `<a href="${escAttr(c.discordUrl)}" target="_blank" rel="noreferrer">Join BOM</a>` : "") +
     `</nav><a class="bomLogin" href="${escAttr(c.loginUrl)}">Member Login</a></header>` + (ads ? adUnit(c.adClient, c.adSlots.top) : "");
   const foot = (ads ? adUnit(c.adClient, c.adSlots.bottom) : "") +

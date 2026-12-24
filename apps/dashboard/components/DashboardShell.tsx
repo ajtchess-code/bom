@@ -98,7 +98,7 @@ function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/battle-prep"))
     return { title: "Battle Prep", subtitle: "Tactical Planning" };
   if (pathname.startsWith("/dashboard/battle-review"))
-    return { title: "Battle Review", subtitle: "Video and VOD Analysis" };
+    return { title: "VOD Review", subtitle: "Draw on the video and the port map" };
   if (pathname.startsWith("/dashboard/after-action-reports"))
     return { title: "After Action Reports", subtitle: "Battle History and Fleet Statistics" };
   if (pathname.startsWith("/dashboard/courier"))
@@ -106,7 +106,7 @@ function sectionFor(pathname: string) {
   if (pathname.startsWith("/dashboard/rankings"))
     return { title: "Rankings", subtitle: "Battle performance, ship splits, ratings and attendance" };
   if (pathname.startsWith("/dashboard/prep-review"))
-    return { title: "Prep & Review", subtitle: "Tactical planning and VOD analysis" };
+    return { title: "Strategy Hub", subtitle: "Battle prep and VOD review" };
   if (pathname.startsWith("/dashboard/feedback"))
     return { title: "Feedback", subtitle: "Bug reports and suggestions" };
   if (pathname.startsWith("/dashboard/admin/ai-providers"))

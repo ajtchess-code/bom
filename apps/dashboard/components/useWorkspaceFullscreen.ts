@@ -24,18 +24,14 @@ export function useWorkspaceFullscreen() {
     const changed = () => setNative(document.fullscreenElement === ref.current),
       escape = (e: KeyboardEvent) => {
         if (e.key === "Escape") setFallback(false);
-      },
-      requested = () => void toggle();
+      };
     document.addEventListener("fullscreenchange", changed);
     window.addEventListener("keydown", escape);
-    const root = ref.current;
-    root?.addEventListener("bom:workspace-fullscreen", requested);
     return () => {
       document.removeEventListener("fullscreenchange", changed);
       window.removeEventListener("keydown", escape);
-      root?.removeEventListener("bom:workspace-fullscreen", requested);
     };
-  }, [fallback]);
+  }, []);
   useEffect(() => {
     if (!fallback) return;
     const previous = document.body.style.overflow;
@@ -45,7 +41,4 @@ export function useWorkspaceFullscreen() {
     };
   }, [fallback]);
   return { ref, fullscreen: native || fallback, toggle };
-}
-export function requestWorkspaceFullscreen(el: HTMLElement | null) {
-  el?.closest(".prWorkspaceRoot")?.dispatchEvent(new Event("bom:workspace-fullscreen"));
 }
