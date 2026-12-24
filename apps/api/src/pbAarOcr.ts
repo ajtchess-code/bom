@@ -1,144 +1,88 @@
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { Worker } from 'node:worker_threads';
+import type { RecognitionResult } from 'paddleocr';
 import { cleanIgnDisplay, normalizeIgn, extractIgnGuildTag, type ExtractedScoreboardPlayer, type ExtractedScreenshot } from '@bom/shared';
-
-const require = createRequire(import.meta.url);
 
 type Bbox = { x0: number; y0: number; x1: number; y1: number };
 type OcrWord = { text: string; confidence: number; bbox: Bbox };
 type OcrLine = { text: string; confidence: number; bbox: Bbox; words: OcrWord[] };
 
 const POOL_SIZE = Math.max(1, Math.min(4, Number(process.env.BOM_AAR_OCR_WORKERS || 2) || 2));
-export const LOCAL_OCR_MODEL_VERSION = 'tesseract-wosb-v8';
+export const LOCAL_OCR_MODEL_VERSION = 'paddleocr-v6-small-v5-cyrillic-wosb-1';
 
-type PoolEntry = { worker: any; busy: boolean };
-let poolPromise: Promise<PoolEntry[]> | null = null;
-const waiters: Array<(entry: PoolEntry) => void> = [];
-let idleTimer: ReturnType<typeof setTimeout> | null = null;
-
-function resolveEngLangPath(): string {
-  const entry = require.resolve('@tesseract.js-data/eng');
-  const pkgRoot = dirname(entry);
-  const bestDir = join(pkgRoot, '4.0.0_best_int');
-  if (existsSync(join(bestDir, 'eng.traineddata.gz'))) return bestDir;
-  const stdDir = join(pkgRoot, '4.0.0');
-  if (existsSync(join(stdDir, 'eng.traineddata.gz'))) return stdDir;
-  return pkgRoot;
-}
-
-function scheduleWorkerIdleShutdown() {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(async () => {
-    idleTimer = null;
-    if (waiters.length > 0) return;
-    const p = poolPromise;
-    if (p && (await p.catch(() => [])).some(entry => entry.busy)) return;
-    if (p !== poolPromise) return;
-    poolPromise = null;
-    if (p) {
-      void p.then((pool) => Promise.all(pool.map((e) => e.worker?.terminate?.().catch(() => {})))).catch(() => {});
+export function paddleLines(results: RecognitionResult[]): OcrLine[] {
+  const rows: OcrLine[] = [];
+  for (const {text,confidence,box} of results.filter(r => r.text.trim()).sort((a,b) => a.box.y-b.box.y)) {
+    const {x,y,width,height} = box;
+    const bbox = {x0:x,y0:y,x1:x+width,y1:y+height};
+    const score = Math.max(0,Math.min(1,confidence))*100;
+    let row = rows.findLast(({bbox:b}) =>
+      Math.min(b.y1,bbox.y1)-Math.max(b.y0,y) >= Math.min(height,b.y1-b.y0)*0.55);
+    if (!row) {
+      row = {text:'',confidence:0,bbox:{...bbox},words:[]};
+      rows.push(row);
     }
-  }, 120_000);
-  idleTimer.unref?.();
+    const b = row.bbox;
+    b.x0=Math.min(b.x0,x); b.y0=Math.min(b.y0,y);
+    b.x1=Math.max(b.x1,x+width); b.y1=Math.max(b.y1,y+height);
+    // A Paddle region can span adjacent table cells. Estimate positions within the region.
+    for (const match of text.matchAll(/\S+/gu)) {
+      const start = match.index!;
+      row.words.push({text:match[0],confidence:score,bbox:{...bbox,
+        x0:x+width*start/text.length,x1:x+width*(start+match[0].length)/text.length}});
+    }
+  }
+  for (const row of rows) {
+    row.words.sort((a,b)=>a.bbox.x0-b.bbox.x0);
+    row.text = row.words.map(w=>w.text).join(' ');
+    row.confidence = row.words.reduce((s,w)=>s+w.confidence,0)/row.words.length;
+  }
+  return rows;
 }
 
-async function getPool(): Promise<PoolEntry[]> {
-  if (!poolPromise) {
-    poolPromise = (async () => {
-      const { createWorker, OEM } = await import('tesseract.js');
-      const langPath = resolveEngLangPath();
-      const workers = await Promise.all(
-        Array.from({ length: POOL_SIZE }, () =>
-          createWorker('eng', OEM.LSTM_ONLY, {
-            langPath,
-            gzip: true,
-            cacheMethod: 'none',
-            logger: () => {},
-            errorHandler: () => {},
-          }),
-        ),
-      );
-      return workers.map((worker) => ({ worker, busy: false }));
-    })().catch((err) => {
-      poolPromise = null;
-      throw err;
-    });
-  }
-  return poolPromise;
+let worker: Worker | undefined;
+let idle: NodeJS.Timeout | undefined;
+let queue = Promise.resolve();
+async function shutdown() {
+  clearTimeout(idle);
+  const old = worker;
+  worker = undefined;
+  await old?.terminate();
 }
-
-async function acquireWorker(): Promise<PoolEntry> {
-  if (idleTimer) clearTimeout(idleTimer);
-  const pool = await getPool();
-  const free = pool.find((e) => !e.busy);
-  if (free) {
-    free.busy = true;
-    return free;
-  }
-  return new Promise((resolve) => {
-    waiters.push(resolve);
+export function terminateLocalOcrWorker() {
+  return queue = queue.then(shutdown);
+}
+export function runOcr(bytes: Buffer, mode: 'line'|'page'|'ru' = 'line') {
+  const job = queue.then(async () => {
+    clearTimeout(idle);
+    const active = worker ??= new Worker(new URL('./paddleWorker.js',import.meta.url), {execArgv:[]});
+    try {
+      const results = await new Promise<RecognitionResult[]>((resolve,reject)=>{
+        const finish = () => {
+          clearTimeout(timeout);
+          active.off('message',message).off('error',fail).off('exit',exit);
+        };
+        const fail = (err: Error) => { finish(); reject(err); };
+        const exit = (code: number) => fail(Error('Worker exited '+code));
+        const message = (reply: {error?:string; results:RecognitionResult[]}) => {
+          finish();
+          if (reply.error) reject(Error(reply.error));
+          else resolve(reply.results);
+        };
+        const timeout = setTimeout(()=>fail(Error('Recognition timed out')),120000);
+        active.once('message',message).once('error',fail).once('exit',exit);
+        active.postMessage({bytes,mode});
+      });
+      const lines = paddleLines(results);
+      idle = setTimeout(()=>void terminateLocalOcrWorker(),120000);
+      idle.unref();
+      return {lines,text:lines.map(l=>l.text).join('\n'),confidence:lines.reduce((s,l)=>s+l.confidence,0)/(lines.length||1)};
+    } catch(err) {
+      await shutdown();
+      throw Error('PaddleOCR failed. Check model access and retry. '+String(err));
+    }
   });
-}
-
-function releaseWorker(entry: PoolEntry) {
-  const next = waiters.shift();
-  if (next) {
-    next(entry);
-    return;
-  }
-  entry.busy = false;
-  scheduleWorkerIdleShutdown();
-}
-
-export async function terminateLocalOcrWorker() {
-  await nameQueue;
-  await closeCyrillic();
-  if (idleTimer) {
-    clearTimeout(idleTimer);
-    idleTimer = null;
-  }
-  const p = poolPromise;
-  poolPromise = null;
-  if (p) {
-    await p.then((pool) => Promise.all(pool.map((e) => e.worker?.terminate?.().catch(() => {})))).catch(() => {});
-  }
-}
-
-async function runOcr(
-  image: Buffer,
-  params: Record<string, string>,
-): Promise<{ text: string; confidence: number; lines: OcrLine[] }> {
-  const entry = await acquireWorker();
-  try {
-    await entry.worker.setParameters({ user_defined_dpi: '150', ...params });
-    const res = await entry.worker.recognize(image, {}, { blocks: true, text: true });
-    const lines: OcrLine[] = [];
-    for (const block of res?.data?.blocks ?? []) {
-      for (const para of block?.paragraphs ?? []) {
-        for (const line of para?.lines ?? []) {
-          const words: OcrWord[] = (line?.words ?? []).map((w: any) => ({
-            text: String(w?.text ?? ''),
-            confidence: Number(w?.confidence ?? 0),
-            bbox: w?.bbox ?? { x0: 0, y0: 0, x1: 0, y1: 0 },
-          }));
-          lines.push({
-            text: String(line?.text ?? '').trim(),
-            confidence: Number(line?.confidence ?? 0),
-            bbox: line?.bbox ?? { x0: 0, y0: 0, x1: 0, y1: 0 },
-            words,
-          });
-        }
-      }
-    }
-    return {
-      text: String(res?.data?.text ?? ''),
-      confidence: Number(res?.data?.confidence ?? 0),
-      lines,
-    };
-  } finally {
-    releaseWorker(entry);
-  }
+  queue = job.then(()=>{},()=>{});
+  return job;
 }
 
 async function loadSharp() {
@@ -285,7 +229,7 @@ async function preprocessCrop(
 
 /**
  * WoSB renders damage with one decimal and a unit ("41.7k", "41,0k").
- * Tesseract sometimes drops the tiny decimal dot ("417k") or trailing unit ("30.1").
+ * OCR sometimes drops the tiny decimal dot ("417k") or trailing unit ("30.1").
  */
 export function normalizeOcrDamage(raw: string): { value: string; exact: boolean } | null {
   const s = String(raw ?? '')
@@ -533,51 +477,7 @@ async function prepareNameRetry(sharp: any, pixels: Buffer, width: number, heigh
   return { marks, render };
 }
 type NameRead = { text: string; confidence: number };
-type NameWorker = import('tesseract.js').Worker;
-let cyrillic: Promise<NameWorker> | undefined;
-let nameQueue = Promise.resolve();
-let cyrillicIdle: ReturnType<typeof setTimeout> | undefined;
-
-async function closeCyrillic() {
-  clearTimeout(cyrillicIdle);
-  const worker = cyrillic;
-  cyrillic = undefined;
-  if (worker) await worker.then((w) => w.terminate()).catch(() => {});
-}
-
-// Keep language state isolated from the English and numeric workers.
-function readCyrillic(image: Buffer): Promise<NameRead | null> {
-  const job = nameQueue.then(async () => {
-    clearTimeout(cyrillicIdle);
-    try {
-      cyrillic ??= (async () => {
-        const { createWorker, OEM } = await import('tesseract.js');
-        const langPath = join(dirname(require.resolve('@tesseract.js-data/rus')), '4.0.0_best_int');
-        return createWorker('rus', OEM.LSTM_ONLY, {
-          langPath,
-          gzip: true,
-          cacheMethod: 'none',
-          errorHandler: () => {},
-        });
-      })();
-      const worker = await cyrillic;
-      await worker.setParameters({ tessedit_pageseg_mode: '7' as import('tesseract.js').PSM, user_defined_dpi: '150' });
-      const { data } = await worker.recognize(image);
-      return { text: data.text.trim(), confidence: data.confidence };
-    } catch {
-      await closeCyrillic();
-      return null;
-    } finally {
-      cyrillicIdle = setTimeout(() => void closeCyrillic(), 120_000);
-      cyrillicIdle.unref?.();
-    }
-  });
-  nameQueue = job.then(
-    () => {},
-    () => {},
-  );
-  return job;
-}
+const readCyrillic = (image: Buffer) => runOcr(image, 'ru');
 
 export function reconcileNameReads(
   name: string,
@@ -679,11 +579,7 @@ async function refineName(
   }
   if (support === votes.length && support >= 4 && !/^0\.[a-z]\./i.test(name)) return name;
   const read = async (stretch: number) =>
-    runOcr(await render(stretch), {
-      tessedit_pageseg_mode: '7',
-      preserve_interword_spaces: '0',
-      tessedit_char_whitelist: '',
-    });
+    runOcr(await render(stretch));
   const first = await read(1.25);
   if (normalizeIgn(first.text) === normalizeIgn(name) && (support > 1 || first.confidence >= 60)) return name;
   const second = await read(1.6);
@@ -929,7 +825,7 @@ function discoverColumns(lines: OcrLine[], imgW: number, imgH: number) {
     const rowHeights: number[] = [];
     for (let i = 1; i < items.length; i++) {
       const diff = items[i].yc - items[i - 1].yc;
-      if (diff >= 12 && diff <= imgH * 0.055) rowHeights.push(diff);
+      if (diff >= 12 && diff <= imgH * 0.09) rowHeights.push(diff);
     }
     const medianRowHeight = median(rowHeights, Math.round(imgH * 0.032));
     const padX = Math.max(8, Math.round(medianRowHeight * 0.35));
@@ -1060,12 +956,8 @@ async function extractRewards(
     [neutralChannel, 'gray'],
   ] as const) {
     const wpImg = await preprocessCrop(sharp, ch, imgW, imgH, wpRect, 5, mode);
-    let r = await runOcr(wpImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789' });
+    let r = await runOcr(wpImg);
     let d = r.text.replace(/\D/g, '');
-    if (d.length < 2 || d.length > 5) {
-      r = await runOcr(wpImg, { tessedit_pageseg_mode: '13', tessedit_char_whitelist: '0123456789' });
-      d = r.text.replace(/\D/g, '');
-    }
     if (d.length >= 2 && d.length <= 5) {
       wpCandidates.push({ value: Number(d), weight: r.confidence >= 50 ? 1.8 : 1.25 });
     }
@@ -1098,6 +990,8 @@ async function mapPool<T, R>(items: T[], limit: number, fn: (item: T, index: num
 export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<ExtractedScreenshot> {
   const { sharp, width, height, maxChannel, warmChannel, neutralChannel, yellowMask } = await analyzeImagePixels(bytes);
 
+  // Flat images cannot contain text. Avoid downloading models for empty uploads.
+  if (maxChannel.every(value=>value===maxChannel[0])) return {isScoreboard:false,left:[],right:[]};
   const unpad = 18;
   const decodeLines = (ocrRes: { lines: OcrLine[] }, sc: number, offX = 0, offY = 0): OcrLine[] =>
     ocrRes.lines.map((l) => ({
@@ -1123,12 +1017,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
 
   const pass1Scale = width < 850 ? 3 : width < 1500 ? 2 : 1.75;
   const pass1Img = await preprocessCrop(sharp, maxChannel, width, height, { left: 0, top: 0, width, height }, pass1Scale, 'gray_sharp');
-  const pass1Ocr = await runOcr(pass1Img, {
-    tessedit_pageseg_mode: '6',
-    preserve_interword_spaces: '1',
-    tessedit_char_blacklist: '',
-    tessedit_char_whitelist: '',
-  });
+  const pass1Ocr = await runOcr(pass1Img, 'page');
   let pass1Lines = decodeLines(pass1Ocr.lines ? pass1Ocr : { lines: [] }, pass1Scale);
   let geom = discoverColumns(pass1Lines, width, height);
 
@@ -1137,12 +1026,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
   if (!geom.left || !geom.right || lCount < 5 || rCount < 5 || Math.abs(lCount - rCount) >= 3) {
     // Pass 1b on neutralChannel + highpass_soft recovers rows over bright sky/water backgrounds.
     const pass1bImg = await preprocessCrop(sharp, neutralChannel, width, height, { left: 0, top: 0, width, height }, pass1Scale, 'highpass_soft');
-    const pass1bOcr = await runOcr(pass1bImg, {
-      tessedit_pageseg_mode: '6',
-      preserve_interword_spaces: '1',
-      tessedit_char_blacklist: '',
-      tessedit_char_whitelist: '',
-    });
+    const pass1bOcr = await runOcr(pass1bImg, 'page');
     const pass1bLines = decodeLines(pass1bOcr.lines ? pass1bOcr : { lines: [] }, pass1Scale);
     // Keep both detections for geometry only. Combining words from both
     // reads creates spurious names such as "Budsmoker Budsmoker".
@@ -1198,11 +1082,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       headerScale,
       'gray_sharp',
     );
-    const headerOcr = await runOcr(headerImg, {
-      tessedit_pageseg_mode: '6',
-      preserve_interword_spaces: '1',
-      tessedit_char_whitelist: '',
-    });
+    const headerOcr = await runOcr(headerImg, 'page');
     headerLines = decodeLines(headerOcr, headerScale, headerLeft, 0);
   }
   const meta = parseHeaderMetadata(headerLines.length ? headerLines : pass1Lines, Math.max(45, headerCropHeight));
@@ -1259,6 +1139,46 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       const dmgRect = { left: dmgLeft, top, width: Math.max(14, dmgRight - dmgLeft), height: rh };
       const kdRect = { left: kdLeft, top: cellTop, width: Math.max(14, kdRight - kdLeft), height: cellH };
 
+      const rowWords = pass1Words
+        .filter((w) => {
+          const cy = (w.bbox.y0 + w.bbox.y1) / 2;
+          const cx = (w.bbox.x0 + w.bbox.x1) / 2;
+          return Math.abs(cy - yc) < rh * 0.4 && (col.side === 'left' ? cx < geom.splitX : cx >= geom.splitX) && cx >= x0 - 4;
+        })
+        .sort((a, b) => a.bbox.x0 - b.bbox.x0);
+      const firstRead = parseOcrRowText(rowWords.map(w => w.text).join(' '));
+      // A misread XP value can look like a surname. Use the same crop
+      // boundary as the name-only passes, without adding another vote.
+      if (firstRead) {
+        const nameWords = rowWords.filter(w => w.bbox.x1 <= col.xpX0);
+        const bounded = cleanOcrName(nameWords.map(w => w.text).join(' '));
+        if (bounded.length >= 3 && firstRead.name.startsWith(bounded + ' ')) firstRead.name = bounded;
+      }
+
+      // Paddle returns independent cell boxes. Verify a clean row with one
+      // more recognition pass instead of re-reading every cell ten times.
+      if (!isInterior && !rowWords.length) return null;
+      if (firstRead?.damageExact && firstRead.damage && firstRead.kd && firstRead.xp !== null &&
+          firstRead.name.replace(/[^\p{L}\p{N}]/gu,'').length >= 3 && !NON_PLAYER_ROW.test(firstRead.name) &&
+          rowWords.length >= 4 && rowWords.every(w => w.confidence >= 90)) {
+        const nameWords = rowWords.filter(w => w.bbox.x1 <= col.xpX0);
+        if (nameWords.length && cleanOcrName(nameWords.map(w=>w.text).join(' ')) === firstRead.name) {
+          const check = await runOcr(await preprocessCrop(sharp,maxChannel,width,height,
+            {...nameRect,width:Math.max(20,nameWords.at(-1)!.bbox.x1-x0+4)},nameScale,'gray_sharp'));
+          if (check.confidence >= 90 && cleanOcrName(check.text) === firstRead.name) {
+            const stats = await runOcr(await preprocessCrop(sharp,maxChannel,width,height,
+              {...rowRect,left:col.xpX0,width:x1-col.xpX0},rowScale,'gray_sharp'));
+            const parsed = parseOcrRowText('Check '+stats.text);
+            if (stats.confidence >= 90 && parsed?.xp === firstRead.xp && parsed.damage === firstRead.damage &&
+                parsed.kd === firstRead.kd) {
+              return { name:firstRead.name, xp:firstRead.xp, damage:firstRead.damage, kd:firstRead.kd,
+                highlighted:isRowHighlighted(yellowMask,width,height,x0,x1,yc,rh),
+                evidence:{rect:nameRect,agreement:1,alternatives:[firstRead.name],uncertainDamage:false,uncertainKd:false} };
+            }
+          }
+        }
+      }
+
       const [
         rowSharpImg,
         rowHighImg,
@@ -1295,33 +1215,17 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         kdHighOcr,
         kdOtsuOcr,
       ] = await Promise.all([
-        runOcr(rowSharpImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
-        runOcr(rowHighImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
-        runOcr(nameNeutralImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
-        runOcr(nameHighImg, { tessedit_pageseg_mode: '7', preserve_interword_spaces: '0', tessedit_char_whitelist: '' }),
-        runOcr(dmgGrayImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
-        runOcr(dmgWarmImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
-        runOcr(dmgOtsuImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' }),
-        runOcr(kdGrayImg, { tessedit_pageseg_mode: '13', preserve_interword_spaces: '0', tessedit_char_whitelist: '0123456789/' }),
-        runOcr(kdHighImg, { tessedit_pageseg_mode: '13', preserve_interword_spaces: '0', tessedit_char_whitelist: '0123456789/' }),
-        runOcr(kdOtsuImg, { tessedit_pageseg_mode: '13', preserve_interword_spaces: '0', tessedit_char_whitelist: '0123456789/' }),
+        runOcr(rowSharpImg),
+        runOcr(rowHighImg),
+        runOcr(nameNeutralImg),
+        runOcr(nameHighImg),
+        runOcr(dmgGrayImg),
+        runOcr(dmgWarmImg),
+        runOcr(dmgOtsuImg),
+        runOcr(kdGrayImg),
+        runOcr(kdHighImg),
+        runOcr(kdOtsuImg),
       ]);
-
-      const rowWords = pass1Words
-        .filter((w) => {
-          const cy = (w.bbox.y0 + w.bbox.y1) / 2;
-          const cx = (w.bbox.x0 + w.bbox.x1) / 2;
-          return Math.abs(cy - yc) < rh * 0.4 && (col.side === 'left' ? cx < geom.splitX : cx >= geom.splitX) && cx >= x0 - 4;
-        })
-        .sort((a, b) => a.bbox.x0 - b.bbox.x0);
-      const firstRead = parseOcrRowText(rowWords.map(w => w.text).join(' '));
-      // A misread XP value can look like a surname. Use the same crop
-      // boundary as the name-only passes, without adding another vote.
-      if (firstRead) {
-        const nameWords = rowWords.filter(w => w.bbox.x1 <= col.xpX0);
-        const bounded = cleanOcrName(nameWords.map(w => w.text).join(' '));
-        if (bounded.length >= 3 && firstRead.name.startsWith(bounded + ' ')) firstRead.name = bounded;
-      }
 
       const rowReads = [
         firstRead,
@@ -1343,10 +1247,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       }
       if (!dmgVotesExact.length) {
         const dmgNeutralImg = await preprocessCrop(sharp, neutralChannel, width, height, dmgRect, dmgScale, 'highpass_soft');
-        let fallbackDmg = await runOcr(dmgNeutralImg, { tessedit_pageseg_mode: '7', tessedit_char_whitelist: '0123456789.,kKmM' });
-        if (!normalizeOcrDamage(fallbackDmg.text)?.exact) {
-          fallbackDmg = await runOcr(dmgNeutralImg, { tessedit_pageseg_mode: '13', tessedit_char_whitelist: '0123456789.,kKmM' });
-        }
+        const fallbackDmg = await runOcr(dmgNeutralImg);
         const parsed = normalizeOcrDamage(fallbackDmg.text);
         if (parsed) {
           dmgVotesAny.push({ value: parsed.value, weight: 1.4 });
@@ -1479,7 +1380,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
           uncertainDamage: !damage || dmgVotesAny.filter(v => v.value === damage).length < 2,
           uncertainKd: kdVotes.filter(v => v.value === kd).length < 2,
         },
-        xp: 0,
+        xp: voteWeighted(rowParses.map(r=>({value:r.xp}))) ?? 0,
         damage: damage ?? '0',
         kd: kd ?? '0 / 0',
         highlighted,
@@ -1512,4 +1413,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
     left,
     right,
   };
+}
+
+export async function extractAarScreenshot(bytes: Buffer) {
+  const extracted = await extractAarScreenshotLocalOcr(bytes);
+  return { extracted, provider: 'local-ocr', model: LOCAL_OCR_MODEL_VERSION };
 }

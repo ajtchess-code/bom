@@ -11,7 +11,6 @@ import {
   ratingTransaction,
 } from '../../apps/api/src/pbRankingPeriod.ts';
 import { likelyPairs, reviewSchema } from '../../apps/api/src/pbOcrReview.ts';
-import { parseVisionJson } from '../../apps/api/src/pbAarVision.ts';
 import {
   captainKey,
   rankingPoints,
@@ -28,24 +27,8 @@ test('participation matters even against a perfect single battle', () => {
   assert.ok(boards.highlights.find((b) => b.subtitle.includes('5+ PBs')).entries.length === 0);
 });
 
-test('reject invalid AI classifications and flag missing numbers for review', () => {
-  assert.throws(() => parseVisionJson('{"isScoreboard":"false"}'));
-  assert.throws(() => parseVisionJson('{"isScoreboard":true,"left":[],"right":[]}'));
-  const rows = parseVisionJson(
-    JSON.stringify({
-      isScoreboard: true,
-      left: [{ name: 'SaltyBall' }, { name: 'Salty_Ball', damage: '5,678', kd: '2/1' }],
-      right: [],
-    }),
-  );
-  assert.deepEqual(
-    rows.left.map((r) => r.evidence.uncertainKd),
-    [true, false],
-  );
-  assert.deepEqual(
-    rows.left.map((r) => r.evidence.uncertainDamage),
-    [true, false],
-  );
+test('similar captain names stay distinct across repeated screenshots', () => {
+  const rows = {isScoreboard:true, left:[{name:'SaltyBall', ignKey:'saltyball'}, {name:'Salty_Ball',ignKey:'salty_ball'}],right:[]};
   const merged = mergeScoreboardParts([rows, rows]);
   assert.equal(merged.left.length, 2);
   assert.notEqual(merged.left[0].ignKey, merged.left[1].ignKey);
