@@ -37,6 +37,10 @@ fn listen(queue: Queue, broken: Arc<AtomicBool>, fixed: Option<u32>) -> Result<(
 }
 impl Loopback {
     pub fn open() -> Result<(Loopback, u32), String> {
+        // cpal keeps one handle to Windows audio for the whole process, but Windows unloads audio when the
+        // last thread that uses it ends. The next recording would then crash, so hold on to it for good.
+        static KEEP: std::sync::Once = std::sync::Once::new();
+        KEEP.call_once(|| unsafe { let mut cookie = std::mem::zeroed(); windows_sys::Win32::System::Com::CoIncrementMTAUsage(&mut cookie); });
         let (queue, stop): (Queue, _) = (Arc::default(), Arc::new(AtomicBool::new(false)));
         let (tell, answer) = std::sync::mpsc::channel();
         let (q, s) = (queue.clone(), stop.clone());
