@@ -7,7 +7,7 @@ import {speech} from './speech.mjs';
 
 export function start({client,redis,keys,guildId,workerId,busy,shared}){
  const env=process.env,allow=new Set((env.MISFIT_CHANNEL_IDS||'').split(',').map(s=>s.trim()).filter(Boolean));
- if(!env.REDIS_URL||!env.SONIOX_API_KEY||workerId==='8')return;
+ if(!env.REDIS_URL||!env.MISFIT_LOCAL_TOKEN||workerId==='8')return;
  const db=redis.duplicate({commandTimeout:2500,maxRetriesPerRequest:1});
  db.on('error',()=>{});
  const prefix='misfit:'+guildId+':',lease=keys.workerLease(workerId),limit=Math.min(32,Math.max(1,Number(env.MISFIT_STREAM_LIMIT)||12));
@@ -18,9 +18,40 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
  const seat=prefix+'seat:'+workerId,ready=prefix+'shared:'+workerId;
  const music=()=>shared?.current();
  let closing=false;
+ async function disclose(r){
+  const present=new Set([...r.channel.members.values()].filter(m=>!m.user?.bot).map(m=>m.id));
+  const notice=await r.channel.send({content:'**Misfit live captions** · Human speech in this channel is automatically processed on the BOM host for translated captions. No recordings are saved. Exclude your voice below or in Misfit Companion.',
+   allowedMentions:{parse:[]},flags:4096,components:[{type:1,components:[
+    {type:2,style:2,label:'Exclude my voice',custom_id:'misfit:exclude'},
+    {type:2,style:2,label:'Restore my voice',custom_id:'misfit:restore'}
+   ]}]});
+  if(room!==r){void notice?.delete?.().catch(()=>{});return;}
+  void r.notice?.delete?.().catch(()=>{});
+  r.notice=notice;r.notified=present;r.announcedAt=Date.now();
+ }
+ client.on?.('interactionCreate',async interaction=>{
+  if(!interaction.isButton()||interaction.guildId!==guildId||interaction.message.author.id!==client.user.id||
+     !['misfit:exclude','misfit:restore'].includes(interaction.customId))return;
+  try{
+   await interaction.deferReply({flags:64});
+   const speak=interaction.customId==='misfit:restore';
+   const key=prefix+'pref:'+interaction.user.id;
+   for(let attempt=0;attempt<3;attempt++){
+    const prior=await db.get(key);
+    const pref=JSON.parse(prior||'{"lang":"en","roles":[]}');
+    const changed=await db.eval("if (redis.call('get',KEYS[1]) or '')~=ARGV[1] then return 0 end redis.call('set',KEYS[1],ARGV[2]) return 1",1,key,prior||'',JSON.stringify({...pref,speak}));
+    if(changed){
+     await interaction.editReply(speak?'Your speech can be captioned in BOM voice channels again.':'Your voice is excluded from captions for others across BOM channels.');
+     return;
+    }
+   }
+   throw Error();
+  }catch{await interaction.editReply('Could not save your choice. Please try again.').catch(()=>{});}
+ });
  function close(r){
   if(room!==r)return;
   room=null;
+  void r.notice?.delete?.().catch(()=>{});
   for(const s of r.inputs.values())s.destroy();
   for(const s of r.streams.values())s.stop();
   for(const s of r.draining.values())s.stop();
@@ -94,8 +125,9 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
        if((r.lines.get(j.key)?.sequence??0)<=sequence)r.lines.set(j.key,{text,at:Date.now(),sequence});
       },(code)=>{
        if(room!==r||r.streams.get(j.key)!==stream)return;
-       r.warning=code===401||code===403?'Soniox rejected access · Check key and region':
-        code===429?'Soniox rate or concurrency limit':code?'Soniox error '+code:'Soniox connection lost';r.warnUntil=r.backoff=Date.now()+7000;});
+       r.warning=code===429?'Local captions busy · Dropping stale speech':
+        code===503?'Local models unavailable · Check dashboard':'Local translation error';
+       r.warnUntil=r.backoff=Date.now()+(code===429?1500:5000);});
       stream.priority=j.priority;r.streams.set(j.key,stream);
      }catch{r.warning='Unable to open translation stream';r.warnUntil=r.backoff=Date.now()+5000;continue;}
     }
@@ -123,7 +155,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   if((!active&&(busy()||guild.members.me?.voice.channelId))||!stillWanted()){close(r);return false;}
   let announced=false;
   try{
-   await channel.send({content:'**Misfit** is joining for live captions. Only opted-in speakers are sent to Soniox for translation. Change consent at https://dashboard.bandofmisfits.org/dashboard/misfit',allowedMentions:{parse:[]}});
+   await disclose(r);
    announced=true;
    if(room!==r||(!useShared&&(!await db.eval(renewScript,2,lease,key,owner)||busy())))throw Error();
    if(!stillWanted()){close(r);return false;}
@@ -197,12 +229,24 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   if(!renewed){close(r);return;}
   const members=r.channel.members,users=[...members.values()].filter(m=>m.user.bot===false).map(m=>m.id);
   if(!users.length){close(r);return;}
+  // Batch notices for arrivals, keeping one active disclosure and no history.
+  for(const id of r.notified)if(!members.has(id))r.notified.delete(id);
+  if(users.some(id=>!r.notified.has(id))&&!r.refresh&&now-r.announcedAt>4000){
+   r.refresh=true;
+   void disclose(r).catch(()=>close(r)).finally(()=>{r.refresh=false;});
+  }
   const live=[...viewers];
   const values=await db.mget(...users.map(id=>prefix+'pref:'+id),...live.map(id=>prefix+'test:'+id));
   const tests=new Set(live.filter((id,i)=>values[users.length+i]===cid));
   if(room!==r)return;
   const prefs=new Map(users.map((id,i)=>[id,JSON.parse(values[i]||'null')]));
-  r.jobs=plan(members,prefs,viewers,tests);r.byId.clear();r.valid=now+2200;
+  for(const id of viewers){
+   const p=prefs.get(id);
+   if(p&&!['en','es','ru','ko'].includes(p.lang))p.lang='en';
+  }
+  r.jobs=plan(members,prefs,viewers,tests);
+  for(const [key,j] of r.jobs)if(!r.notified.has(j.speaker.id))r.jobs.delete(key);
+  r.byId.clear();r.valid=now+2200;
   for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed){s.stop();r.streams.delete(key);}
   for(const [key,s] of r.draining)if(!r.jobs.has(key)||s.closed){s.stop();r.draining.delete(key);}
   for(const [key,l] of r.lines)if(!r.jobs.has(key)||l.at<now-6500)r.lines.delete(key);
@@ -226,11 +270,12 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
    const note=me.serverDeaf||me.selfDeaf?'Caption bot deafened in Discord':
     r.warnUntil>now?r.warning:testing?
      (members.get(id)?.voice?.mute?'Unmute your Discord microphone':
-      r.lines.has(own)?'Test caption received':received(own)?'Voice detected · Waiting for Soniox':'Test active · No audio yet'):
+      r.lines.has(own)?'Test caption received':received(own)?'Voice detected · Processing locally':'Test active · No audio yet'):
     targets.some(j=>r.lines.has(j.key))?'Captions received':
-    targets.some(j=>received(j.key))?'Audio received · Waiting for Soniox':
+    targets.some(j=>received(j.key))?'Audio received · Processing locally':
     count?count+' eligible · Waiting for speech':!other.length?'Solo · Use dashboard voice test':
-    other.some(m=>prefs.get(m.id)?.speak)?'No speakers match your roles':'Other speakers must opt in';
+    other.some(m=>!r.notified.has(m.id))?'Updating channel notice':
+    other.some(m=>prefs.get(m.id)?.speak!==false)?'No speakers match your roles':'Other voices excluded';
    const text=['# '+clean(r.channel.name).slice(0,27)+'   /   '+prefs.get(id).lang.toUpperCase()+'   /   '+note,...frame(r.jobs,r.lines,id,now)].join('\n');
    pipe.publish(prefix+'live',JSON.stringify({id,channel:cid,time:now,text,note}));
   }

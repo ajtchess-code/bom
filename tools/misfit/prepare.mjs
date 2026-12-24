@@ -6,10 +6,6 @@ export function prepareMisfit(root,env=process.env,run=spawnSync){
  if(!/^(1|true|yes|on)$/i.test(enabled)){
   console.info('[misfit] Disabled by MISFIT_ENABLED');return false;
  }
- if(!env.SONIOX_API_KEY?.trim()){
-  console.info('[misfit] SONIOX_API_KEY missing. Voice captions inactive.');return false;
- }
- env.SONIOX_API_KEY=env.SONIOX_API_KEY.trim();
  // Never hand bot tokens or provider credentials to dependency install scripts.
  const childEnv={};
  for(const k of ['PATH','HOME','TMPDIR','TEMP','TMP','SystemRoot','LOCALAPPDATA','NODE_EXTRA_CA_CERTS','npm_config_cache','npm_config_registry']){

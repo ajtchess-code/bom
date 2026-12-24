@@ -46,8 +46,8 @@ test('a listener switches rooms while another stays, music stays and bot packets
  }
  const source=readFileSync(new URL('./worker.mjs',import.meta.url),'utf8').replace(/^import .*$/gm,'').replace('export function start','function start');
  const start=runInNewContext(source+'\nstart',{
-  ...core,receive,console,process:{env:{REDIS_URL:'mock',SONIOX_API_KEY:'mock'}},
-  opus:{OpusEncoder:class{decode(p){decoded.push(p[0]);return p;}}},
+  ...core,receive,console,process:{env:{REDIS_URL:'mock',MISFIT_LOCAL_TOKEN:'mock'}},
+  opus:{name:'mock',OpusEncoder:class{decode(p){decoded.push(p[0]);return p;}}},
   speech:()=>({send(){},stop(){},finish(){}}),EndBehaviorType:{},
   randomUUID:()=> 'test',setTimeout(fn){timers.push(fn);return {unref(){}};}
  });

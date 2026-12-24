@@ -1,7 +1,7 @@
 import {cloudflaredEnv} from './cloudflared-env.mjs';
 import { loadRootEnv } from "./load-env.mjs";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { existsSync, readFileSync, chmodSync, renameSync, rmSync, statSync } from "node:fs";
 import process from "node:process";
 import { startLocalRedis } from "./local-redis.mjs";
@@ -59,11 +59,22 @@ const apiPort=String(process.env.API_PORT??4100);
 let intelRelay=null;
 try { intelRelay=prepareIntelRelay({root,occupiedPorts:[dashboardPort,apiPort,process.env.LOCAL_REDIS_PORT||6379]}); }
 catch(error) { console.error(`[intel] Relay not started: ${error.message}`); }
-// Try once per host startup, before launching Discord workers.
-try {
+// One local inference service handles both Discord text and every voice worker.
+delete process.env.MISFIT_LOCAL_TOKEN;
+const localVoice=/^(1|true|yes|on)$/i.test(process.env.MISFIT_ENABLED?.trim()||'1');
+if(localVoice||process.env.MISFIT_TEXT_CHANNEL_IDS?.trim()){
+  const port=Number(process.env.MISFIT_LOCAL_PORT||4167);
+  if(Number.isInteger(port)&&port>0&&port<=65535){
+    process.env.MISFIT_LOCAL_TOKEN=randomBytes(32).toString("hex");
+    process.env.MISFIT_LOCAL_PORT=String(port);
+  }else console.warn("[misfit] Invalid MISFIT_LOCAL_PORT");
+}
+if(localVoice){
+ try{
   const {prepareMisfit}=await import("../tools/misfit/prepare.mjs");
   prepareMisfit(root);
-} catch { console.warn("[misfit] Dependency check failed. Continuing with the main bot."); }
+ }catch{console.warn("[misfit] Dependency check failed. Continuing with the main bot.");}
+}
 const children=new Map();
 let shuttingDown=false;
 
@@ -272,6 +283,12 @@ await normalizeLavalink();
 spawnService("api",process.execPath,["apps/api/dist/index.js"],{API_PORT:apiPort});
 spawnService("controller",process.execPath,["apps/controller/dist/index.js"]);
 
+if(process.env.MISFIT_LOCAL_TOKEN){
+  const {PATH,HOME,TMPDIR,NODE_EXTRA_CA_CERTS,MISFIT_LOCAL_TOKEN,MISFIT_LOCAL_PORT}=process.env;
+  spawnService("misfit-local",process.execPath,["tools/misfit/local/service.mjs"],{},{
+    env:{PATH,HOME,TMPDIR,NODE_EXTRA_CA_CERTS,MISFIT_LOCAL_TOKEN,MISFIT_LOCAL_PORT,OMP_NUM_THREADS:"1",OPENBLAS_NUM_THREADS:"1"}
+  });
+}
 let launchedWorkers=0;
 for(let i=1;i<=workerCount;i++){
   const token=process.env[`WORKER_${i}_TOKEN`];

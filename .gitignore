@@ -47,3 +47,6 @@ docs/wiki-v2-screenshots/
 # Sea Battle Compendium releases uploaded from WoSB Workbench (live data, not source)
 data/compendium/
 data/compendium-active.json
+
+# Local Misfit model weights
+data/misfit-models/

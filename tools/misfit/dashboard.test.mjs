@@ -22,8 +22,8 @@ const origin='https://dashboard.bandofmisfits.org';
 let user=null,guest=false;
 const handler=runInNewContext(stripTypeScriptTypes(readFileSync(path,'utf8'),{mode:'transform'})
  .replace(/^import .*$/gm,'').replaceAll('export ','')+'\nPOST',{
- Redis,Date:{now:()=>Date.now()+clockOffset},setInterval:cb=>{sweep=cb;return {unref(){}};},process:{env:{SONIOX_API_KEY:'fake',REDIS_URL:'mock',DISCORD_GUILD_ID:'123',INTERNAL_API_TOKEN:'test',PUBLIC_DASHBOARD_URL:origin}},
- fetch:async(url,opts)=>url.startsWith('https://api.soniox.com/')?Response.json({models:[{id:'stt-rt-v6'}]},{status:opts.headers.Authorization==='Bearer fake'?200:401}):Response.json({access:{},guestOnly:guest}),getSession:async()=>user,createHash,randomBytes,Response,AbortSignal,URL
+ Redis,Date:{now:()=>Date.now()+clockOffset},setInterval:cb=>{sweep=cb;return {unref(){}};},process:{env:{MISFIT_LOCAL_TOKEN:'fake',MISFIT_LOCAL_PORT:'4167',REDIS_URL:'mock',DISCORD_GUILD_ID:'123',INTERNAL_API_TOKEN:'test',PUBLIC_DASHBOARD_URL:origin}},
+ fetch:async(url,opts)=>url==='http://127.0.0.1:4167/status'?new Response('ready',{status:opts.headers.Authorization==='Bearer fake'?200:401}):Response.json({access:{},guestOnly:guest}),getSession:async()=>user,createHash,randomBytes,Response,AbortSignal,URL
 });
 async function call(action,body,from=origin){
  const data=typeof body==='string'?body:JSON.stringify(body);
@@ -108,7 +108,7 @@ test('voice test requires a live paired device, binds to current channel and sto
 test('provider check uses the host credential without reflecting it to members',async()=>{
  values.clear();user={id:'92'};
  const result=await (await call('provider',{})).json();
- assert.match(result.message,/accepted the key and listed/);
+ assert.match(result.message,/passed startup checks/);
  assert(!JSON.stringify(result).includes('fake'));
 });
 test('live frames expire in memory, reject stale packets and never enter Redis storage',async()=>{
@@ -123,4 +123,16 @@ test('live frames expire in memory, reject stale packets and never enter Redis s
  assert.equal((await (await call('status',{})).json()).active,false);
  clockOffset=0;
  assert.equal((await (await call('status',{})).json()).active,false);
+});
+
+test('voice sharing defaults on and language changes preserve an exclusion',async()=>{
+ values.clear();user={id:'994'};guest=false;
+ const load=async()=>await (await call('load',{})).json();
+ assert.equal((await load()).pref.speak,true);
+ await call('save',{lang:'ko',roles:[],speak:false});
+ await call('save',{lang:'ru',roles:[],speak:true});
+ assert.equal((await load()).pref.speak,false);
+ await call('save',{lang:'es',roles:[],speak:true,voiceChanged:true});
+ assert.equal((await load()).pref.speak,true);
+ assert.equal((await call('save',{lang:'de',roles:[]})).status,400);
 });

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {plan,frame,rooms,tokens} from './core.mjs';
-import {speech} from './speech.mjs';
+import {plan,frame,rooms} from './core.mjs';
+
 const member=(id,...roles)=>({id,displayName:id,user:{bot:false},roles:{cache:new Set(roles)}});
 function fixture(){
  const members=new Map([member('fc','fleet'),member('flank','flank'),member('silent','fleet'),member('a'),member('b'),member('c')].map(m=>[m.id,m]));
- const prefs=new Map([['fc',{speak:true}],['flank',{speak:true}],['silent',{speak:false}],['a',{lang:'es',roles:['fleet','flank']}],['b',{lang:'es',roles:['fleet']}],['c',{lang:'ko',roles:[]}]]);
+ const prefs=new Map([['fc',{speak:true}],['flank',{speak:true}],['silent',{speak:false}],['a',{speak:false,lang:'es',roles:['fleet','flank']}],['b',{speak:false,lang:'es',roles:['fleet']}],['c',{speak:false,lang:'ko',roles:[]}]]);
  return {members,prefs,viewers:new Set(['a','b','c'])};
 }
 test('two simultaneous speakers, two languages, one shared Spanish feed',()=>{
@@ -29,23 +29,6 @@ test('restrict to allowlisted live channels and follow moves',()=>{
  assert.equal(rooms(guild,viewers,new Set(['1','2'])).size,2);
  guild.voiceStates.cache.get('a').channel=b;
  assert.equal(rooms(guild,viewers,new Set(['1'])).size,0);
-});
-test('interim tokens replace earlier guesses and translated text stays separate',()=>{
- const s={final:''};const t=(text,is_final=false)=>({text,is_final,translation_status:'translation'});
- assert.equal(tokens(s,[{text:'Turn',language:'en'},t('Gira',true),t(' a')],'es'),'Gira a');
- assert.equal(tokens(s,[t(' ya',true),t('<end>')],'es'),'Gira ya');
- assert.equal(tokens({final:''},[{text:'Aquí',language:'es',translation_status:'none'}],'es'),'Aquí');
-});
-test('interleaved sockets buffer independently and flush on silence',()=>{
- const sockets=[];
- class Fake{constructor(){sockets.push(this);this.readyState=0;this.sent=[];this.bufferedAmount=0;}
- send(b){this.sent.push(b);}close(){this.readyState=3;}open(){this.readyState=1;this.onopen();}
- emit(text){this.onmessage({data:JSON.stringify({tokens:[{text,translation_status:'translation'}]})});}}
- const out=[];const a=speech('es',t=>out.push('a '+t),assert.fail,Fake),b=speech('ko',t=>out.push('b '+t),assert.fail,Fake);
- a.send(Buffer.from([1]));b.send(Buffer.from([2]));a.finish();sockets[1].open();sockets[0].open();
- assert.equal(sockets[0].sent[1][0],1);assert.equal(sockets[1].sent[1][0],2);assert.equal(sockets[0].sent[2],'');
- sockets[1].emit('우현');sockets[0].emit('babor');a.stop();b.stop();sockets[1].emit('late');
- assert.deepEqual(out,['b 우현','a babor']);
 });
 test('100 listeners and 20 speakers share work across four languages',()=>{
  const members=new Map(),prefs=new Map(),ids=new Set();
@@ -83,21 +66,10 @@ test('a temporary solo test cannot grant voice sharing to other listeners',()=>{
  assert(!jobs.has('a/ko'));
  assert(!plan(members,prefs,viewers).has('a/es'));
 });
-test('speech authentication happens at the handshake, without a key in the audio configuration',()=>{
- let socket;
- class WS{
-  constructor(url,options){socket=this;this.options=options;}
-  send(v){this.config=JSON.parse(v);}
-  close(){}
- }
- const prev=process.env.SONIOX_API_KEY;
- try{
-  process.env.SONIOX_API_KEY='test-token';
-  const stream=speech('es',()=>{},assert.fail,WS);
-  socket.onopen();
-  assert.equal(socket.options.headers.Authorization,'Bearer test-token');
-  assert.equal(socket.options.followRedirects,false);
-  assert(!('api_key' in socket.config));
-  stream.stop();
- }finally{if(prev===undefined)delete process.env.SONIOX_API_KEY;else process.env.SONIOX_API_KEY=prev;}
+test('no Misfit account required for a human speaker, bots and exclusions stay out',()=>{
+ const {members,prefs,viewers}=fixture();
+ prefs.delete('fc');
+ members.set('music',{...member('music','fleet'),user:{bot:true}});
+ const jobs=plan(members,prefs,viewers);
+ assert(jobs.has('fc/es'));assert(!jobs.has('music/es'));assert(!jobs.has('silent/es'));
 });
