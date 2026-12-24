@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 400
     env:
       # Signing starts by itself once this variable and the secret SIGNPATH_API_TOKEN exist.
-      SIGN: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' && matrix.os == 'windows-latest' }}
+      SIGNPATH: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' && matrix.os == 'windows-latest' }}
     defaults:
       run: { shell: bash, working-directory: tools/replay }
     steps:
@@ -45,12 +45,12 @@ jobs:
       - run: npx --yes @tauri-apps/cli@2.13.1 build --no-bundle
       - name: Hand over app for signing
         id: app
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: actions/upload-artifact@v4
         with: { name: unsigned-app, path: tools/replay/target/release/misfit-replay.exe }
       # Every release waits here until an approver agrees on SignPath.
       - name: Sign app
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -63,12 +63,12 @@ jobs:
       - run: npx --yes @tauri-apps/cli@2.13.1 bundle --verbose
       - name: Hand over installer for signing
         id: installer
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: actions/upload-artifact@v4
         with: { name: unsigned-installer, path: tools/replay/target/release/bundle/nsis/*-setup.exe }
       # Every release waits here until an approver agrees on SignPath.
       - name: Sign installer
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}

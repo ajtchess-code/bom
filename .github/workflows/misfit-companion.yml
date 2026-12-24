@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       # Signing starts by itself once this variable and the secret SIGNPATH_API_TOKEN exist.
-      SIGN: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' && true }}
+      SIGNPATH: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' && true }}
     defaults:
       run: { working-directory: tools/misfit/windows }
     steps:
@@ -22,12 +22,12 @@ jobs:
       - run: python3 build.py
       - name: Hand over app for signing
         id: app
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: actions/upload-artifact@v4
         with: { name: unsigned-app, path: tools/misfit/windows/build/Misfit.exe }
       # Every release waits here until an approver agrees on SignPath.
       - name: Sign app
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -40,12 +40,12 @@ jobs:
       - run: python3 build.py --setup
       - name: Hand over installer for signing
         id: installer
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: actions/upload-artifact@v4
         with: { name: unsigned-installer, path: tools/misfit/windows/build/MisfitSetup.exe }
       # Every release waits here until an approver agrees on SignPath.
       - name: Sign installer
-        if: env.SIGN == 'true'
+        if: env.SIGNPATH == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
