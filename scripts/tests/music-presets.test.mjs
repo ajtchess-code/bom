@@ -12,20 +12,25 @@ function bot(state) {
   b.deps = { state: async () => state, replaceQueue: async (_r, items) => { b.queue = items; b.log.push("replace"); }, skip: async (w, _r, id) => { b.log.push(`skip ${w} ${id}`); }, playNext: async () => { b.log.push("play"); }, forgetSkipTarget: async () => { b.log.push("forget"); } };
   return b;
 }
-test("the playlist is 100 different songs and always opens with Party in the U.S.A.", () => {
+test("the playlist is 100 different songs in a new order every time", () => {
   assert.equal(preset.tracks.length, 100);
   assert.equal(new Set(preset.tracks.map((t) => t.toLowerCase())).size, 100);
   for (const t of preset.tracks) assert.match(t, /^\S.* - .*\S$/);
-  const order = presetOrder(preset);
-  assert.equal(order[0], "Miley Cyrus - Party in the U.S.A.");
-  assert.deepEqual([...order].sort(), [...preset.tracks].sort());
+  const orders = Array.from({ length: 50 }, () => presetOrder(preset));
+  for (const [i, order] of orders.entries()) {
+    assert.deepEqual([...order].sort(), [...preset.tracks].sort());
+    if (i) { assert.notEqual(order[0], orders[i - 1][0]); assert.notDeepEqual(order, orders[i - 1]); }
+  }
+  assert.ok(new Set(orders.map((o) => o[0])).size > 20, "any song can open");
+  const fixed = () => 0.999999; // the same shuffle twice still opens with another song
+  assert.notEqual(presetOrder(preset, fixed)[0], presetOrder(preset, fixed)[0]);
   assert.equal(musicPreset("nope"), null); assert.equal(MUSIC_PRESETS.length, 1);
 });
 test("pressing it while music plays swaps the queue first, then ends only the song that was playing", async () => {
   const b = bot({ status: "PLAYING", workerId: "3", requestId: "now" });
   assert.equal(await startPreset(b.deps, preset, room, "g", "me", "DISCORD"), 100);
   assert.deepEqual(b.log, ["forget", "replace", "skip 3 now"]);
-  assert.equal(b.queue.length, 100); assert.equal(b.queue[0].query, "Miley Cyrus Party in the U.S.A.");
+  assert.equal(b.queue.length, 100); assert.ok(preset.tracks.some((t) => t.replace(" - ", " ") === b.queue[0].query));
   assert.ok(b.queue.every((q) => q.requesterId === "me" && q.voiceChannelId === "vc" && q.source === "PLAYLIST"));
   assert.equal(new Set(b.queue.map((q) => q.requestId)).size, 100);
   assert.equal(WorkerCommand.safeParse({ type: "SKIP", roomId: "room", guildId: "g", expectedRequestId: "now" }).success, true);
