@@ -93,6 +93,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { key: "customization", label: "Custom Role", icon: "palette", group: "Customization", tabs: [{ href: "/dashboard/customization", label: "Custom Role", feature: "membership" }] },
   { key: "stickers", label: "Stickers", icon: "image", group: "Customization", tabs: [{ href: "/dashboard/stickers", label: "Stickers", feature: "membership" }] },
   { key: "emojis", label: "Emojis", icon: "smile", group: "Customization", tabs: [{ href: "/dashboard/emojis", label: "Emojis", feature: "membership" }] },
+  { key: "soundboard", label: "Soundboard", icon: "sound", group: "Customization", tabs: [{ href: "/dashboard/soundboard", label: "Soundboard", feature: "membership" }] },
   { key: "misfit", label: "Misfit Apps", icon: "radio", group: "Other", tabs: [{ href: "/dashboard/misfit", label: "Companion" }, { href: "/dashboard/replay", label: "Replay" }] },
   { key: "casino", label: "Casino", icon: "star", group: "Other", tabs: [{ href: "/dashboard/casino", label: "Casino" }] },
   { key: "feedback", label: "Feedback", icon: "feedback", group: "Run the server", tabs: [{ href: "/dashboard/feedback", label: "Feedback" }] },

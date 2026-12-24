@@ -1,9 +1,10 @@
 /**
- * Member requests for a role, an emoji or a sticker: what the pages need to know about the
+ * Member requests for a role, an emoji, a sticker or a sound: what the pages need to know about the
  * server, the message that Admiralty decides on, and the record of what was approved.
  */
 import sharp from 'sharp';
 import {many} from '@bom/db';
+import {SOUND_SLOTS} from './sound.js';
 
 const apiBase='https://discord.com/api/v10';
 const token=()=>process.env.DISCORD_BOT_TOKEN??'';
@@ -32,6 +33,7 @@ export const forget=(guildId:string)=>{for(const key of [...cache.keys()])if(key
 const guild=(id:string)=>remember(`${id}:guild`,60_000,()=>rest(`/guilds/${id}`));
 const emojisOf=(id:string)=>remember<any[]>(`${id}:emojis`,30_000,()=>rest(`/guilds/${id}/emojis`));
 const stickersOf=(id:string)=>remember<any[]>(`${id}:stickers`,30_000,()=>rest(`/guilds/${id}/stickers`));
+const soundsOf=(id:string)=>remember<any[]>(`${id}:sounds`,30_000,async()=>(await rest(`/guilds/${id}/soundboard-sounds`))?.items??[]);
 const memberOf=(id:string,user:string)=>remember(`${id}:member:${user}`,300_000,()=>rest(`/guilds/${id}/members/${user}`).catch((e:any)=>{if(e.status===404)return null;throw e;}));
 
 export async function featuresOf(guildId:string){
@@ -56,14 +58,15 @@ async function pickable(guildId:string,userId:string){
   return rows.filter(r=>r&&r.emojis.length);
 }
 export async function customizationContext(guildId:string,userId:string){
-  const [features,member,emojis,stickers,servers]=await Promise.all([featuresOf(guildId),memberOf(guildId,userId),emojisOf(guildId),stickersOf(guildId),pickable(guildId,userId)]);
+  const [features,member,emojis,stickers,sounds,servers]=await Promise.all([featuresOf(guildId),memberOf(guildId,userId),emojisOf(guildId),stickersOf(guildId),soundsOf(guildId).catch(()=>[] as any[]),pickable(guildId,userId)]);
   const emojiSlots=[50,100,150,250][features.tier]??50,moving=emojis.filter(e=>e.animated).length;
   return {
     server:{name:features.name,roleIcons:features.roleIcons,roleGradients:features.roleGradients},
     me:{name:nameOf(member),avatar:picture(guildId,member,userId)},
     servers,
     stickers:stickers.map(s=>({id:String(s.id),name:String(s.name),format:Number(s.format_type)})),
-    free:{emoji:Math.max(0,emojiSlots-(emojis.length-moving)),animated:Math.max(0,emojiSlots-moving),sticker:Math.max(0,([5,15,30,60][features.tier]??5)-stickers.length)},
+    sounds:sounds.map(x=>({id:String(x.sound_id),name:String(x.name),volume:Number(x.volume??1),emoji:x.emoji_id?{id:String(x.emoji_id),name:String(x.emoji_name??'emoji'),animated:false}:x.emoji_name?{char:String(x.emoji_name),name:String(x.emoji_name)}:null})),
+    free:{sound:Math.max(0,(SOUND_SLOTS[features.tier]??8)-sounds.length),emoji:Math.max(0,emojiSlots-(emojis.length-moving)),animated:Math.max(0,emojiSlots-moving),sticker:Math.max(0,([5,15,30,60][features.tier]??5)-stickers.length)},
   };
 }
 /** The picture of an emoji that this member can pick, for use as a role icon. */
@@ -76,10 +79,10 @@ export async function emojiPicture(guildId:string,userId:string,id:string){
 }
 /** Throws when the server, or somebody's waiting request, already uses this name. */
 export async function checkNewName(guildId:string,kind:string,name:string,except=''){
-  const sticker=kind==='STICKER',wanted=name.trim().toLowerCase(),what=sticker?'sticker':'emoji';
-  const taken=(sticker?await stickersOf(guildId):await emojisOf(guildId)).some(x=>String(x.name).toLowerCase()===wanted);
-  if(taken)throw Object.assign(new Error(`The server already has ${sticker?'a sticker':'an emoji'} called ${name}. Choose another name.`),{statusCode:409});
-  const waiting=await many<any>(`SELECT id FROM guild_media_requests WHERE guild_id=$1 AND status IN ('PENDING','PROCESSING') AND lower(name)=$2 AND (kind='STICKER')=$3`,[guildId,wanted,sticker]);
+  const wanted=name.trim().toLowerCase(),group=kind==='STICKER'||kind==='SOUNDBOARD'?kind:'EMOJI',what=group==='STICKER'?'sticker':group==='SOUNDBOARD'?'sound':'emoji';
+  const taken=(await (group==='STICKER'?stickersOf:group==='SOUNDBOARD'?soundsOf:emojisOf)(guildId)).some(x=>String(x.name).toLowerCase()===wanted);
+  if(taken)throw Object.assign(new Error(`The server already has ${group==='EMOJI'?'an emoji':`a ${what}`} called ${name}. Choose another name.`),{statusCode:409});
+  const waiting=await many<any>(`SELECT id FROM guild_media_requests WHERE guild_id=$1 AND status IN ('PENDING','PROCESSING') AND lower(name)=$2 AND (CASE WHEN kind IN ('STICKER','SOUNDBOARD') THEN kind ELSE 'EMOJI' END)=$3`,[guildId,wanted,group]);
   if(waiting.some(r=>String(r.id)!==except))throw Object.assign(new Error(`Another request already uses this ${what} name. Choose another name.`),{statusCode:409});
 }
 
@@ -100,9 +103,11 @@ function send(channel:string,payload:any,files:Picture[]){
   files.forEach((f,i)=>form.set(`files[${i}]`,new Blob([new Uint8Array(f.bytes)]),f.name));
   return rest(`/channels/${channel}/messages`,{method:'POST',body:form});
 }
-type Card={userId:string;title:string;fields:Fields;colour:number;thumbnail?:Buffer|null;image?:Buffer|null;imageType?:'gif'|'png'};
+type Card={userId:string;title:string;fields:Fields;colour:number;thumbnail?:Buffer|null;image?:Buffer|null;imageType?:'gif'|'png';sound?:{bytes:Buffer;mime:string}|null};
 async function card(guildId:string|null,c:Card){
   const files:Picture[]=[];if(c.thumbnail)files.push({bytes:c.thumbnail,name:'icon.png'});if(c.image)files.push({bytes:c.image,name:`preview.${c.imageType??'png'}`});
+  // Discord shows a player for a sound that is attached next to the embed.
+  if(c.sound)files.push({bytes:c.sound.bytes,name:c.sound.mime==='audio/ogg'?'clip.ogg':'clip.mp3'});
   const member=guildId?await memberOf(guildId,c.userId).catch(()=>null):null;
   const embed={title:c.title,color:c.colour||0x5865f2,...(member?{author:{name:nameOf(member),icon_url:picture(guildId!,member,c.userId)}}:{}),
     fields:[{name:'Member',value:`<@${c.userId}>`,inline:true},...c.fields.map(([name,value])=>({name,value:String(value).slice(0,1000)||'None',inline:true}))],

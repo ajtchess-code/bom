@@ -5,6 +5,7 @@ import {z} from 'zod';
 import {db,many,oneOrNone} from '@bom/db';
 import {discordAccess,discordContext,hasDashboardAdminAccess} from './authz.js';
 import {convertInBackground} from './media.js';
+import {readSound} from './sound.js';
 import {HOLOGRAPHIC,checkNewName,customizationContext,emojiPicture,finishReview,forget,logApproval,postReview,roleColours,placeBelow,swatch} from './customization.js';
 import {checkAssignableRoles,getRoleAuthorityContext,validateRoleAuthority} from './roleAssign.js';
 import {collapseDuplicateLeadingTags,nicknameBase,proposedNickname} from './prefixHygiene.js';
@@ -94,20 +95,15 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
 const MEDIA_KINDS=['EMOJI','STICKER','SOUNDBOARD'] as const;
 const editSchema=z.object({x:z.number().min(-20000).max(20000),y:z.number().min(-20000).max(20000),size:z.number().min(4).max(40000),rotate:z.union([z.literal(0),z.literal(90),z.literal(180),z.literal(270)]),flip:z.boolean()}).nullable().default(null);
 const fileSchema=z.string().min(8).max(11_200_000).regex(/^[a-zA-Z0-9+/]+={0,2}$/);
-function soundClip(data:string){
-  const raw=Buffer.from(data,'base64'),header=raw.subarray(0,12).toString('latin1');
-  if((!header.startsWith('ID3')&&!/^\xff[\xfb\xf3\xf2]/.test(header))||raw.length>512*1024)throw Object.assign(new Error('Soundboard clips must be MP3 under 512 KB and five seconds.'),{statusCode:400});
-  return {bytes:raw,mime:'audio/mpeg',animated:false};
-}
 const mediaName:Record<string,string>={EMOJI:'emoji',ANIMATED_EMOJI:'animated emoji',STICKER:'sticker',SOUNDBOARD:'soundboard clip'};
-const mediaFields=(row:any):[string,string][]=>[['Name',escapeDiscord(row.name)],...(row.tags?[['Related emoji',/^\d{17,20}$/.test(row.tags)?`<:e:${row.tags}>`:row.tags]] as [string,string][]:[]),...(row.description?[['Description',escapeDiscord(row.description)]] as [string,string][]:[])];
+const mediaFields=(row:any):[string,string][]=>[['Name',escapeDiscord(row.name)],...(row.tags?[['Related emoji',/^\d{17,20}$/.test(row.tags)?`<:e:${row.tags}>`:row.tags]] as [string,string][]:[]),...(row.description?[['Description',escapeDiscord(row.description)]] as [string,string][]:[]),...(row.kind==='SOUNDBOARD'?[['Volume',`${Math.round(Number(row.volume??1)*100)}%`]] as [string,string][]:[])];
 async function publishGuildMedia(guildId:string,row:any){
  const bytes:Buffer=Buffer.isBuffer(row.content)?row.content:Buffer.from(row.content?.data??row.content??[]);
  if(row.kind==='EMOJI'||row.kind==='ANIMATED_EMOJI'){
    return discord(`/guilds/${guildId}/emojis`,{method:'POST',body:JSON.stringify({name:row.name,image:`data:${row.mime};base64,${bytes.toString('base64')}`})});
  }
  if(row.kind==='SOUNDBOARD'){
-   return discord(`/guilds/${guildId}/soundboard-sounds`,{method:'POST',body:JSON.stringify({name:row.name,sound:`data:${row.mime};base64,${bytes.toString('base64')}`,volume:1})});
+   return discord(`/guilds/${guildId}/soundboard-sounds`,{method:'POST',body:JSON.stringify({name:row.name,sound:`data:${row.mime};base64,${bytes.toString('base64')}`,volume:Number(row.volume??1),...(/^\d{17,20}$/.test(row.tags??'')?{emoji_id:row.tags}:row.tags?{emoji_name:row.tags}:{})})});
  }
  const form=new FormData();form.set('name',String(row.name));form.set('description',String(row.description??'BOM sticker').slice(0,100));form.set('tags',String(row.tags??'🏴‍☠️').trim()||'🏴‍☠️');form.set('file',new Blob([new Uint8Array(bytes) as any],{type:'image/png'}),`${row.name}.png`);
  const res=await fetch(`${apiBase}/guilds/${guildId}/stickers`,{method:'POST',headers:botHeaders,body:form,signal:AbortSignal.timeout(20_000)});
@@ -200,7 +196,7 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     const uid=userId(req),canReview=await reviewer(uid,guildId);
     // Return a request to the queue if a restart interrupted its decision.
     if(canReview)await db.query(`UPDATE guild_media_requests SET status='PENDING',updated_at=NOW() WHERE guild_id=$1 AND status='PROCESSING' AND updated_at<NOW()-INTERVAL '5 minutes'`,[guildId]);
-    return canReview?many<any>(`SELECT id,user_id,kind,name,description,tags,status,reviewer_id,reviewer_note,discord_asset_id,created_at FROM guild_media_requests WHERE guild_id=$1 ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, created_at DESC LIMIT 150`,[guildId]):many<any>(`SELECT id,user_id,kind,name,description,tags,status,reviewer_note,discord_asset_id,created_at FROM guild_media_requests WHERE guild_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 60`,[guildId,uid]);
+    return canReview?many<any>(`SELECT id,user_id,kind,name,description,tags,volume,mime,status,reviewer_id,reviewer_note,discord_asset_id,created_at FROM guild_media_requests WHERE guild_id=$1 ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, created_at DESC LIMIT 150`,[guildId]):many<any>(`SELECT id,user_id,kind,name,description,tags,volume,mime,status,reviewer_note,discord_asset_id,created_at FROM guild_media_requests WHERE guild_id=$1 AND user_id=$2 ORDER BY created_at DESC LIMIT 60`,[guildId,uid]);
   });
   app.get('/v1/membership/customization',async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;
@@ -218,7 +214,8 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
   });
   app.post('/v1/membership/media-requests',{bodyLimit:12_000_000},async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;
-    const b=z.object({kind:z.enum(MEDIA_KINDS),name:z.string().trim().min(2).max(32).regex(/^[a-zA-Z0-9_ -]+$/),description:z.string().trim().max(100).default(''),tags:z.string().trim().max(80).default(''),data:fileSchema,edit:editSchema}).parse(req.body??{});
+    const b=z.object({kind:z.enum(MEDIA_KINDS),name:z.string().trim().min(2).max(32).regex(/^[^\p{C}]+$/u),description:z.string().trim().max(100).default(''),tags:z.string().trim().max(80).default(''),data:fileSchema,edit:editSchema,volume:z.number().min(0).max(1).default(1)}).parse(req.body??{});
+    if(b.kind!=='SOUNDBOARD'&&!/^[a-zA-Z0-9_ -]+$/.test(b.name))return reply.code(400).send({error:'Use letters, numbers, spaces, dashes and underscores in the name.'});
     const uid=userId(req),pending=await oneOrNone<any>(`SELECT COUNT(*)::int AS count FROM guild_media_requests WHERE guild_id=$1 AND user_id=$2 AND status='PENDING'`,[guildId,uid]);
     if(Number(pending?.count??0)>=3)return reply.code(429).send({error:'You already have three requests waiting. Try again when one is decided.'});
     if(b.kind==='EMOJI'&&!/^[a-zA-Z0-9_]{2,32}$/.test(b.name))return reply.code(400).send({error:'Emoji names are 2 to 32 letters, numbers or underscores.'});
@@ -229,13 +226,13 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     }
     let made:{bytes:Buffer;mime:string;animated:boolean};
     try{
-      if(b.kind!=='SOUNDBOARD')await checkNewName(guildId,b.kind,b.name);
-      made=b.kind==='SOUNDBOARD'?soundClip(b.data):await convertInBackground(b.kind,Buffer.from(b.data,'base64'),b.edit);
+      await checkNewName(guildId,b.kind,b.name);
+      made=b.kind==='SOUNDBOARD'?{...readSound(Buffer.from(b.data,'base64')),animated:false}:await convertInBackground(b.kind,Buffer.from(b.data,'base64'),b.edit);
     }catch(e:any){return reply.code(e.statusCode??500).send({error:e.message});}
-    const kind=b.kind==='EMOJI'&&made.animated?'ANIMATED_EMOJI':b.kind,row={id:randomUUID(),user_id:uid,kind,name:b.name,description:b.description,tags:b.kind==='STICKER'?b.tags:''};
-    await db.query(`INSERT INTO guild_media_requests(id,guild_id,user_id,kind,name,description,tags,mime,content) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[row.id,guildId,uid,kind,row.name,row.description,row.tags,made.mime,made.bytes]);
-    const s=await settings(guildId),picture=b.kind==='SOUNDBOARD'?null:made.bytes;
-    const message=s?.custom_role_approval_channel_id?await postReview(guildId,s,{kind:'media',id:row.id,userId:uid,title:`New ${mediaName[kind]} request`,fields:mediaFields(row),colour:0x5865f2,image:picture,imageType:made.mime==='image/gif'?'gif':'png'}):null;
+    const kind=b.kind==='EMOJI'&&made.animated?'ANIMATED_EMOJI':b.kind,row={id:randomUUID(),user_id:uid,kind,name:b.name,description:b.description,tags:b.kind==='EMOJI'?'':b.tags,volume:b.volume};
+    await db.query(`INSERT INTO guild_media_requests(id,guild_id,user_id,kind,name,description,tags,mime,content,volume) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[row.id,guildId,uid,kind,row.name,row.description,row.tags,made.mime,made.bytes,row.volume]);
+    const s=await settings(guildId),sound=b.kind==='SOUNDBOARD';
+    const message=s?.custom_role_approval_channel_id?await postReview(guildId,s,{kind:'media',id:row.id,userId:uid,title:`New ${mediaName[kind]} request`,fields:mediaFields(row),colour:0x5865f2,image:sound?null:made.bytes,sound:sound?made:null,imageType:made.mime==='image/gif'?'gif':'png'}):null;
     if(message)await db.query(`UPDATE guild_media_requests SET discord_message_id=$2,review_channel_id=$3 WHERE id=$1`,[row.id,message,s.custom_role_approval_channel_id]);
     return {ok:true,id:row.id};
   });
@@ -256,7 +253,7 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     if(!row)return reply.code(409).send({error:'Request not found or already being reviewed.'});
     let assetId:string|null=null;
     if(b.approved){
-      try{if(row.kind!=='SOUNDBOARD')await checkNewName(guildId,String(row.kind),String(row.name),id);const created=await publishGuildMedia(guildId,row);assetId=String(created?.id??'');if(!assetId)throw new Error('Discord did not return an asset ID.');}
+      try{await checkNewName(guildId,String(row.kind),String(row.name),id);const created=await publishGuildMedia(guildId,row);assetId=String(created?.id??created?.sound_id??'');if(!assetId)throw new Error('Discord did not return an asset ID.');}
       catch(e:any){await db.query(`UPDATE guild_media_requests SET status='PENDING',updated_at=NOW() WHERE guild_id=$1 AND id=$2 AND status='PROCESSING'`,[guildId,id]);return reply.code(e?.statusCode??502).send({error:e?.statusCode?e.message:`Discord refused it: ${String(e?.message??e)}`});}
       forget(guildId);
     }
@@ -264,7 +261,7 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     await finishReview(row.review_channel_id,row.discord_message_id,b.approved,moderator,b.note??null);
     if(b.approved)await logApproval('media',{userId:String(row.user_id),reviewerId:moderator,title:`New ${mediaName[row.kind]??'item'} added`,colour:0x23a55a,
       fields:[...(/EMOJI/.test(row.kind)?[['Emoji',`<${row.kind==='ANIMATED_EMOJI'?'a':''}:${row.name}:${assetId}>`]] as [string,string][]:[]),...mediaFields(row)],
-      image:row.kind==='SOUNDBOARD'?null:Buffer.from(row.content),imageType:row.mime==='image/gif'?'gif':'png'});
+      image:row.kind==='SOUNDBOARD'?null:Buffer.from(row.content),sound:row.kind==='SOUNDBOARD'?{bytes:Buffer.from(row.content),mime:String(row.mime)}:null,imageType:row.mime==='image/gif'?'gif':'png'});
     await dm(String(row.user_id),`Your ${String(row.kind).toLowerCase().replace('_',' ')} request **${row.name}** was ${b.approved?'approved':'declined'}.${b.note?`\nAdmiralty note: ${b.note}`:''}`);
     return {ok:true,status:b.approved?'APPROVED':'DECLINED',assetId};
   });

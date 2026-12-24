@@ -5,7 +5,8 @@ export type Context = {
   me: { name: string; avatar: string };
   servers: Server[];
   stickers: { id: string; name: string; format: number }[];
-  free: { emoji: number; animated: number; sticker: number };
+  sounds: { id: string; name: string; volume: number; emoji: Picked | null }[];
+  free: { sound: number; emoji: number; animated: number; sticker: number };
   rolesOpen: boolean;
 };
 /** One of the server's emojis, or a standard one. */

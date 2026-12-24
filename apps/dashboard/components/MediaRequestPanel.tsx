@@ -7,12 +7,6 @@ const kinds: Record<Kind, string> = {
   STICKER: "Sticker",
   SOUNDBOARD: "Soundboard clip",
 };
-async function readSound(file: File) {
-  if (file.type !== "audio/mpeg" || file.size > 512 * 1024) throw new Error("Choose an MP3 under 512 KB and five seconds.");
-  let binary = "";
-  for (const byte of new Uint8Array(await file.arrayBuffer())) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
 async function api(path: string, init: RequestInit = {}) {
   const r = await fetch(`/api/internal/membership/media-requests${path}`, {
     ...init,
@@ -23,10 +17,9 @@ async function api(path: string, init: RequestInit = {}) {
   if (!r.ok) throw new Error(json.error ?? `Request failed (${r.status})`);
   return json;
 }
-export default function MediaRequestPanel({ admin = false }: { admin?: boolean }) {
-  const [name, setName] = useState(""),
-    [file, setFile] = useState<File | null>(null),
-    [list, setList] = useState<any[]>([]),
+/** Officers' queue of emojis, stickers and sounds. */
+export default function MediaRequestPanel() {
+  const [list, setList] = useState<any[]>([]),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
     [notes, setNotes] = useState<Record<string, string>>({});
@@ -40,21 +33,6 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
   useEffect(() => {
     void refresh();
   }, []);
-  async function submit() {
-    if (!file || name.trim().length < 2) return;
-    setBusy(true);
-    try {
-      await api("", { method: "POST", body: JSON.stringify({ kind: "SOUNDBOARD", name: name.trim(), data: await readSound(file) }) });
-      setName("");
-      setFile(null);
-      setNotice("Sent to Admiralty for approval.");
-      await refresh();
-    } catch (e: any) {
-      setNotice(e.message);
-    } finally {
-      setBusy(false);
-    }
-  }
   async function decide(id: string, approved: boolean) {
     if (!confirm(approved ? "Publish this guild expression to Discord?" : "Decline this request?")) return;
     setBusy(true);
@@ -75,33 +53,9 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
   return (
     <section className="membershipPanel mediaRequestsPanel">
       <header>
-        <h2>{admin ? "Admiralty Media Approval Queue" : "Request a soundboard clip"}</h2>
-        <p>
-          {admin
-            ? "Review and publish submissions to Discord. Uploads are never published before you approve them."
-            : "Send a short MP3. Admiralty listens to it before it is added."}
-        </p>
+        <h2>Admiralty Media Approval Queue</h2>
+        <p>Review and publish submissions to Discord. Uploads are never published before you approve them.</p>
       </header>
-      {!admin && (
-        <div className="mediaRequestForm">
-          <label>
-            Name
-            <input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} placeholder="ex: broadside" />
-          </label>
-          <label>
-            MP3, at most five seconds and 512 KB
-            <input type="file" accept="audio/mpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          </label>
-          <button
-            type="button"
-            className="goldButton"
-            onClick={() => void submit()}
-            disabled={busy || !file || name.trim().length < 2}
-          >
-            {busy ? "Submitting…" : "Send for approval"}
-          </button>
-        </div>
-      )}
       {notice && (
         <p className="mediaRequestsNotice" role="status">
           {notice}
@@ -109,20 +63,19 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
       )}
       <div className="mediaRequestsList">
         <div className="panelHead">
-          <h3>{admin ? `${pending.length} pending approval` : "Your requests"}</h3>
+          <h3>{pending.length} pending approval</h3>
           <button className="outlineButton" type="button" onClick={() => void refresh()}>
             Refresh
           </button>
         </div>
-        {(admin ? pending : list.filter((r) => r.kind === "SOUNDBOARD")).map((r) => (
+        {pending.map((r) => (
           <article key={r.id}>
             <span>
               <b>
                 {kinds[r.kind as Kind] ?? r.kind} · {r.name}
               </b>
               <small>
-                {admin ? `Member ${r.user_id} · ` : ""}
-                {r.status} · {new Date(r.created_at).toLocaleDateString()}
+                Member {r.user_id} · {r.status} · {new Date(r.created_at).toLocaleDateString()}
               </small>
               {r.description && <small>{r.description}</small>}
               {r.reviewer_note && <small>{r.reviewer_note}</small>}
@@ -141,7 +94,6 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
                   />
                 ))}
             </span>
-            {admin && (
               <div className="mediaApprovalControls">
                 <input
                   value={notes[r.id] ?? ""}
@@ -168,11 +120,10 @@ export default function MediaRequestPanel({ admin = false }: { admin?: boolean }
                   </button>
                 </div>
               </div>
-            )}
           </article>
         ))}
-        {!(admin ? pending : list.filter((r) => r.kind === "SOUNDBOARD")).length && (
-          <p className="muted">{admin ? "No submissions awaiting approval." : "No requests yet."}</p>
+        {!pending.length && (
+          <p className="muted">No submissions awaiting approval.</p>
         )}
       </div>
     </section>

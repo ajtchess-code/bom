@@ -506,7 +506,7 @@ export async function handleMembershipInteraction(interaction:any){
    await interaction.reply({content:`Open ${destination.label}:`,components:[{type:1,components:[{type:2,style:5,label:destination.label,url:dashboardLink(destination.path)}]}],flags:MessageFlags.Ephemeral});return true;
   }
   if(interaction.isStringSelectMenu?.()&&interaction.customId==='membership:services'){
-   const value=interaction.values[0],path=({role:'/dashboard/customization',sticker:'/dashboard/stickers',emoji:'/dashboard/emojis',animated_emoji:'/dashboard/emojis'} as Record<string,string>)[value]??'/dashboard/members?view=media&type=soundboard';
+   const value=interaction.values[0],path=({role:'/dashboard/customization',sticker:'/dashboard/stickers',emoji:'/dashboard/emojis',animated_emoji:'/dashboard/emojis'} as Record<string,string>)[value]??'/dashboard/soundboard';
    await interaction.reply({content:'Open your request on the dashboard:',components:[{type:1,components:[{type:2,style:5,label:'Open Request',url:dashboardLink(path)}]}],flags:MessageFlags.Ephemeral});return true;
   }
   if(interaction.isButton?.()&&interaction.customId==='membership:donation'){

@@ -13,6 +13,7 @@ export type IconName =
   | "shield"
   | "palette"
   | "smile"
+  | "sound"
   | "copy"
   | "arrow"
   | "activity"
@@ -205,6 +206,12 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M4 4h16v12H8l-4 4V4Z" />
       <path d="M8 8h8M8 12h5" />
+    </>
+  ),
+  sound: (
+    <>
+      <path d="M4 9v6h4l5 4V5L8 9H4Z" />
+      <path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.500 8.500 0 0 1 0 12" />
     </>
   ),
   smile: (
