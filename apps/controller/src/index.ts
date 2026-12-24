@@ -909,6 +909,12 @@ async function refreshLyricsPanels(roomId:string){
   for(const id of ids){const rec=await getEphemeral(id);if(!rec){await redis.srem(keys.lyricPanels(roomId),id);continue;}await editEphemeral(id,liveLyricsPanel(room,state,lyrics,rec.locale??room.language??"en-US"));}
 }
 
+client.once("clientReady",()=>{
+  if(!process.env.REDIS_URL)return;
+  const path=new URL("../../../tools/misfit/core.mjs",import.meta.url).href;
+  void import(path).then(m=>m.publishSpeakers(client,redis,guildId))
+    .catch(()=>console.error("[misfit] Speaker verification unavailable. Voice translation paused."));
+});
 client.once("clientReady",()=>startCourier(client,pool,guildId!,pbDashboardUrl(),sendBotDm));
 client.on("clientReady",async()=>{
   console.log(`Controller logged in as ${client.user?.tag}`); await syncCommands(); startEphemeralJanitor(); startFeedbackAutomation(client,guildId!);

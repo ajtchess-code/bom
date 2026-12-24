@@ -43,6 +43,11 @@ async function access(id:string){
  if(!r.ok)return false;
  const a=await r.json();return Boolean(a.access&&!a.guestOnly&&!a.pbOnly&&!a.allianceOnly);
 }
+async function eligible(db:Redis,id:string,channel:string|null){
+ if(!channel)return false;
+ const snapshot=JSON.parse(await db.get(prefix+'speakers')||'null');
+ return snapshot?.role==='1585400457042591755'&&snapshot.until>Date.now()&&snapshot.channels?.[id]===channel;
+}
 async function health(db:Redis,id:string,channel:string|null){
  const frame=latest(id,channel);
  if(frame)return {active:true,reason:frame.note||'Voice connected'};
@@ -134,6 +139,7 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   if(!channel||!await db.get(linked)||Number(await db.zscore(prefix+'listeners',id)||0)<=Date.now())
    return json({error:'Open your paired Misfit desktop app and join a voice channel first.'},409);
   if(b.start===true){
+   if(!await eligible(db,id,channel))return json({error:'The voice test requires the designated speaker role in your current channel.'},403);
    if(!await db.set(prefix+'cooldown:'+id,'1','EX',30,'NX'))return json({error:'Please wait 30 seconds before testing again.'},429);
    await db.set(prefix+'test:'+id,channel,'EX',30);
   }else await db.del(prefix+'test:'+id);
@@ -161,7 +167,8 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   const [channel,device]=await db.mget('music:user-voice:'+id,linked);
   const score=await db.zscore(prefix+'listeners',id);
   const state=await health(db,id,channel);
-  return json({testing:!!channel&&await db.get(prefix+'test:'+id)===channel,connected:!!device,channel,desktop:Number(score)>Date.now(),...state});
+  const canSpeak=await eligible(db,id,channel);
+  return json({canSpeak,testing:canSpeak&&await db.get(prefix+'test:'+id)===channel,connected:!!device,channel,desktop:Number(score)>Date.now(),...state});
  }
  if(action==='connect'){
   if(typeof b.code!=='string'||!/^[a-f0-9]{16}$/.test(b.code))return json({},400);
@@ -178,7 +185,7 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   const previous=JSON.parse(await db.get(settings)||'{}');
   const speak=b.speak===false?false:b.voiceChanged===true?b.speak===true:previous.speak!==false;
   const spoken=b.spoken??previous.spoken;
-  const pref={lang:b.lang,roles:[...new Set(b.roles)],speak,...(allowed.includes(spoken)?{spoken}:{})};
+  const pref={lang:b.lang,roles:[],speak,...(spoken==='auto'||allowed.includes(spoken)?{spoken}:{})};
   // Compatibility for the original 0.1 overlay. Never connect just by following a browser link.
   if(b.code){
    if(!/^[a-f0-9]{16}$/.test(b.code))return json({},400);
@@ -192,9 +199,9 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   if(old)await db.set(prefix+'device:'+old,'revoked','EX',lifetime);
   frames.delete(id);await db.del(linked);await db.del(prefix+'test:'+id);await db.zrem(prefix+'listeners',id);
  }else if(action!=='load')return json({},404);
- const [p,catalog,channel,connected]=await db.mget(settings,prefix+'roles','music:user-voice:'+id,linked);
+ const [p,channel,connected]=await db.mget(settings,'music:user-voice:'+id,linked);
  const pairedRequest=typeof b.request==='string'&&/^[0-9a-f]{16}$/.test(b.request)&&!!await db.get(prefix+'paired:'+id+':'+b.request);
  const pref=JSON.parse(p||'{"lang":"en","roles":[],"speak":true}');
  if(!allowed.includes(pref.lang))pref.lang='en';
- return json({pairedRequest,pref,catalog:JSON.parse(catalog||'[]'),channel,connected:!!connected});
+ return json({pairedRequest,pref,channel,connected:!!connected});
 }

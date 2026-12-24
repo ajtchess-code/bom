@@ -31,7 +31,7 @@ test('solo test captures first packet, keeps late finals through a pause and rev
  const channel={id:'A',name:'Fleet',members,type:2,joinable:true,send:async()=>{},permissionsFor:()=>({has:()=>true})};
  const guild={voiceStates:{cache:new Map([['2',{channel}]])},members:{me:{voice:{channelId:null}},cache:members},roles:{cache:new Map()},channels:{cache:new Map([['A',channel]])}};
  const db={on(){},async set(){},async zremrangebyscore(){},async zrangebyscore(){return ['2'];},async eval(){return 1;},
-  async mget(){return [JSON.stringify({lang:'es',roles:[],speak:false}),test?'A':null];},
+  async mget(){return [JSON.stringify({lang:'es',roles:[],speak:false}),test?'A':null,JSON.stringify({role:core.speakerRole,until:Date.now()+4000,channels:test?{2:'A'}:{}})];},
   pipeline(){return {publish(k,v){frames.push(JSON.parse(v));},async exec(){}};}};
  const start=runInNewContext(source('worker').replace('export function start','function start')+'\nstart',{
   ...core,console,process:{env:{REDIS_URL:'mock',MISFIT_LOCAL_TOKEN:'mock'}},

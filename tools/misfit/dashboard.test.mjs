@@ -48,7 +48,7 @@ test('pairing requires signed-in membership, correct origin and fresh code, then
 });
 test('browser handoff requires the initiating desktop key and restores prior language and consent',async()=>{
  values.clear();guest=false;user={id:'73'};
- const pref={lang:'ko',roles:['123456789012345678'],speak:false};
+ const pref={lang:'ko',roles:[],speak:false};
  await call('save',pref);
  const key='b'.repeat(64);
  const code=(await (await call('live',key)).text()).slice(1);
@@ -99,6 +99,8 @@ test('voice test requires a live paired device, binds to current channel and sto
  assert.equal((await call('test',{start:true})).status,409);
  values.set('music:user-voice:81','chan');values.set('misfit:123:linked:81','device');
  values.set('misfit:123:listeners81',Date.now()+4000);
+ assert.equal((await call('test',{start:true})).status,403);
+ values.set('misfit:123:speakers',JSON.stringify({role:'1585400457042591755',until:Date.now()+4000,channels:{81:'chan'}}));
  assert.equal((await call('test',{start:true})).status,200);
  assert.equal(values.get('misfit:123:test:81'),'chan');
  assert.equal((await call('test',{start:true})).status,429);
@@ -152,5 +154,5 @@ test('spoken language can be set independently, preserved by older clients and r
  assert.equal((await (await save({spoken:'ru'})).json()).pref.spoken,'ru');
  assert.equal((await (await save({})).json()).pref.spoken,'ru');
  assert.equal((await save({spoken:'xx'})).status,400);
- assert.equal((await (await save({spoken:'auto'})).json()).pref.spoken,undefined);
+ assert.equal((await (await save({spoken:'auto'})).json()).pref.spoken,'auto');
 });

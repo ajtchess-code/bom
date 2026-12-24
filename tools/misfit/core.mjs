@@ -1,22 +1,53 @@
-export function rank(roles,member){
- if(!roles.length)return 0;
- const index=roles.findIndex(id=>member.roles.cache.has(id));
- return index<0?Infinity:index;
+export const speakerRole='1585400457042591755';
+
+// The controller already receives GuildMembers updates. Music workers only
+// have voice-state events, so their cached role lists can be stale mid-call.
+export function speakerSnapshot(guild,now=Date.now()){
+ const channels={};
+ const role=guild?.roles.cache.get(speakerRole);
+ if(role&&guild.available!==false){
+  for(const state of guild.voiceStates.cache.values()){
+   const member=state.member;
+   if(state.channelId&&member?.user?.bot===false&&member.roles.cache.has(speakerRole)){
+    channels[state.id]=state.channelId;
+   }
+  }
+ }
+ return {role:speakerRole,name:role?.name,until:now+4000,channels};
 }
-export function plan(members,prefs,listeners,tests=new Set()){
+
+export function publishSpeakers(client,redis,guildId){
+ const key='misfit:'+guildId+':speakers';
+ let pending;
+ function refresh(){
+  pending=undefined;
+  const guild=client.isReady()?client.guilds.cache.get(guildId):null;
+  const value=speakerSnapshot(guild);
+  void redis.set(key,JSON.stringify(value),'PX',4000).catch(()=>{});
+ }
+ const changed=()=>{if(!pending)pending=setTimeout(refresh,50).unref();};
+ client.on('guildMemberUpdate',(_old,m)=>{if(m.guild.id===guildId&&m.voice.channelId)changed();});
+ client.on('voiceStateUpdate',(_old,state)=>{if(state.guild.id===guildId)changed();});
+ client.on('roleDelete',role=>{if(role.id===speakerRole)changed();});
+ setInterval(refresh,1500).unref();
+ refresh();
+}
+
+export function plan(members,prefs,listeners,tests=new Set(),grants,channelId){
  const jobs=new Map();
+ if(!channelId||grants?.role!==speakerRole||!Number.isFinite(grants.until)||grants.until<=Date.now())return jobs;
  for(const speaker of members.values()){
+  if(grants.channels?.[speaker.id]!==channelId)continue;
   const excluded=prefs.get(speaker.id)?.speak===false;
   const hint=prefs.get(speaker.id)?.spoken;
-  const spoken=['en','ko','ru','es'].includes(hint)?hint:'auto';
+  const spoken=['en','ko','ru','es','auto'].includes(hint)?hint:'en';
   if(speaker.user.bot!==false||(excluded&&!tests.has(speaker.id)))continue;
   for(const id of listeners){
    const p=prefs.get(id);
    if(!members.has(id)||!p)continue;
    const self=id===speaker.id;
    if(self?!tests.has(id):excluded)continue;
-   const priority=self?-1:rank(p.roles,speaker);
-   if(!Number.isFinite(priority))continue;
+   const priority=self?-1:0;
    const key=speaker.id+'/'+p.lang;
    if(!jobs.has(key))jobs.set(key,{key,speaker,spoken,lang:p.lang,targets:new Map(),priority});
    const j=jobs.get(key);j.targets.set(id,priority);j.priority=Math.min(j.priority,priority);

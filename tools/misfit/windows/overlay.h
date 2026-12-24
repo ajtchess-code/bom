@@ -50,24 +50,41 @@ static void hotkey(int k){
  if(k==2)options();
  if(k==3)PostQuitMessage(0);
  if(k==4)snapTo(current,(position+1)%3);
- if(k==5){paused=!paused;repaint();if(toolbar)InvalidateRect(toolbar,0,0);}
+ if(k==5){paused=!paused;data[0]=0;fade();repaint();}
 }
 #include "tray.h"
 #include "toolbar.h"
-static void draw(H dc){
- box(dc,0,0,wide+1,tall+1,navy,0);box(dc,0,0,4,tall,gold,0);
- DrawIconEx(dc,15,7,icon,32,32,0,0,3);
- W *p=data;
- for(int i=0;i<=4&&*p;i++){
-  W *end=p;while(*end&&*end!='\n')end++;
-  W save=*end;*end=0;
-  if(!i)line(dc,paused?L"Paused   ·   Ctrl + Alt + F7 to resume":p,55,5,610,34,2,gold);
-  else if(!paused)line(dc,p,20,43+34*(i-1),646,33,4,i==1?ivory:0xe8e1d6);
-  *end=save;if(!save)break;p=end+1;
+// Older desktops still receive the speaker prefix. Omit it here, keeping
+// wrapped continuations and any separators inside the message intact.
+static W *bodyStart(W *p,W *end){
+ if(end-p>=4&&p[0]==' '&&p[1]==' '&&p[2]==' '&&p[3]==' ')return p+4;
+ for(W *q=p;end-q>=7&&q-p<=19;q++){
+  if(q[0]==' '&&q[1]==' '&&q[2]==' '&&q[3]==0xb7&&q[4]==' '&&q[5]==' '&&q[6]==' ')return q+7;
  }
+ return p;
+}
+static void draw(H dc){
+ box(dc,0,0,wide+1,tall+1,0x14100e,0);
+ W *p=messages();if(!p)return;
+ int rows=1;
+ for(W *q=p;*q;q++)if(*q=='\n'&&q[1]&&rows<4)rows++;
+ int size=fit((tall-8)/rows-4,14,fit(wide/28,14,32));
+ int step=fit(size+5,1,(tall-6)/rows);
+ H font=CreateFontW(-size,0,0,0,500,0,0,0,1,0,0,5,0,L"Segoe UI");
+ H old=SelectObject(dc,font?font:fonts[4]);SetTextColor(dc,ivory);
+ for(int i=0;i<rows&&*p;i++){
+  W *end=p;while(*end&&*end!='\n')end++;
+  int y=(tall-step*rows)/2+i*step;
+  Rect rc={10,y,wide-10,y+step};
+  W *body=bodyStart(p,end);
+  DrawTextW(dc,body,(int)(end-body),&rc,0x8824);
+  if(!*end)break;
+  p=end+1;
+ }
+ SelectObject(dc,old);if(font)DeleteObject(font);
 }
 static void update(){
- if(lstrcmpiW(data,incoming)){lstrcpyW(data,incoming);repaint();}
+ if(lstrcmpiW(data,incoming)){lstrcpyW(data,incoming);fade();repaint();}
  pending=0;
 }
 static void status(W *s){
@@ -122,9 +139,9 @@ static D network(H unused){
  }
 }
 static void initOverlay(){
- makeControls();trayIcon(1);
+ restorePlacement();trayIcon(1);
  W run[600];D bytes=sizeof run; if(!RegGetValueW(HKCU,runKey,title,2,0,run,&bytes))ShellExecuteW(0,L"open",self,L"/watch",0,1);
- SetLayeredWindowAttributes(win,0,228,2);
+
  for(int i=0;i<6;i++)if(!RegisterHotKey(win,i,0x4003,i==5?118:119+i)&&i==3)
  MessageBoxW(0,L"Exit hotkey is already in use. Right-click the Misfit tray icon and choose Exit.",title,48);
  H thread=CreateThread(0,0,network,0,0,0);if(thread)CloseHandle(thread);

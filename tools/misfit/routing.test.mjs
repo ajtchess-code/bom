@@ -19,6 +19,7 @@ test('relay rejects wrong guild, truncated packets and unsupported audio',()=>{
 
 test('a listener switches rooms while another stays, music stays and bot packets never decode',async()=>{
  const data=new Map(),timers=[],sockets=[],joins=[],leaves=[],decoded=[];
+ const grants={role:core.speakerRole,until:Date.now()+4000,channels:{4:'A',5:'A'}};
  const player={},playing={roomId:'room',channelId:'A',player};
  const people=['2','3','4','5','6'].map(id=>({id,user:{bot:id==='5'||id==='6'}}));
  const channel=id=>({id,type:2,name:id,members:new Map(),joinable:true,send:async()=>{},permissionsFor:()=>({has:()=>true})});
@@ -29,7 +30,7 @@ test('a listener switches rooms while another stays, music stays and bot packets
  }
  for(const person of people)move(person,a);
  const db={on(){},async set(){},async get(k){return data.get(k);},async zremrangebyscore(){},async zrangebyscore(){return ['2','3'];},
-  async mget(...keys){return keys.map(k=>k.includes('pref:')?JSON.stringify({speak:true,roles:[],lang:'en'}):null);},
+  async mget(...keys){return keys.map(k=>k.endsWith(':speakers')?JSON.stringify(grants):k.includes('pref:')?JSON.stringify({speak:true,roles:[],lang:'en'}):null);},
   pipeline(){return {publish(){},async exec(){}};},
   async eval(script,n,...args){
    const [lease,key,seat,ready]=args,owner=args[n];
@@ -63,8 +64,13 @@ test('a listener switches rooms while another stays, music stays and bot packets
  const first=worker('1',playing);
  await turn();await turn();
  assert.equal(first.playerFor('A'),player);
+ sockets[0].emit('message',frame('3'));
  sockets[0].emit('message',frame('5'));
  sockets[0].emit('message',frame('6'));
+ sockets[0].emit('message',frame('4'));
+ assert.deepEqual(decoded,[42]);
+ delete grants.channels['4'];
+ await turn();
  sockets[0].emit('message',frame('4'));
  assert.deepEqual(decoded,[42]);
  move(people[0],b);
