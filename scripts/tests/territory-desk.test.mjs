@@ -184,7 +184,7 @@ test('Battle Map, BOM Music, /leave, and personal request payloads are valid V2 
   assert.ok(leave.includes('membership:leave:return'));
   assert.ok(leave.includes('membership:leave:view'));
 
-  for (const [kind, page] of [['role', 'customization'], ['emoji', 'emojis'], ['animated_emoji', 'emojis'], ['sticker', 'stickers'], ['soundboard', 'members']]) {
+  for (const [kind, page] of [['role', 'customization'], ['emoji', 'emojis'], ['animated_emoji', 'emojis'], ['sticker', 'stickers'], ['soundboard', 'soundboard']]) {
     const req = JSON.stringify(personalRequestPayload(kind, 'https://example.test'));
     assert.ok(req.includes(`https://example.test/dashboard/${page}`), kind);
   }
