@@ -5,11 +5,11 @@
 .timers input.search{width:min(280px,100%)}
 .filters{display:flex;flex-wrap:wrap;gap:8px}
 .filters button{border-radius:999px;padding:6px 14px;font-size:.85rem}
-.filters button[aria-pressed=true]{border-color:var(--cc-accent,#f5c542);color:var(--cc-accent,#f5c542)}
-.error{color:#e5605b}
+.filters button[aria-pressed=true]{border-color:var(--cc-accent);color:var(--cc-accent-text)}
+.error{color:var(--cc-danger)}
 .list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .port{border:1px solid var(--cc-border);border-radius:12px;background:var(--cc-surface,transparent)}
-.port[data-open]{border-color:color-mix(in srgb,var(--cc-accent,#f5c542) 50%,var(--cc-border))}
+.port[data-open]{border-color:color-mix(in srgb,var(--cc-accent) 50%,var(--cc-border))}
 .row{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(80px,.6fr) minmax(150px,1fr) minmax(170px,1fr) minmax(150px,1.2fr) auto;gap:12px;align-items:center;padding:10px 14px}
 .name{display:grid}
 .name strong{font-size:1rem}
@@ -20,10 +20,10 @@
 .owner{font-weight:700;letter-spacing:.02em}
 .muted{color:var(--cc-muted)}
 .chip{display:inline-flex!important;align-items:center;gap:4px;width:max-content;max-width:100%;padding:2px 9px;border-radius:999px;font-size:.76rem;font-weight:650;border:1px solid transparent;white-space:nowrap}
-.chip[data-tone=protected]{background:rgb(74 168 216 / .15);border-color:rgb(74 168 216 / .55);color:#7cc4ea}
-.chip[data-tone=available]{background:rgb(92 196 122 / .12);border-color:rgb(92 196 122 / .5);color:#74d491}
+.chip[data-tone=protected]{background:color-mix(in srgb, var(--cc-info) 15%, transparent);border-color:color-mix(in srgb, var(--cc-info) 55%, transparent);color:var(--cc-info)}
+.chip[data-tone=available]{background:color-mix(in srgb, var(--cc-good) 12%, transparent);border-color:color-mix(in srgb, var(--cc-good) 50%, transparent);color:var(--cc-good)}
 .chip[data-tone=used]{background:transparent;border-color:var(--cc-border);color:var(--cc-muted)}
-.chip[data-tone=liberated]{background:rgb(224 160 48 / .13);border-color:rgb(224 160 48 / .55);color:#e7b04a}
+.chip[data-tone=liberated]{background:color-mix(in srgb, var(--cc-accent) 13%, transparent);border-color:color-mix(in srgb, var(--cc-accent) 55%, transparent);color:var(--cc-accent-text)}
 .chip button{all:unset;cursor:pointer;padding:0 2px;font-size:.7rem;opacity:.8}
 .chip button:hover{opacity:1}
 .libs{display:flex!important;flex-wrap:wrap;gap:4px}
@@ -40,14 +40,14 @@
 .hint{color:var(--cc-muted);font-size:.74rem}
 @media (max-width:900px){.row{grid-template-columns:1fr 1fr}.name{grid-column:1/-1}.timers button.edit{grid-column:1/-1;justify-self:start}}
 .timers .filters button.filter{background:transparent!important;border:1px solid var(--cc-border)!important;color:inherit!important;box-shadow:none!important}
-.timers .filters button.filter[aria-pressed=true]{border-color:var(--cc-accent,#f5c542)!important;color:var(--cc-accent,#f5c542)!important;background:rgb(245 197 66 / .08)!important}
-.timers .filters button.filter:hover{border-color:var(--cc-accent,#f5c542)!important}
+.timers .filters button.filter[aria-pressed=true]{border-color:var(--cc-accent)!important;color:var(--cc-on-accent)!important;background:var(--cc-accent)!important}
+.timers .filters button.filter:hover{border-color:var(--cc-accent)!important}
 .toolbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
 .sort{display:flex!important;align-items:center;gap:8px;font-size:.85rem;color:var(--cc-muted);margin:0!important}
 .sort select{width:auto!important;min-width:190px}
 .groupHead{list-style:none;margin:10px 0 2px;padding:0 4px;font-size:.8rem;font-weight:700;color:var(--cc-muted)}
 .groupHead:first-child{margin-top:0}
-.attack{color:#e7b04a!important}
+.attack{color:var(--cc-accent-text)!important}
 .fieldLabel{display:block;font-size:.8rem;color:var(--cc-muted);margin-bottom:4px}
-.timers button.clear{all:unset;cursor:pointer;color:var(--cc-accent);text-decoration:underline;font-size:.74rem}
+.timers button.clear{all:unset;cursor:pointer;color:var(--cc-accent-text);text-decoration:underline;font-size:.74rem}
 .group .wide{grid-column:1/-1}

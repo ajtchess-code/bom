@@ -81,7 +81,7 @@ export default function CommunityAdmin({ discord, onRefresh }: { discord: any; o
   return (
     <section className="membershipPanel communityAdmin">
       <header>
-        <h2>Ask & Numbered Rules</h2>
+        <h2>Answers</h2>
         <p>
           Answers use published Wiki data, live fleet records, and documented bot features. AI answers use the
           Wiki route in Administration → AI Providers. Configure Groq or another enabled provider there.

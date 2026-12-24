@@ -122,7 +122,7 @@ function Toggle({
         <small>{description}</small>
       </span>
       <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span className={`banterToggleVisual ${checked ? "on" : "off"}`}>{checked ? "ON" : "OFF"}</span>
+      <span className={`uiSwitch ${checked ? "on" : ""}`}><i /></span>
     </label>
   );
 }
@@ -211,21 +211,12 @@ export default function BanterDashboard({ initial }: Props) {
   ];
   return (
     <div className="banterExperience">
-      <header className="experienceHero banterHero">
-        <div>
-          <span className="eyebrow">THE MOST JUDGMENTAL PIRATE IN THE ARCHIPELAGO</span>
-          <h1>BOM Banter</h1>
-          <p>
-            Dry observations, sharp one-liners and the occasional unsolicited opinion. Banter responds when
-            addressed, but only interrupts conversations you've selected.
-          </p>
-          <div className="heroPills">
-            <span>Dry wit & guild history</span>
-            <span>Opt-in Roast Mode</span>
-            <span>Guild-controlled limits</span>
-          </div>
-        </div>
-      </header>
+      <div className="adminIntro">
+        <p>
+          Dry observations, sharp one-liners and the occasional unsolicited opinion. Banter responds when
+          addressed, but only interrupts conversations you've selected.
+        </p>
+      </div>
       {dirty && (
         <div className="notice" role="status">
           Unsaved changes — Discord is still using your last saved settings. Click Save Banter Settings to

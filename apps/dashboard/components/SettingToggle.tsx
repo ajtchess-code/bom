@@ -22,10 +22,9 @@ export default function SettingToggle({
         aria-label={label}
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`membershipToggleSwitch ${checked ? "isOn" : "isOff"}`}
+        className={`uiSwitch ${checked ? "on" : ""}`}
       >
-        <span className="membershipToggleKnob" />
-        <em>{checked ? "On" : "Off"}</em>
+        <i />
       </button>
     </div>
   );

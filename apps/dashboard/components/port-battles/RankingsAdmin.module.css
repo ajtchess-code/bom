@@ -60,12 +60,12 @@
 }
 
 .error {
-  color: #e5605b;
+  color: var(--cc-danger);
   margin: 0;
 }
 
 .notice {
-  color: #5cc47a;
+  color: var(--cc-good);
   margin: 0;
   font-size: 0.88rem;
 }
@@ -131,7 +131,7 @@
 .guildChip {
   font-weight: 700;
   font-size: 0.78rem;
-  color: var(--cc-accent);
+  color: var(--cc-accent-text);
 }
 
 .subLine {
@@ -150,13 +150,13 @@
 }
 
 .enemyPill {
-  border-color: #d9534f;
-  color: #d9534f;
+  border-color: var(--cc-danger);
+  color: var(--cc-danger);
 }
 
 .manualBadge {
-  border-color: #5cc47a;
-  color: #5cc47a;
+  border-color: var(--cc-good);
+  color: var(--cc-good);
 }
 
 .detectedTag {
@@ -198,14 +198,14 @@
   text-align: center;
 }
 
-.rating[data-rating="S+"] { background: #f5c542; color: #2a1d00; }
-.rating[data-rating="S"] { background: #f0a83a; color: #2a1600; }
-.rating[data-rating="A"] { background: #5cc47a; color: #08240f; }
-.rating[data-rating="B"] { background: #4aa8d8; color: #04202e; }
-.rating[data-rating="C"] { background: #8a92a6; color: #11151d; }
-.rating[data-rating="D"] { background: #c98a4a; color: #241303; }
-.rating[data-rating="F"] { background: #d9534f; color: #fff; }
-.rating[data-rating="F-"] { background: #8b1e1e; color: #fff; }
+.rating[data-rating="S+"] { background: var(--cc-accent); color: var(--cc-on-accent); }
+.rating[data-rating="S"] { background: var(--cc-accent); color: var(--cc-on-accent); }
+.rating[data-rating="A"] { background: var(--cc-good); color: var(--cc-on-accent); }
+.rating[data-rating="B"] { background: var(--cc-info); color: var(--cc-on-accent); }
+.rating[data-rating="C"] { background: var(--cc-border-strong); color: var(--cc-text); }
+.rating[data-rating="D"] { background: var(--cc-warn); color: var(--cc-on-accent); }
+.rating[data-rating="F"] { background: var(--cc-danger); color: var(--cc-on-accent); }
+.rating[data-rating="F-"] { background: var(--cc-danger); color: var(--cc-on-accent); }
 
 .modeTabs {
   display: flex;
@@ -238,7 +238,7 @@
 
 .dropZoneActive {
   border-color: var(--cc-accent);
-  background: rgb(216 173 68 / 0.08);
+  background: color-mix(in srgb, var(--cc-accent) 8%, transparent);
 }
 
 .groupModeRow {
@@ -298,7 +298,7 @@
 }
 
 .dupWarn {
-  color: #f0a83a !important;
+  color: var(--cc-accent-text) !important;
 }
 
 .includeCheck {
@@ -313,9 +313,9 @@
   display: grid;
   gap: 8px;
   padding: 12px 14px;
-  border: 1px solid #3c7651;
+  border: 1px solid var(--cc-border-strong);
   border-radius: 12px;
-  background: rgb(92 196 122 / 0.08);
+  background: color-mix(in srgb, var(--cc-good) 8%, transparent);
 }
 
 .resultsBox ul {

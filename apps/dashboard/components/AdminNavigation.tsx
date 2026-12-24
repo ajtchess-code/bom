@@ -161,8 +161,6 @@ export const ADMIN_SECTION_LIST: Section[] = [
   },
 ];
 
-// Kept for older imports: [key, title, description] tuples.
-
 export const adminSectionTitle = (key: string) =>
   ADMIN_SECTION_LIST.find((s) => s.key === key)?.title ?? null;
 
@@ -264,6 +262,21 @@ export default function AdminNavigation() {
         )}
       </nav>
     </aside>
+  );
+}
+
+/** Every section opens with the same title and one line of context. */
+export function AdminHeader() {
+  const key = usePathname().split("/")[3];
+  const section = ADMIN_SECTION_LIST.find((s) => s.key === key);
+  if (!section) return null;
+  return (
+    <header className="pageHeading adminHeader">
+      <div>
+        <h1>{section.title}</h1>
+        <p>{section.description}.</p>
+      </div>
+    </header>
   );
 }
 

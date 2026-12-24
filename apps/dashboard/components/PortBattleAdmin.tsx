@@ -55,18 +55,14 @@ export default function PortBattleAdmin({ initial, catalogue, admin = false }: P
   }
   return (
     <div className="adminExperience pbAdminV41">
-      <header className="top pageHeading">
-        <div>
-          <span className="eyebrow">PORT BATTLE ADMINISTRATION</span>
-          <h2>Fleet Configuration</h2>
-          <p>
-            Scheduling access, guilds and battle settings. Players sign up by role, so there's no ship list to manage.
-          </p>
-        </div>
+      <div className="adminIntro">
+        <p>
+          Scheduling access, guilds and battle settings. Players sign up by role, so there's no ship list to manage.
+        </p>
         <button className="goldButton" disabled={saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save Configuration"}
+          {saving ? "Saving…" : "Save configuration"}
         </button>
-      </header>
+      </div>
       <section className="panel pbAccessPanel">
         <h3>Scheduling access</h3>
         <p>Choose who can schedule port battles, and post the schedule in allied guilds' Discord servers.</p>

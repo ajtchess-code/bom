@@ -444,7 +444,7 @@ export default function WinterEventDashboard({ initial }: { initial: any }) {
 
                 {summary.yieldTotals.length > 0 && (
                   <>
-                    <h3 style={{ margin: "0.35rem 0 0", fontSize: "0.86rem", color: "#bae6fd" }}>
+                    <h3 style={{ margin: "0.35rem 0 0", fontSize: "0.86rem", color: "var(--cc-text-soft)" }}>
                       Exact Items You Will Receive
                     </h3>
                     <ul className={styles.yieldList}>
@@ -519,7 +519,7 @@ export default function WinterEventDashboard({ initial }: { initial: any }) {
 
             {farmingGroups.map((groupName) => (
               <div key={groupName} style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-                <h3 style={{ margin: 0, fontSize: "0.85rem", color: "#7dd3fc", textTransform: "uppercase", letterSpacing: "0.08em" }}>
+                <h3 style={{ margin: 0, fontSize: "0.85rem", color: "var(--cc-info)", textTransform: "uppercase", letterSpacing: "0.08em" }}>
                   {groupName}
                 </h3>
                 <div className={styles.farmGrid}>

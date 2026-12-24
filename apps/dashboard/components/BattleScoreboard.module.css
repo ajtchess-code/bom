@@ -41,19 +41,19 @@
   color: var(--cc-muted);
 }
 .pill[data-tone="ok"] {
-  border-color: #4f9d6a;
-  color: #8fdcaa;
-  background: rgb(79 157 106 / 0.14);
+  border-color: var(--cc-good);
+  color: var(--cc-good);
+  background: color-mix(in srgb, var(--cc-good) 14%, transparent);
 }
 .pill[data-tone="warn"] {
-  border-color: #c98b2b;
-  color: #f2c46d;
-  background: rgb(201 139 43 / 0.14);
+  border-color: var(--cc-accent);
+  color: var(--cc-accent-text);
+  background: color-mix(in srgb, var(--cc-accent) 14%, transparent);
 }
 .pill[data-tone="err"] {
-  border-color: #c0413b;
-  color: #f6a09c;
-  background: rgb(192 65 59 / 0.14);
+  border-color: var(--cc-danger);
+  color: var(--cc-danger);
+  background: color-mix(in srgb, var(--cc-danger) 14%, transparent);
 }
 .cols {
   display: grid;
@@ -63,7 +63,7 @@
 .side {
   border: 1px solid var(--cc-border);
   border-radius: 12px;
-  background: var(--cc-bg, #131a23);
+  background: var(--cc-bg, var(--cc-surface));
   overflow: hidden;
 }
 .sideHead {
@@ -94,11 +94,11 @@
 }
 .table td {
   padding: 6px 10px;
-  border-bottom: 1px solid rgb(255 255 255 / 0.05);
+  border-bottom: 1px solid color-mix(in srgb, var(--cc-text) 5%, transparent);
   vertical-align: middle;
 }
 .table tr[data-reporter="true"] {
-  background: rgb(245 197 66 / 0.08);
+  background: color-mix(in srgb, var(--cc-accent) 8%, transparent);
 }
 .num {
   text-align: right;
@@ -125,15 +125,15 @@
   font-size: 0.68rem;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px dashed #c98b2b;
-  color: #f2c46d;
+  border: 1px dashed var(--cc-accent);
+  color: var(--cc-accent-text);
 }
 .admiralTag {
   font-size: 0.68rem;
   padding: 1px 6px;
   border-radius: 999px;
-  background: rgb(245 197 66 / 0.2);
-  color: #f5c542;
+  background: color-mix(in srgb, var(--cc-accent) 20%, transparent);
+  color: var(--cc-accent-text);
 }
 .shipSelect {
   max-width: 150px;
@@ -141,7 +141,7 @@
   padding: 3px 6px;
 }
 .error {
-  color: #e5605b;
+  color: var(--cc-danger);
   margin: 0;
   font-size: 0.85rem;
 }

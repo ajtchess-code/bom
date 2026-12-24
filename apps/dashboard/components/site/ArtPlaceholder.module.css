@@ -1,5 +1,5 @@
 .placeholder { display: grid; place-items: start center; padding: 28px 24px; }
-.label { max-width: 34em; padding: 16px 20px; border: 2px dashed rgb(255 255 255 / 0.85); background: rgb(12 15 20 / 0.55); color: #fff; font: 400 0.98rem/1.45 "Alegreya Sans", system-ui, sans-serif; }
+.label { max-width: 34em; padding: 16px 20px; border: 2px dashed rgb(255 255 255 / 0.85); background: rgb(12 15 20 / 0.55); color: #fff; font: 400 0.98rem/1.45 system-ui, sans-serif; }
 .label b { display: block; font-size: 1.08rem; }
 .label span { display: block; opacity: 0.8; margin-top: 2px; }
 .label p { margin: 8px 0 0; }

@@ -1,9 +1,12 @@
-import AdminNavigation from "@/components/AdminNavigation";
+import AdminNavigation, { AdminHeader } from "@/components/AdminNavigation";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="adminWorkspace">
       <AdminNavigation />
-      <div className="adminSectionContent">{children}</div>
+      <div className="adminSectionContent">
+        <AdminHeader />
+        {children}
+      </div>
     </div>
   );
 }

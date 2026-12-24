@@ -15,9 +15,9 @@ export default async function PortBattleAdminPage() {
   if (!config.manager) redirect("/dashboard/port-battles");
   const access = accessR.ok ? await accessR.json() : {};
   return (
-    <>
+    <div className="adminSection">
       <PortBattleAdmin initial={config} catalogue={await catalogueR.json()} admin={Boolean(access.dashboardAdmin)} />
       {!config.pbOnly && <RatingsRoster />}
-    </>
+    </div>
   );
 }

@@ -71,37 +71,37 @@ export default function Misfit(){
   }
   void connect();
  },[]);
- return <section style={{maxWidth:680,margin:'32px auto',background:'#101b28',color:'#edf3fa',padding:30,borderRadius:20,font:'16px/1.5 system-ui'}}>
- <style>{'.misfitUI button,.misfitUI select,.misfitUI input[type=search]{padding:10px 14px;border:1px solid #43576a;border-radius:9px;background:#1d3042;color:white;margin:4px}.misfitUI button{cursor:pointer}.misfitUI button:disabled{opacity:.55}.misfitUI h3{color:#ffcf79;margin:22px 0 6px}.misfitUI p{margin:8px 0 14px}'}</style>
+ return <section style={{maxWidth:680,margin:'32px auto',background:'var(--cc-surface)',color:'var(--cc-text)',padding:30,borderRadius:20,font:'16px/1.5 system-ui'}}>
+ <style>{'.misfitUI button,.misfitUI select,.misfitUI input[type=search]{padding:10px 14px;border:1px solid var(--cc-border);border-radius:9px;background:var(--cc-button);color:var(--cc-text);margin:4px}.misfitUI button{cursor:pointer}.misfitUI button:disabled{opacity:.55}.misfitUI h3{color:var(--cc-text);margin:22px 0 6px}.misfitUI p{margin:8px 0 14px}'}</style>
  <div className="misfitUI">
  <header style={{display:'flex',alignItems:'center',gap:18,flexWrap:'wrap'}}>
  <img src="/misfit/crest.webp" alt="" width="88" height="88"/>
  <div style={{flex:'1 1 230px'}}><h2 style={{fontSize:32,margin:0}}>Misfit for Windows</h2>
  <p>Read translated Discord voice captions over your game.</p></div></header>
- <section aria-label="Download Misfit" style={{border:'1px solid #405367',background:'#172638',borderRadius:14,padding:18,margin:'16px 0 26px'}}>
- <a href="/api/misfit/download" download={release.file} style={{display:'inline-flex',alignItems:'center',gap:10,padding:'12px 18px',background:'#efbd63',color:'#101b28',borderRadius:9,fontWeight:700,textDecoration:'none'}}>
+ <section aria-label="Download Misfit" style={{border:'1px solid var(--cc-border)',background:'var(--cc-surface-2)',borderRadius:14,padding:18,margin:'16px 0 26px'}}>
+ <a href="/api/misfit/download" download={release.file} style={{display:'inline-flex',alignItems:'center',gap:10,padding:'12px 18px',background:'var(--cc-accent)',color:'var(--cc-on-accent)',borderRadius:9,fontWeight:700,textDecoration:'none'}}>
  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>
  Download Misfit</a>
  <p>Windows x64 · v{release.version} · {release.bytes/1024} KiB</p>
- <p style={{fontSize:14,color:'#c5d4e4'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Then right-click the caption box to choose your language.</p>
+ <p style={{fontSize:14,color:'var(--cc-muted)'}}>Unsigned preview. Setup requests administrator access. Start Misfit after installation. Sign in if prompted, then allow your browser to open Misfit. Then right-click the caption box to choose your language.</p>
  <p>Drag anywhere inside the box to move it. Drag an edge or corner to resize. Right-click the box or the tray icon to choose a language, adjust opacity or lock it for click-through. Use the tray icon to unlock, switch displays, reset or exit.</p>
  <details><summary style={{cursor:'pointer'}}>Verify installer (SHA-256)</summary><code style={{overflowWrap:'anywhere'}}>{release.sha256}</code></details>
  </section>
  <h2 style={{fontSize:22}}>Device and captions</h2>
  <p role="status">{msg}</p>
- {health&&<div style={{background:'#172638',padding:14,borderRadius:10}}>
+ {health&&<div style={{background:'var(--cc-surface-2)',padding:14,borderRadius:10}}>
  <strong>{health.desktop?'Desktop online':health.connected?'Desktop paused or offline':'No paired desktop'}</strong>
  <div>{health.channel?'Discord voice channel detected':'No Discord voice channel detected'}</div>
- <div aria-live="polite" style={{color:health.active?'#a4e8c7':'#ffcf79'}}>{health.reason}</div>
+ <div aria-live="polite" style={{color:health.active?'var(--cc-good)':'var(--cc-warn)'}}>{health.reason}</div>
  </div>}
  <h3>Troubleshoot captions</h3>
  <p>Only speakers with Discord role 1585400457042591755 can be captioned or run the microphone test. You can read captions without this role. The test is private and leaves your sharing setting unchanged.</p>
  <button onClick={()=>diagnose('provider')}>Check local engine</button>
  <button disabled={!health?.desktop||!health?.channel||!health?.canSpeak} onClick={()=>diagnose('test')}>{health?.testing?'Stop voice test':'Test my voice for 30 seconds'}</button>
  <p role="status">{diagnostic}</p>
- {handoff&&<p>Allow your browser to open the installed app. <a href={handoff} style={{color:'#efbd63'}}>Open Misfit</a></p>}
+ {handoff&&<p>Allow your browser to open the installed app. <a href={handoff} style={{color:'var(--cc-accent-text)'}}>Open Misfit</a></p>}
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
- {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
+ {code&&<p style={{padding:14,background:'var(--cc-accent-soft)'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
  <h3>Translation language</h3>
  <p>Misfit currently translates into <strong>{langs[p.lang as keyof typeof langs]??langs.en}</strong>. Choose another language where you use it:</p>
  <ul style={{paddingLeft:22,margin:'0 0 14px',listStyle:'disc'}}>
@@ -116,6 +116,6 @@ export default function Misfit(){
  </select>
  <h3>My voice</h3><label><input type="checkbox" checked={!p.speak} onChange={e=>{voiceChanged.current=true;set({...p,speak:!e.target.checked});}}/> Exclude my voice from other players’ captions</label>
  <p>When Misfit is active, speech is processed on the BOM host. You can still read captions while excluded. Save changes here or use the voice channel notice to change this setting.</p>
- <button disabled={!ready} style={{background:'#efbd63',color:'#101b28',fontWeight:700}} onClick={()=>send('save')}>{code?'Approve device and save':'Save settings'}</button>
+ <button disabled={!ready} style={{background:'var(--cc-accent)',color:'var(--cc-on-accent)',fontWeight:700}} onClick={()=>send('save')}>{code?'Approve device and save':'Save settings'}</button>
  <button disabled={!ready} onClick={()=>send('disconnect')}>Disconnect device</button></div></section>
 }

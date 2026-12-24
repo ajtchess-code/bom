@@ -15,8 +15,8 @@
   flex-wrap: wrap;
   padding: 1.25rem 1.4rem;
   border-radius: 14px;
-  background: linear-gradient(135deg, rgba(16, 41, 66, 0.92), rgba(20, 30, 48, 0.96) 55%, rgba(46, 39, 26, 0.68));
-  border: 1px solid rgba(92, 200, 255, 0.28);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--cc-surface-2) 92%, transparent), color-mix(in srgb, var(--cc-surface) 96%, transparent) 55%, color-mix(in srgb, var(--cc-surface-2) 68%, transparent));
+  border: 1px solid color-mix(in srgb, var(--cc-info) 28%, transparent);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.24);
 }
 
@@ -31,7 +31,7 @@
   width: 64px;
   height: 64px;
   border-radius: 14px;
-  border: 2px solid rgba(216, 173, 68, 0.55);
+  border: 2px solid color-mix(in srgb, var(--cc-accent) 55%, transparent);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
   flex-shrink: 0;
   object-fit: cover;
@@ -43,7 +43,7 @@
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 700;
-  color: #7dd3fc;
+  color: var(--cc-info);
   margin-bottom: 0.2rem;
 }
 
@@ -55,7 +55,7 @@
 
 .hero p {
   margin: 0.25rem 0 0;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
   font-size: 0.92rem;
   max-width: 660px;
 }
@@ -69,8 +69,8 @@
 .miniStat {
   padding: 0.55rem 0.9rem;
   border-radius: 10px;
-  background: rgba(10, 20, 34, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--cc-surface) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent);
   display: flex;
   flex-direction: column;
   min-width: 112px;
@@ -80,19 +80,19 @@
   font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .miniStat b {
   font-size: 1.05rem;
-  color: #f4f7fb;
+  color: var(--cc-text);
 }
 
 .tabs {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent);
   padding-bottom: 0.5rem;
 }
 
@@ -101,26 +101,24 @@
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
-  padding: 0.55rem 1rem;
-  border-radius: 10px;
-  font-size: 0.88rem;
-  font-weight: 600;
+  padding: 0.6rem 1.25rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 500;
   cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(16, 26, 40, 0.6);
-  color: var(--muted, #b4c4d6);
+  border: 0;
+  background: var(--cc-button);
+  color: var(--cc-text);
   transition: all 0.15s ease;
 }
 
 .tab:hover {
-  border-color: rgba(92, 200, 255, 0.4);
-  color: #fff;
+  background: var(--cc-button-hover);
 }
 
 .tabActive {
-  background: linear-gradient(180deg, rgba(56, 152, 212, 0.3), rgba(28, 92, 140, 0.35));
-  border-color: rgba(92, 200, 255, 0.65);
-  color: #e6f6ff;
+  background: var(--cc-accent);
+  color: var(--cc-on-accent);
 }
 
 .goatIcon {
@@ -130,7 +128,7 @@
   vertical-align: -3px;
   display: inline-block;
   object-fit: cover;
-  border: 1px solid rgba(216, 173, 68, 0.4);
+  border: 1px solid color-mix(in srgb, var(--cc-accent) 40%, transparent);
 }
 
 .goatIconLg {
@@ -138,7 +136,7 @@
   height: 24px;
   border-radius: 6px;
   object-fit: cover;
-  border: 1px solid rgba(216, 173, 68, 0.5);
+  border: 1px solid color-mix(in srgb, var(--cc-accent) 50%, transparent);
   flex-shrink: 0;
 }
 
@@ -150,15 +148,15 @@
 }
 
 .noticeOk {
-  background: rgba(34, 155, 88, 0.16);
-  border: 1px solid rgba(63, 198, 121, 0.45);
-  color: #bbf7d0;
+  background: color-mix(in srgb, var(--cc-good) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-good) 45%, transparent);
+  color: var(--cc-good);
 }
 
 .noticeErr {
-  background: rgba(200, 62, 56, 0.16);
-  border: 1px solid rgba(248, 113, 113, 0.45);
-  color: #fecaca;
+  background: color-mix(in srgb, var(--cc-danger) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-danger) 45%, transparent);
+  color: var(--cc-danger);
 }
 
 /* Calculator layout */
@@ -170,8 +168,8 @@
 }
 
 .card {
-  background: rgba(14, 24, 38, 0.76);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--cc-surface) 76%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent);
   border-radius: 14px;
   padding: 1.1rem 1.2rem;
   display: flex;
@@ -193,7 +191,7 @@
 }
 
 .muted {
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
   font-size: 0.84rem;
   margin: 0;
 }
@@ -210,9 +208,9 @@
   min-width: 190px;
   padding: 0.48rem 0.75rem;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 15, 26, 0.8);
-  color: #f4f7fb;
+  border: 1px solid color-mix(in srgb, var(--cc-text) 14%, transparent);
+  background: color-mix(in srgb, var(--cc-bg) 80%, transparent);
+  color: var(--cc-text);
   font-size: 0.88rem;
 }
 
@@ -223,15 +221,15 @@
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(10, 18, 30, 0.6);
-  color: var(--muted, #adc0d4);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 14%, transparent);
+  background: color-mix(in srgb, var(--cc-bg) 60%, transparent);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .pillActive {
-  border-color: rgba(216, 173, 68, 0.7);
-  background: rgba(216, 173, 68, 0.16);
-  color: #fce8a8;
+  border-color: color-mix(in srgb, var(--cc-accent) 70%, transparent);
+  background: color-mix(in srgb, var(--cc-accent) 16%, transparent);
+  color: var(--cc-accent-text);
 }
 
 .shopGrid {
@@ -241,10 +239,10 @@
 }
 
 .shopItem {
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 9%, transparent);
   border-radius: 12px;
   padding: 0.8rem 0.9rem;
-  background: rgba(10, 18, 30, 0.58);
+  background: color-mix(in srgb, var(--cc-bg) 58%, transparent);
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
@@ -252,8 +250,8 @@
 }
 
 .shopItemSelected {
-  border-color: rgba(92, 200, 255, 0.55);
-  background: rgba(21, 51, 78, 0.45);
+  border-color: color-mix(in srgb, var(--cc-info) 55%, transparent);
+  background: color-mix(in srgb, var(--cc-surface-3) 45%, transparent);
 }
 
 .shopItemTop {
@@ -275,7 +273,7 @@
   gap: 0.4rem;
   flex-wrap: wrap;
   font-size: 0.75rem;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .priceBadge {
@@ -284,9 +282,9 @@
   gap: 0.3rem;
   padding: 0.22rem 0.48rem;
   border-radius: 7px;
-  background: rgba(216, 173, 68, 0.14);
-  border: 1px solid rgba(216, 173, 68, 0.35);
-  color: #f9e39e;
+  background: color-mix(in srgb, var(--cc-accent) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-accent) 35%, transparent);
+  color: var(--cc-accent-text);
   font-weight: 700;
   font-size: 0.82rem;
   white-space: nowrap;
@@ -300,17 +298,17 @@
   font-size: 0.67rem;
   font-weight: 700;
   letter-spacing: 0.02em;
-  background: rgba(34, 197, 94, 0.16);
-  border: 1px solid rgba(74, 222, 128, 0.45);
-  color: #86efac;
+  background: color-mix(in srgb, var(--cc-good) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-good) 45%, transparent);
+  color: var(--cc-good);
 }
 
 .catTag {
   font-size: 0.68rem;
   padding: 0.12rem 0.4rem;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  color: var(--muted, #9fb2c8);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 12%, transparent);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .controlsRow {
@@ -332,16 +330,16 @@
   height: 28px;
   padding: 0 0.45rem;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(20, 34, 52, 0.85);
-  color: #f1f5f9;
+  border: 1px solid color-mix(in srgb, var(--cc-text) 16%, transparent);
+  background: color-mix(in srgb, var(--cc-surface-2) 85%, transparent);
+  color: var(--cc-text);
   font-weight: 700;
   font-size: 0.82rem;
   cursor: pointer;
 }
 
 .stepBtn:hover {
-  border-color: rgba(92, 200, 255, 0.6);
+  border-color: color-mix(in srgb, var(--cc-info) 60%, transparent);
 }
 
 .qtyInput {
@@ -349,9 +347,9 @@
   height: 28px;
   text-align: center;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(7, 13, 23, 0.9);
-  color: #f8fafc;
+  border: 1px solid color-mix(in srgb, var(--cc-text) 16%, transparent);
+  background: color-mix(in srgb, var(--cc-bg) 90%, transparent);
+  color: var(--cc-text);
   font-size: 0.84rem;
   font-weight: 600;
 }
@@ -363,8 +361,8 @@
 
 .lineSub {
   font-size: 0.78rem;
-  color: #bae6fd;
-  background: rgba(14, 116, 144, 0.18);
+  color: var(--cc-info);
+  background: color-mix(in srgb, var(--cc-info) 18%, transparent);
   border-radius: 7px;
   padding: 0.28rem 0.5rem;
 }
@@ -386,13 +384,13 @@
 .totalTile {
   padding: 0.75rem 0.85rem;
   border-radius: 10px;
-  background: rgba(8, 15, 26, 0.7);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--cc-bg) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent);
 }
 
 .totalTileAccent {
-  border-color: rgba(92, 200, 255, 0.55);
-  background: rgba(18, 52, 82, 0.5);
+  border-color: color-mix(in srgb, var(--cc-info) 55%, transparent);
+  background: color-mix(in srgb, var(--cc-surface-3) 50%, transparent);
 }
 
 .totalTile small {
@@ -400,7 +398,7 @@
   font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .totalVal {
@@ -424,9 +422,9 @@
   width: 115px;
   padding: 0.4rem 0.6rem;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(7, 13, 23, 0.9);
-  color: #f8fafc;
+  border: 1px solid color-mix(in srgb, var(--cc-text) 16%, transparent);
+  background: color-mix(in srgb, var(--cc-bg) 90%, transparent);
+  color: var(--cc-text);
   text-align: right;
   font-weight: 600;
 }
@@ -450,20 +448,20 @@
   font-size: 0.83rem;
   padding: 0.42rem 0.58rem;
   border-radius: 8px;
-  background: rgba(8, 15, 26, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--cc-bg) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 6%, transparent);
 }
 
 .yieldRow b {
-  color: #e0f2fe;
+  color: var(--cc-text);
 }
 
 .tipBox {
   padding: 0.65rem 0.8rem;
   border-radius: 10px;
-  background: rgba(216, 173, 68, 0.12);
-  border: 1px solid rgba(216, 173, 68, 0.4);
-  color: #fde68a;
+  background: color-mix(in srgb, var(--cc-accent) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-accent) 40%, transparent);
+  color: var(--cc-accent-text);
   font-size: 0.8rem;
   line-height: 1.4;
 }
@@ -477,8 +475,8 @@
 .farmCard {
   border-radius: 11px;
   padding: 0.75rem 0.9rem;
-  background: rgba(8, 16, 28, 0.65);
-  border: 1px solid rgba(92, 200, 255, 0.2);
+  background: color-mix(in srgb, var(--cc-bg) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-info) 20%, transparent);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -488,7 +486,7 @@
   font-size: 0.66rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #7dd3fc;
+  color: var(--cc-info);
   font-weight: 700;
 }
 
@@ -500,12 +498,12 @@
 .farmAvg {
   font-size: 1.25rem;
   font-weight: 800;
-  color: #f8fafc;
+  color: var(--cc-text);
 }
 
 .farmRange {
   font-size: 0.76rem;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 /* Best Bang for Your Buck */
@@ -518,8 +516,8 @@
 .valueCard {
   border-radius: 13px;
   padding: 1rem 1.1rem;
-  background: rgba(12, 22, 36, 0.8);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: color-mix(in srgb, var(--cc-surface) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent);
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
@@ -527,9 +525,9 @@
 
 .valueVerdict {
   font-size: 0.82rem;
-  color: #bbf7d0;
-  background: rgba(34, 155, 88, 0.14);
-  border: 1px solid rgba(74, 222, 128, 0.35);
+  color: var(--cc-good);
+  background: color-mix(in srgb, var(--cc-good) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-good) 35%, transparent);
   border-radius: 8px;
   padding: 0.5rem 0.7rem;
 }
@@ -540,13 +538,13 @@
   gap: 0.28rem;
   padding: 0.55rem 0.7rem;
   border-radius: 9px;
-  background: rgba(8, 14, 24, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--cc-bg) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 8%, transparent);
 }
 
 .tierRowBest {
-  border-color: rgba(74, 222, 128, 0.5);
-  background: rgba(20, 62, 42, 0.34);
+  border-color: color-mix(in srgb, var(--cc-good) 50%, transparent);
+  background: color-mix(in srgb, var(--cc-good) 6%, transparent);
 }
 
 .tierTop {
@@ -561,25 +559,25 @@
   width: 100%;
   height: 7px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
+  background: color-mix(in srgb, var(--cc-text) 8%, transparent);
   overflow: hidden;
 }
 
 .tierBarFill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #38bdf8, #d8ad44);
+  background: linear-gradient(90deg, var(--cc-info), var(--cc-accent));
 }
 
 .tierBarFillBest {
-  background: linear-gradient(90deg, #22c55e, #86efac);
+  background: linear-gradient(90deg, var(--cc-good), var(--cc-good));
 }
 
 .tierMeta {
   display: flex;
   justify-content: space-between;
   font-size: 0.76rem;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 /* Fort Shot Donations */
@@ -602,16 +600,16 @@
   border-radius: 10px;
   font-weight: 700;
   cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(8, 15, 26, 0.7);
-  color: var(--muted, #a9bbd0);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 14%, transparent);
+  background: color-mix(in srgb, var(--cc-bg) 70%, transparent);
+  color: var(--muted, var(--cc-text-soft));
   text-align: center;
 }
 
 .ammoBtnActive {
-  border-color: rgba(92, 200, 255, 0.75);
-  background: rgba(28, 100, 146, 0.38);
-  color: #e6f6ff;
+  border-color: color-mix(in srgb, var(--cc-info) 75%, transparent);
+  background: color-mix(in srgb, var(--cc-info) 38%, transparent);
+  color: var(--cc-text);
 }
 
 .formField {
@@ -626,9 +624,9 @@
 .formField select {
   padding: 0.52rem 0.7rem;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(7, 13, 23, 0.9);
-  color: #f8fafc;
+  border: 1px solid color-mix(in srgb, var(--cc-text) 16%, transparent);
+  background: color-mix(in srgb, var(--cc-bg) 90%, transparent);
+  color: var(--cc-text);
   font-size: 0.9rem;
 }
 
@@ -647,8 +645,8 @@
 .kpiCard {
   padding: 0.75rem 0.9rem;
   border-radius: 11px;
-  background: rgba(8, 15, 26, 0.65);
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: color-mix(in srgb, var(--cc-bg) 65%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-text) 9%, transparent);
 }
 
 .kpiCard small {
@@ -656,12 +654,12 @@
   font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted, #9fb2c8);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .kpiCard b {
   font-size: 1.25rem;
-  color: #f8fafc;
+  color: var(--cc-text);
 }
 
 .fortGrid {
@@ -673,8 +671,8 @@
 .fortCard {
   padding: 0.65rem 0.8rem;
   border-radius: 10px;
-  background: rgba(10, 22, 36, 0.7);
-  border: 1px solid rgba(216, 173, 68, 0.25);
+  background: color-mix(in srgb, var(--cc-surface) 70%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc-accent) 25%, transparent);
   display: flex;
   flex-direction: column;
   gap: 0.2rem;
@@ -686,7 +684,7 @@
 
 .fortCard span {
   font-size: 0.78rem;
-  color: var(--muted, #a9bbd0);
+  color: var(--muted, var(--cc-text-soft));
 }
 
 .tableWrap {
@@ -705,13 +703,13 @@
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted, #9fb2c8);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--muted, var(--cc-text-soft));
+  border-bottom: 1px solid color-mix(in srgb, var(--cc-text) 10%, transparent);
 }
 
 .table td {
   padding: 0.56rem 0.65rem;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid color-mix(in srgb, var(--cc-text) 5%, transparent);
 }
 
 .num {
@@ -722,9 +720,9 @@
 .removeBtn {
   padding: 0.22rem 0.5rem;
   border-radius: 6px;
-  border: 1px solid rgba(248, 113, 113, 0.4);
-  background: rgba(200, 62, 56, 0.14);
-  color: #fecaca;
+  border: 1px solid color-mix(in srgb, var(--cc-danger) 40%, transparent);
+  background: color-mix(in srgb, var(--cc-danger) 14%, transparent);
+  color: var(--cc-danger);
   font-size: 0.74rem;
   cursor: pointer;
 }
