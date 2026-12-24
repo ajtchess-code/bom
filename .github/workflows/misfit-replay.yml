@@ -60,7 +60,7 @@ jobs:
           github-artifact-id: ${{ steps.app.outputs.artifact-id }}
           wait-for-completion-timeout-in-seconds: 10800
           output-artifact-directory: tools/replay/target/release
-      - run: npx --yes @tauri-apps/cli@2.13.1 bundle
+      - run: npx --yes @tauri-apps/cli@2.13.1 bundle --verbose
       - name: Hand over installer for signing
         id: installer
         if: env.SIGN == 'true'
@@ -123,6 +123,19 @@ jobs:
       - name: Record a window on Windows
         if: runner.os == 'Windows'
         run: RUST_BACKTRACE=1 WAIT=60 ./selftest.sh target/release/misfit-replay.exe vendor/ffmpeg.exe vendor/test/ffplay.exe
+      - name: Why did it stop?
+        if: failure() && runner.os == 'Windows'
+        run: |
+          powershell -Command "Get-WinEvent -FilterHashtable @{LogName='Application';Id=1000} -MaxEvents 3 | ForEach-Object { \$_.Message }" || true
+          cargo build
+          cp vendor/ffmpeg.exe target/debug/ 2>/dev/null || true
+          cdb="/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe"; ls "$cdb"
+          cat > crash.sh <<'X'
+          #!/usr/bin/env bash
+          exec "/c/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" -g -G -c ".ecxr;k 40;q" "$(cygpath -w target/debug/misfit-replay.exe)" "$@"
+          X
+          chmod +x crash.sh; sed 's/> "$dir\/log" 2>&1/2>\&1 | tee "$dir\/log"/' selftest.sh > debugtest.sh; chmod +x debugtest.sh
+          WAIT=40 ./debugtest.sh ./crash.sh vendor/ffmpeg.exe vendor/test/ffplay.exe || true
       - name: Record a window on Linux
         if: runner.os == 'Linux'
         run: |
