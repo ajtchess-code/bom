@@ -15,7 +15,7 @@ export async function startPreset(d:Deps,preset:MusicPreset,room:any,guildId:str
  const items=presetItems(preset,room,guildId,requesterId,surface),state=await d.state(room.id);
  await d.forgetSkipTarget(room.id);await d.replaceQueue(room.id,items);
  // Ending the current song makes the bot take the first song of the new queue. The request ID means a song that
- // already ended by itself can't cause the opener to be skipped.
+ // already ended by itself can't cause the first song to be skipped.
  if(state.workerId&&!['IDLE','ERROR'].includes(String(state.status)))await d.skip(state.workerId,room.id,state.requestId);
  else await d.playNext(room.id);
  return items.length;
