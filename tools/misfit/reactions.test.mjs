@@ -6,8 +6,8 @@ function fixture(){
  const db={async get(k){return keys.get(k);},async set(k,v){if(keys.has(k))return null;keys.set(k,v);return 'OK';},async del(k){keys.delete(k);},async eval(){return 1;}};
  const m={id:'m',channelId:id,content:'Fire',author:{bot:false},async fetch(){return m;},async reply(body){posts.push(body);return {delete:async()=>{}};}};
  const perms={has:()=>true};
- const i={guildId,user:{id:'1'},memberPermissions:perms,appPermissions:perms,channelId:id,channel:{type:0},targetMessage:m,editReply:body=>messages.push(body.content)};
- const env={DISCORD_GUILD_ID:guildId,MISFIT_TEXT_CHANNEL_IDS:id,MISFIT_LOCAL_TOKEN:'secret',MISFIT_LOCAL_PORT:4167,REDIS_URL:'test'};
+ const i={guildId,user:{id:'1'},memberPermissions:perms,appPermissions:perms,channelId:id,channel:{isTextBased:()=>true,isThread:()=>false},targetMessage:m,editReply:body=>messages.push(body.content)};
+ const env={DISCORD_GUILD_ID:guildId,MISFIT_LOCAL_TOKEN:'secret',MISFIT_LOCAL_PORT:4167,REDIS_URL:'test'};
  const request=async(url,options)=>{requests.push({url,options});return Response.json({ko:'발사',es:'Fuego'});};
  function run(user,lang,changes={}){
   if(lang)keys.set('misfit:g:pref:'+user,JSON.stringify({lang}));
@@ -15,14 +15,35 @@ function fixture(){
  }
  return {run,m,env,requests,posts,messages,keys};
 }
-test('unapproved channels, threads, bots and unrelated guilds never send text',async()=>{
+const thread={isTextBased:()=>true,isThread:()=>true,parentId:'222222222222222222'};
+test('blocked channels and child threads deny before model use or quota',async()=>{
  const f=fixture();
- await f.run('1','en',{channelId:'other'});
- await f.run('1','en',{channel:{type:11}});
- await f.run('1','en',{guildId:'other'});
- await f.run('1','en',{targetMessage:{...f.m,author:{bot:true}}});
- f.env.MISFIT_TEXT_CHANNEL_IDS='';
- await f.run('1','en');
+ f.env.MISFIT_TEXT_BLOCKED_CHANNEL_IDS='111111111111111111, '+f.m.channelId+' ,';
+ await f.run('1','ko');
+ await f.run('2','ko',{channel:thread});
+ f.env.MISFIT_TEXT_BLOCKED_CHANNEL_IDS=thread.parentId;
+ await f.run('3','ko',{channel:thread});
+ assert.equal(f.messages.length,3);
+ assert(f.messages.every(v=>v.includes('unavailable in this channel')));
+ assert.deepEqual([f.requests,f.posts],[[],[]]);
+ assert.equal(f.keys.size,3);
+ await f.run('4','ko');
+ assert.equal(f.posts.length,1);
+});
+test('default includes open threads with thread send permission and ignores legacy allowlist',async()=>{
+ const f=fixture();
+ f.env.MISFIT_TEXT_CHANNEL_IDS='other';
+ f.env.MISFIT_TEXT_BLOCKED_CHANNEL_IDS=' ';
+ const perms={has:p=>p.includes('SendMessagesInThreads')&&!p.includes('SendMessages')};
+ await f.run('1','ko',{channel:thread,memberPermissions:perms,appPermissions:perms});
+ assert.equal(f.posts.length,1);
+});
+test('foreign guilds, DMs, bots, archived threads and disabled service never send text',async()=>{
+ const f=fixture();
+ for(const changes of [{guildId:'other'},{guildId:null},{channel:{...thread,archived:true}},{channel:{...thread,parentId:null}},
+  {targetMessage:{...f.m,author:{bot:true}}},{targetMessage:{...f.m,channelId:'other'}}])await f.run('1','ko',changes);
+ f.env.MISFIT_TEXT_ENABLED='0';
+ await f.run('1','ko');
  assert.deepEqual([f.requests,f.posts],[[],[]]);
 });
 test('Apps Translate uses local language preferences and suppresses duplicate replies',async()=>{

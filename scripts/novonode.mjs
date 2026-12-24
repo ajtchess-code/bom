@@ -1,3 +1,4 @@
+import { textEnabled } from '../tools/misfit/reactions.mjs';
 import {cloudflaredEnv} from './cloudflared-env.mjs';
 import { loadRootEnv } from "./load-env.mjs";
 import { spawn, spawnSync } from "node:child_process";
@@ -62,7 +63,7 @@ catch(error) { console.error(`[intel] Relay not started: ${error.message}`); }
 // One local inference service handles both Discord text and every voice worker.
 delete process.env.MISFIT_LOCAL_TOKEN;
 const localVoice=/^(1|true|yes|on)$/i.test(process.env.MISFIT_ENABLED?.trim()||'1');
-if(localVoice||process.env.MISFIT_TEXT_CHANNEL_IDS?.trim()){
+if(localVoice||textEnabled(process.env)){
   const port=Number(process.env.MISFIT_LOCAL_PORT||4167);
   if(Number.isInteger(port)&&port>0&&port<=65535){
     process.env.MISFIT_LOCAL_TOKEN=randomBytes(32).toString("hex");

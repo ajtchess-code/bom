@@ -102,7 +102,7 @@ export default function Misfit(){
  <p>Misfit remembers this PC for 30 days. Disconnect to revoke access. Updates download automatically and appear in the tray for installation.</p>
  {code&&<p style={{padding:14,background:'#342a19'}}>Approve only if your own overlay shows <b>{code}</b>. This grants live captions for your current voice channel for up to 12 hours.</p>}
  <h3>Translation language</h3>
- <p>Voice captions and message translations use the language below. In approved Discord channels, right-click a player’s message and select <strong>Apps → Translate</strong>. Misfit replies publicly and tries to remove the reply after 10 minutes. No desktop app is required for text.</p>
+ <p>Voice captions and message translations use the language below. Translation is available across the server unless a channel is blocked. Right-click a player’s message and select <strong>Apps → Translate</strong>. Misfit replies publicly and tries to remove the reply after 10 minutes. No desktop app is required for text.</p>
  <select aria-label="Translation language" value={p.lang} onChange={e=>set({...p,lang:e.target.value})}>{Object.entries(langs).map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>
  <h3>Language I speak</h3>
  <p>Misfit expects English by default. If you are a designated speaker, select another language or choose Auto when you switch languages. This setting only affects your microphone.</p>

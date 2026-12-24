@@ -10,16 +10,23 @@ redis.call('incrby',KEYS[2],n)
 redis.call('expire',KEYS[2],120)
 return 1`;
 
+export function textEnabled(env){
+ return /^(1|true|yes|on)$/i.test(env.MISFIT_TEXT_ENABLED?.trim()||'1');
+}
+
 export async function translateMessage(i,db,env=process.env,request=fetch){
- const channels=(env.MISFIT_TEXT_CHANNEL_IDS||'').split(',').map(s=>s.trim()).filter(Boolean);
+ const blocked=new Set((env.MISFIT_TEXT_BLOCKED_CHANNEL_IDS||'').split(',').map(s=>s.trim()).filter(Boolean));
+ const channel=i.channel;
+ const thread=channel?.isThread?.()===true;
  const tell=content=>i.editReply({content,allowedMentions:{parse:[]}});
- if(i.guildId!==env.DISCORD_GUILD_ID||!channels.includes(i.channelId)||i.channel?.type!==0)
+ if(!textEnabled(env)||!i.guildId||i.guildId!==env.DISCORD_GUILD_ID||!channel?.isTextBased?.()||
+    blocked.has(i.channelId)||(thread&&(!channel.parentId||blocked.has(channel.parentId)||channel.archived||channel.locked)))
   return tell('Translate is unavailable in this channel.');
  if(!env.MISFIT_LOCAL_TOKEN||!env.REDIS_URL)return tell('Local translation is offline.');
  const m=i.targetMessage;
  if(!m||m.channelId!==i.channelId||m.author?.bot!==false||m.webhookId||m.system||!m.content?.trim())
   return tell('Choose a text message written by a player.');
- const permissions=['ViewChannel','ReadMessageHistory','SendMessages'];
+ const permissions=['ViewChannel','ReadMessageHistory',thread?'SendMessagesInThreads':'SendMessages'];
  if(!i.memberPermissions?.has(permissions)||!i.appPermissions?.has(permissions))
   return tell('You and Misfit need permission to read and reply here.');
  const source=m.content.trim(),revision=m.editedTimestamp||0;
