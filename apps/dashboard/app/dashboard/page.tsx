@@ -13,6 +13,7 @@ const TASKS: [string, IconName, string, string][] = [
   ["/dashboard/customization", "palette", "Get a custom role", "Your own Discord role"],
   ["/dashboard/emojis", "smile", "Add an emoji", "Send it to officers for approval"],
   ["/dashboard/stickers", "image", "Add a sticker", "Send it to officers for approval"],
+  ["/dashboard/soundboard", "sound", "Add a sound", "Send it to officers for approval"],
   ["/dashboard/feedback?new=suggestion", "feedback", "Suggest an improvement", "Ideas for the server, bot or dashboard"],
 ];
 

@@ -20,7 +20,7 @@ export default function Requests({ path, me, kinds, round }: { path: string; me:
       <ul>
         {rows.slice(0, 12).map((r) => (
           <li key={r.id}>
-            {r.kind && r.status === "PENDING" && <img src={`/api/internal/membership/media-requests/${r.id}/preview`} alt="" width="40" height="40" />}
+            {r.kind === "SOUNDBOARD" && r.status === "PENDING" ? <audio controls preload="none" src={`/api/internal/membership/media-requests/${r.id}/preview`} /> : r.kind && r.status === "PENDING" && <img src={`/api/internal/membership/media-requests/${r.id}/preview`} alt="" width="40" height="40" />}
             <span><b>{r.name ?? r.requested_name}</b><small>{new Date(r.created_at).toLocaleDateString()}{r.reviewer_note ? ` · ${r.reviewer_note}` : ""}</small></span>
             <em data-status={r.status}>{words[r.status] ?? r.status}</em>
           </li>

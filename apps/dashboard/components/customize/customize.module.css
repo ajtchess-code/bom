@@ -159,3 +159,21 @@ button.fake { cursor: pointer; }
 /* The ring belongs around the whole field, not the text inside it. */
 .picker .search input:is(:focus, :focus-visible), .color .hex input:is(:focus, :focus-visible) { border: 0 !important; outline: 0 !important; box-shadow: none !important; }
 .clearable button { min-width: 0 !important; min-height: 0 !important; }
+
+/* Soundboard */
+.wave { position: relative; height: 76px; overflow: hidden; border-radius: 8px; background: var(--cc-field); box-shadow: inset 0 0 0 1px var(--cc-border); cursor: grab; touch-action: none; }
+.wave:active { cursor: grabbing; }
+.wave svg { display: block; width: 100%; height: 100%; }
+.wave rect { fill: var(--cc-faint); opacity: 0.55; }
+.wave rect[data-in="true"] { fill: var(--cc-accent); opacity: 1; }
+.wave b { position: absolute; inset: 0 auto; border: 2px solid var(--cc-accent); border-radius: 8px; pointer-events: none; }
+.waveRow { display: flex; gap: 12px; align-items: center; }
+.slide { display: grid; grid-template-columns: 64px minmax(0, 1fr) 48px; gap: 10px; align-items: center; font-size: 0.875rem; color: var(--cc-text); }
+.slide input { accent-color: var(--cc-accent); }
+.slide output { text-align: right; color: var(--cc-muted); font-variant-numeric: tabular-nums; }
+.requests audio { width: 180px; height: 36px; }
+.sounds { display: flex; flex-wrap: wrap; gap: 8px; }
+.sounds button { display: flex; gap: 8px; align-items: center; min-height: 40px; padding: 0 14px; border: 1px solid var(--cc-border); border-radius: 10px; background: var(--cc-surface); color: var(--cc-text); font: inherit; font-size: 0.875rem; cursor: pointer; }
+.sounds button:hover { background: var(--cc-surface-2); }
+.sounds button[aria-pressed="true"] { border-color: var(--cc-accent); background: var(--cc-accent-soft); }
+@media (max-width: 560px) { .requests li { flex-wrap: wrap; } }

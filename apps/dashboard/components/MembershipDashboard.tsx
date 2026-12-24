@@ -12,7 +12,7 @@ import SettingToggle from "./SettingToggle";
 import MediaRequestPanel from "./MediaRequestPanel";
 import AwayAdminPanel from "./AwayAdminPanel";
 
-type View = "roster" | "profile" | "media" | "admin";
+type View = "roster" | "profile" | "admin";
 
 type ApiError = { message?: string; error?: string };
 async function api(path: string, init: RequestInit = {}) {
@@ -108,7 +108,7 @@ export default function MembershipDashboard({
     adminOnly
       ? "admin"
       : (initialView ??
-          (queryView === "profile" || queryView === "media" || queryView === "admin"
+          (queryView === "profile" || queryView === "admin"
             ? queryView
             : "roster")),
   );
@@ -242,7 +242,6 @@ export default function MembershipDashboard({
     : [
         ["roster", "Guild Roster", "user"],
         ["profile", "My Profile & Ships", "ship"],
-        ["media", "Soundboard", "music"],
         ...(admin ? [["admin", "Membership Admin", "settings"] as [View, string, string]] : []),
       ];
 
@@ -765,7 +764,6 @@ export default function MembershipDashboard({
         </section>
       )}
 
-      {view === "media" && <MediaRequestPanel />}
       {view === "admin" && admin && (
         <section className="membershipAdmin">
           <article className="membershipPanel welcomeAdminCard">
@@ -1246,7 +1244,7 @@ export default function MembershipDashboard({
           </article>
 
           <AwayAdminPanel />
-          <MediaRequestPanel admin />
+          <MediaRequestPanel />
           <SaveBar
             dirty={adminDirty}
             onSave={() => void saveSettings()}

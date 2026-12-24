@@ -104,9 +104,9 @@ const PERSONAL_REQUEST_META: Record<
   },
   soundboard: {
     title: "Custom Soundboard Request",
-    body: "Upload a short MP3 audio clip (under 512 KiB and 5 seconds max) on the Dashboard to submit a custom server soundboard sound for Admiralty approval.",
+    body: "Upload any sound on the Dashboard and pick the part to use, up to 5.2 seconds. It is added after Admiralty approves it.",
     label: "Upload Soundboard Clip",
-    path: "/dashboard/members?view=media&type=soundboard",
+    path: "/dashboard/soundboard",
   },
 };
 
