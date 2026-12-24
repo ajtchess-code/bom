@@ -24,7 +24,16 @@ static void balloon(W *heading,W *info){
  lstrcpyW(note.heading,heading);lstrcpyW(note.info,info);Shell_NotifyIconW(1,&note);
 }
 #include "language.h"
+/** Windows draws the menu in its own dark colours, which are the dashboard's to the eye. Older versions keep light menus. */
+extern H LoadLibraryW(W*);extern H GetProcAddress(H,char*);
+static void darkMenus(void){
+ static int done;if(done)return;done=1;
+ H theme=LoadLibraryW(L"uxtheme.dll");if(!theme)return;
+ int (*mode)(int)=(void*)GetProcAddress(theme,(char*)135);void (*flush)(void)=(void*)GetProcAddress(theme,(char*)136);
+ if(mode&&flush){mode(2);flush();}
+}
 static void menu(){
+ darkMenus();
  H popup=CreatePopupMenu();if(!popup)return;
  languageMenu(popup);
  AppendMenuW(popup,0x800,0,0);

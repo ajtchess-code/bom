@@ -97,14 +97,8 @@ static void button(int id,W *s,int x,int y,int w,int primary){
  write(s,x,y,w,44,primary==2?BODY:STRONG,primary==2&&!over?MUTED:TEXT,CENTER|ONE);
  ring(id,x,y,w,44,22);area(id,x,y,w,44);
 }
-static void toggle(int id,int on,W *s,W *hint,int x,int y,int w){
- shape(x,y,w,68,10,hot==id?0x2f3136:CARD);
- write(s,x+18,y+13,w-100,22,STRONG,TEXT,ONE);write(hint,x+18,y+35,w-100,20,SMALL,MUTED,ONE);
- shape(x+w-62,y+22,44,24,12,on?BLUE:0x80848e);shape(x+w-62+(on?23:3),y+25,18,18,9,0xffffff);
- ring(id,x,y,w,68,10);area(id,x,y,w,68);
-}
 static void bar(int x,int y,int w,int percent){
- shape(x,y,w,8,4,FIELD);if(percent>0){int n=w*(percent>100?100:percent)/100;shape(x,y,n<8?8:n,8,4,BLUE);}
+ shape(x,y,w,6,3,FIELD);if(percent>0){int n=w*(percent>100?100:percent)/100;shape(x,y,n<6?6:n,6,3,BLUE);}
 }
 static void closeMark(int id,int x,int y){
  if(hot==id)shape(x,y,32,32,8,HOVER);

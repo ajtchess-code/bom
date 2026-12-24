@@ -1,0 +1,109 @@
+name: Misfit Companion
+# Builds the installer. A merge to main with a new version publishes it, and installed copies then offer the update.
+on:
+  push:
+    branches: [main]
+    paths: [tools/misfit/windows/**, .github/workflows/misfit-companion.yml]
+  pull_request:
+    paths: [tools/misfit/windows/**, .github/workflows/misfit-companion.yml]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    env:
+      # Signing starts by itself once this variable and the secret SIGNPATH_API_TOKEN exist.
+      SIGNPATH: ${{ github.event_name == 'push' && vars.SIGNPATH_ORGANIZATION_ID != '' && true }}
+    defaults:
+      run: { working-directory: tools/misfit/windows }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y imagemagick webp binutils gcc
+      - run: python3 build.py
+      - name: Hand over app for signing
+        id: app
+        if: env.SIGNPATH == 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned-app, path: tools/misfit/windows/build/Misfit.exe }
+      # Every release waits here until an approver agrees on SignPath.
+      - name: Sign app
+        if: env.SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: misfit-companion
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.app.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: tools/misfit/windows/build
+      - run: python3 build.py --setup
+      - name: Hand over installer for signing
+        id: installer
+        if: env.SIGNPATH == 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: unsigned-installer, path: tools/misfit/windows/build/MisfitSetup.exe }
+      # Every release waits here until an approver agrees on SignPath.
+      - name: Sign installer
+        if: env.SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: misfit-companion
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: tools/misfit/windows/build
+      - run: python3 check.py && python3 release.py
+      - run: gcc -fshort-wchar -ffunction-sections -Wl,--gc-sections placement_test.c -o /tmp/placement && /tmp/placement
+      - uses: actions/upload-artifact@v4
+        with:
+          name: companion
+          path: |
+            tools/misfit/windows/build/MisfitSetup.exe
+            tools/misfit/windows/build/Misfit.exe
+            tools/misfit/windows/build/release.json
+  scan:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: companion, path: out }
+      - name: Scan with Microsoft Defender
+        shell: pwsh
+        run: |
+          $scanner = Get-ChildItem "C:\ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe","C:\Program Files\Windows Defender\MpCmdRun.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $scanner) { Write-Output "::warning::Defender is not available on this machine"; exit 0 }
+          & $scanner -SignatureUpdate | Out-Null
+          foreach ($file in Get-ChildItem out/*.exe) {
+            & $scanner -Scan -ScanType 3 -File $file.FullName -DisableRemediation | Tee-Object -Variable text
+            if ($LASTEXITCODE -eq 2) { Write-Output "::error::Defender flags $($file.Name): $text"; exit 1 }
+            Write-Output "::notice::Defender: $($file.Name) $($text[-1])"
+          }
+          exit 0
+  publish:
+    if: github.event_name == 'push'
+    needs: scan
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: companion, path: out }
+      - name: Is this version new?
+        id: version
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          version=$(node -p "require('./out/release.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          gh release view "companion-v$version" >/dev/null 2>&1 && echo "new=false" >> "$GITHUB_OUTPUT" || echo "new=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@v2
+        if: steps.version.outputs.new == 'true'
+        with: { subject-path: out/MisfitSetup.exe }
+      - if: steps.version.outputs.new == 'true'
+        env: { GH_TOKEN: "${{ github.token }}", VERSION: "${{ steps.version.outputs.version }}" }
+        run: gh release create "companion-v$VERSION" out/MisfitSetup.exe out/release.json --target "$GITHUB_SHA" --latest=false --title "Misfit Companion $VERSION" --notes "$(node -p "require('./out/release.json').notes.en")"

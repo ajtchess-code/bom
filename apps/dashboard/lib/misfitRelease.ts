@@ -1,8 +1,9 @@
+// Written by tools/misfit/windows/release.py. This copy is used until GitHub has a newer release.
 export const misfitRelease = {
   file: "MisfitSetup.exe",
   version: "0.6.0",
-  bytes: 401408,
-  sha256: "cb58253de7a5a659643a703b13eb9b5aee1a7904ff37f9ffdbe6eea006a2956c",
+  bytes: 390656,
+  sha256: "bbfdc82ff0eb78cdaa10c62e4f11a03d5d436755e2630ae8eeb0e514d43dd2fa",
   // Shown in the desktop update window. Keep each one to about 200 characters.
   notes: {
     en: "New look, Chinese, menus in your language, an opacity slider, and ship and port names spelled as in the game.",

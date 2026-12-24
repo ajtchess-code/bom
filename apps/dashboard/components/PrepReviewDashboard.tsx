@@ -1,4 +1,5 @@
 "use client";
+import ReplayCopy, { askForClip, replayId } from "@/components/ReplayCopy";
 import ReviewBookmarks from "./ReviewBookmarks";
 
 import { useSearchParams } from "next/navigation";
@@ -539,6 +540,8 @@ export function VideoSurface({
   hiddenLayers: Set<string>;
 }) {
   const native = Boolean(url) && !isYoutube(url);
+  const clip = replayId(url);
+  const [round, setRound] = useState(0);
   const videoRef = useRef<HTMLVideoElement | null>(null),
     stageRef = useRef<HTMLDivElement | null>(null);
   const [draft, setDraft] = useState<Point[]>([]),
@@ -610,8 +613,9 @@ export function VideoSurface({
       <div ref={stageRef} className="prVideoStage">
         {native ? (
           <video
+            key={round}
             ref={videoRef}
-            src={url}
+            src={clip ? `/replay/${clip}/video.mp4` : url}
             preload="metadata"
             onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
             onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)}
@@ -628,7 +632,7 @@ export function VideoSurface({
         ) : (
           <div className="prVideoEmpty">
             <CommandIcon name="activity" size={44} />
-            <b>Add a direct MP4/WebM or YouTube URL</b>
+            <b>Add a Misfit Replay, YouTube or video file link</b>
             <span>The review canvas stays available once a VOD is loaded.</span>
           </div>
         )}
@@ -672,6 +676,7 @@ export function VideoSurface({
           </button>
         </div>
       </div>
+      {clip && <ReplayCopy key={clip} id={clip} onReady={() => setRound((n) => n + 1)} />}
       {native && (
         <div className="prPlayback">
           <button
@@ -766,8 +771,9 @@ export default function PrepReviewDashboard({ initialPorts, initialSessions, ini
     setSessions(b.sessions ?? []);
   }
   useEffect(() => {
-    const id = routeParams.get("session");
+    const id = routeParams.get("session"), clip = routeParams.get("clip");
     if (id) void open(id);
+    else if (clip) void openClip(clip);
     // Arriving from a wiki port page: preselect that port for a new plan.
     const port = routeParams.get("port");
     const match = port && initialPorts.find((p) => p.name.toLowerCase() === port.toLowerCase());
@@ -807,6 +813,29 @@ export default function PrepReviewDashboard({ initialPorts, initialSessions, ini
       setSelectedId(id);
       setKind(r.kind);
       setVideoDraft(r.video_url ?? "");
+    } catch (e: any) {
+      setNotice(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  /** From a Misfit Replay link: the review that already uses this clip, or a new one. */
+  async function openClip(clip: string) {
+    const known = initialSessions.find((s) => s.kind === "REVIEW" && replayId(s.video_url ?? "") === clip);
+    if (known) return open(known.id);
+    setBusy(true);
+    try {
+      const r = await askForClip(clip);
+      if (!r.ok || !r.video) throw Error(r.error ?? "This clip could not be opened.");
+      const made: Session = await api("/sessions", {
+        method: "POST",
+        body: JSON.stringify({ kind: "REVIEW", portName: newPort, title: r.title, videoUrl: r.video }),
+      });
+      setSession(made);
+      setSelectedId(made.id);
+      // A reload opens this review instead of making another.
+      window.history.replaceState(null, "", "/dashboard/battle-review?session=" + made.id);
+      await refresh();
     } catch (e: any) {
       setNotice(e.message);
     } finally {
@@ -917,7 +946,7 @@ export default function PrepReviewDashboard({ initialPorts, initialSessions, ini
                 <input
                   value={videoDraft}
                   onChange={(e) => setVideoDraft(e.target.value)}
-                  placeholder="https://…mp4 or YouTube"
+                  placeholder="Misfit Replay, YouTube or .mp4 link"
                 />
               </label>
             )}
@@ -1092,7 +1121,7 @@ export default function PrepReviewDashboard({ initialPorts, initialSessions, ini
                         <input
                           value={session.video_url ?? ""}
                           onChange={(e) => updateSession({ video_url: e.target.value })}
-                          placeholder="Direct MP4/WebM or YouTube URL"
+                          placeholder="Misfit Replay, YouTube or .mp4 link"
                         />
                       </label>
                     </div>

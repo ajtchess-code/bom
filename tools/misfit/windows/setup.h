@@ -1,11 +1,13 @@
-// The installer: two language questions, two options, a progress bar and done.
+// The installer: one small window, like Discord's. Two language questions the first time,
+// then the crest and a thin bar, and Misfit opens by itself.
 #include "ui.h"
 extern char payload[],endPayload[];
 static W dir[520],desk[520],start[520],un[520];
 static int opt[2]={1,0},page,speaks,into,opened,choice,updating;
-static volatile int stage,progress,shownProgress,finished;
-enum {P_LANG,P_OPTIONS,P_WORK,P_DONE,P_FAIL};
-enum {B_CLOSE=1,B_NEXT,B_BACK,B_SPEAK,B_INTO,B_DESK,B_GAME,B_OPEN,B_ITEM=20};
+static volatile int progress,shownProgress,finished;
+enum {P_LANG,P_WORK,P_FAIL};
+enum {B_CLOSE=1,B_NEXT,B_SPEAK,B_INTO,B_ITEM=20};
+enum {ASK_W=340,ASK_H=440,SPLASH_W=300,SPLASH_H=330};
 typedef struct {D a;W b,c;unsigned char d[8];} Guid;
 typedef I (*Method)();
 static int shortcut(W *path){
@@ -46,16 +48,15 @@ static void removeApp(){
  if(!RemoveDirectoryW(dir))MoveFileExW(dir,0,4);
  MessageBoxW(0,t(REMOVED),title,64);
 }
-static void step(int text,int percent){stage=text;progress=percent;}
 static int install(){
  W tmp[550];D wrote=0,len=endPayload-payload;
- step(STEP_CLOSE,20);
+ progress=20;
  CreateDirectoryW(dir,0);
  if((D)GetFileAttributesW(dir)&0x400)return 0;
  requestClose();
  // Give the running copy up to three seconds to save and leave.
  for(int i=0;i<30&&FindWindowW(title,title);i++)Sleep(100);
- step(STEP_COPY,55);
+ progress=55;
  lstrcpyW(tmp,exe);lstrcatW(tmp,L".new");
  H f=CreateFileW(tmp,0x40000000,0,0,1,128,0);
  if(f==(H)-1)return 0;
@@ -67,7 +68,7 @@ static int install(){
   MoveFileExW(retired,0,4);
  }
  if(!CopyFileW(self,un,0))return 0;
- step(STEP_FINISH,85);
+ progress=85;
  reg(HKLM,protocol,0,L"URL:Misfit sign-in");
  reg(HKLM,protocol,L"URL Protocol",L"");
  lstrcpyW(cmd,L"\"");lstrcatW(cmd,exe);lstrcatW(cmd,L"\" /connect \"%1\"");
@@ -89,10 +90,15 @@ static int install(){
  return 1;
 }
 static D worker(H unused){
- CoInitialize(0);int ok=install();step(STEP_FINISH,100);finished=ok?1:2;return 0;
+ CoInitialize(0);int ok=install();progress=100;finished=ok?1:2;return 0;
+}
+/** Another size, still in the middle of the screen. */
+static void fit(int w,int h){
+ wide=Z(w);tall=Z(h);
+ SetWindowPos(win,0,(GetSystemMetrics(0)-wide)/2,(GetSystemMetrics(1)-tall)/2,wide,tall,0x14);roundWindow(win,wide,tall);
 }
 static void begin(){
- page=P_WORK;finished=progress=shownProgress=0;stage=STEP_CLOSE;
+ fit(SPLASH_W,SPLASH_H);page=P_WORK;finished=progress=shownProgress=0;
  H task=CreateThread(0,0,worker,0,0,0);if(task)CloseHandle(task);else finished=2;
  SetTimer(win,1,30,0);
 }
@@ -104,70 +110,54 @@ static void tick(){
  if(page==P_WORK){
   // Move steadily, so that a fast disk does not make the bar flash past.
   if(shownProgress<progress)shownProgress+=shownProgress<progress-3?3:1;
-  if(finished&&shownProgress>=100){
-   page=finished==1?P_DONE:P_FAIL;focused=0;KillTimer(win,1);
-   if(page==P_DONE&&updating){openApp();SetTimer(win,2,2600,0);}
-  }
+  if(finished==1&&shownProgress>=100){finished=3;openApp();SetTimer(win,2,500,0);}
+  if(finished==2){page=P_FAIL;focused=0;KillTimer(win,1);}
  }
  repaint();
 }
-static void dropdown(int id,int value,W *label,W *hint,int y){
- write(label,40,y,440,22,STRONG,TEXT,ONE);
- shape(40,y+30,440,50,10,hot==id||opened==id?0x26272b:FIELD);
- if(opened==id)outline(40,y+30,440,50,10,BLUE);
- showFlag(value,56,y+45,28);
- write(langNames[value],98,y+30,320,50,BODY,TEXT,ONE);
+static void dropdown(int id,int value,W *label,int y){
+ write(label,32,y,276,20,SMALL,MUTED,ONE);
+ shape(32,y+24,276,44,8,hot==id||opened==id?HOVER:FIELD);
+ if(opened==id)outline(32,y+24,276,44,8,BLUE);
+ showFlag(value,46,y+36,26);
+ write(langNames[value],84,y+24,180,44,BODY,TEXT,ONE);
  int up=opened==id?-1:1;
- stroke(446,y+55-3*up,452,y+55+3*up,1.8f,MUTED);stroke(452,y+55+3*up,458,y+55-3*up,1.8f,MUTED);
- write(hint,40,y+86,440,20,SMALL,MUTED,ONE);
- ring(id,40,y+30,440,50,10);area(id,40,y+30,440,50);
+ stroke(280,y+46-3*up,286,y+46+3*up,1.8f,MUTED);stroke(286,y+46+3*up,292,y+46-3*up,1.8f,MUTED);
+ ring(id,32,y+24,276,44,8);area(id,32,y+24,276,44);
 }
 static void list(int y,int value){
- shape(36,y-4,448,232,14,0x1a1b1e);shape(40,y,440,224,10,CARD);
+ shape(31,y-1,278,200,9,0x1a1b1e);shape(32,y,276,198,8,FIELD);
  for(int i=0;i<5;i++){
-  int top=y+7+i*42;
-  if(hot==B_ITEM+i||(keyboard&&choice==i))shape(47,top,426,42,8,HOVER);
-  showFlag(i,60,top+11,28);write(langNames[i],102,top,300,42,BODY,TEXT,ONE);
-  if(i==value){stroke(444,top+21,449,top+26,2,BLUE);stroke(449,top+26,458,top+16,2,BLUE);}
-  area(B_ITEM+i,47,top,426,42);
+  int top=y+4+i*38;
+  if(hot==B_ITEM+i||(keyboard&&choice==i))shape(36,top,268,38,6,HOVER);
+  showFlag(i,46,top+9,26);write(langNames[i],84,top,180,38,BODY,TEXT,ONE);
+  if(i==value){stroke(278,top+19,283,top+24,2,BLUE);stroke(283,top+24,292,top+14,2,BLUE);}
+  area(B_ITEM+i,36,top,268,38);
  }
 }
-static void header(int text,int lead){
- DrawIconEx(drawing,Z(40),Z(38),icon,Z(56),Z(56),0,0,3);
- write(t(text),112,36,368,38,HEAD,TEXT,ONE);
- write(t(lead),112,74,368,40,SMALL,MUTED,WRAP);
-}
+static void crest(int x,int y,int size){DrawIconEx(drawing,Z(x),Z(y),icon,Z(size),Z(size),0,0,3);}
 static void paintSetup(){
+ shape(-20,-20,ASK_W+40,ASK_H+40,0,CARD);
  if(page==P_LANG){
-  header(SETUP_TITLE,SETUP_LEAD);
-  dropdown(B_SPEAK,speaks,t(I_SPEAK),t(I_SPEAK_HINT),140);
-  dropdown(B_INTO,into,t(COMMS),t(COMMS_HINT),268);
-  button(B_NEXT,t(CONTINUE),40,414,440,1);
-  if(opened==B_SPEAK)list(224,speaks);
-  if(opened==B_INTO)list(110,into);
- }else if(page==P_OPTIONS){
-  header(OPTIONS_TITLE,OPTIONS_LEAD);
-  toggle(B_DESK,opt[0],t(OPT_DESKTOP),t(OPT_DESKTOP_HINT),40,140,440);
-  toggle(B_GAME,opt[1],t(OPT_GAME),t(OPT_GAME_HINT),40,220,440);
-  write(dir,40,304,440,20,SMALL,0x949ba4,ONE);
-  button(B_BACK,t(BACK),40,414,120,0);button(B_NEXT,t(INSTALL),172,414,308,1);
+  crest(126,32,88);
+  write(L"Misfit Companion",20,126,300,32,HEAD,TEXT,CENTER|ONE);
+  dropdown(B_SPEAK,speaks,t(I_SPEAK),178);
+  dropdown(B_INTO,into,t(COMMS),260);
+  button(B_NEXT,t(INSTALL),32,364,276,1);
+  if(opened==B_SPEAK)list(178,speaks);
+  if(opened==B_INTO)list(178,into);
  }else if(page==P_WORK){
-  DrawIconEx(drawing,Z(212),Z(104),icon,Z(96),Z(96),0,0,3);
-  write(t(updating?UPDATING:INSTALLING),40,226,440,38,HEAD,TEXT,CENTER|ONE);
-  bar(110,292,300,shownProgress);
-  write(t(stage),40,314,440,24,SMALL,MUTED,CENTER|ONE);
- }else if(page==P_DONE){
-  shape(228,72,64,64,32,GREEN);stroke(246,105,256,115,4,0xffffff);stroke(256,115,275,94,4,0xffffff);
-  write(t(updating?UPDATED_TITLE:DONE_TITLE),40,156,440,40,HEAD,TEXT,CENTER|ONE);
-  if(updating)write(t2(UPDATED_LEAD,VERSION,VERSION),40,204,440,60,BODY,MUTED,CENTER|WRAP);
-  else{write(t(DONE_LEAD),76,222,380,160,BODY,MUTED,WRAP);button(B_OPEN,t(OPEN),40,414,440,1);}
+  crest(84,44,132);
+  write(L"Misfit Companion",10,192,280,34,HEAD,TEXT,CENTER|ONE);
+  write(t(updating?UPDATING:INSTALLING),20,230,260,24,SMALL,MUTED,CENTER|ONE);
+  bar(60,270,180,shownProgress);
  }else{
-  shape(228,72,64,64,32,0xda373c);stroke(248,92,272,116,4,0xffffff);stroke(272,92,248,116,4,0xffffff);
-  write(t(FAIL_TITLE),40,156,440,40,HEAD,TEXT,CENTER|ONE);
-  write(t(FAIL_LEAD),64,206,392,80,BODY,MUTED,CENTER|WRAP);
-  button(B_NEXT,t(RETRY),40,414,440,1);
+  crest(110,36,80);
+  write(t(FAIL_TITLE),20,130,260,44,STRONG,TEXT,CENTER|WRAP);
+  write(t(FAIL_LEAD),24,176,252,76,SMALL,MUTED,CENTER|WRAP);
+  button(B_NEXT,t(RETRY),32,264,236,1);
  }
- if(page!=P_WORK)closeMark(B_CLOSE,478,10);
+ if(page!=P_WORK)closeMark(B_CLOSE,(page==P_LANG?ASK_W:SPLASH_W)-38,6);
 }
 static void act(int id){
  if(opened&&id>=B_ITEM){
@@ -177,11 +167,7 @@ static void act(int id){
  }else if(opened)opened=0;
  else if(id==B_SPEAK||id==B_INTO){opened=focused=id;choice=id==B_SPEAK?speaks:into;}
  else if(id==B_CLOSE)PostQuitMessage(0);
- else if(id==B_BACK){page=P_LANG;focused=0;}
- else if(id==B_DESK)opt[0]^=1;
- else if(id==B_GAME)opt[1]^=1;
- else if(id==B_OPEN){openApp();PostQuitMessage(0);}
- else if(id==B_NEXT){focused=0;if(page==P_LANG)page=P_OPTIONS;else begin();}
+ else if(id==B_NEXT){focused=0;begin();}
  repaint();
 }
 static void keyDown(I key){
@@ -194,7 +180,7 @@ static void keyDown(I key){
  }else if(key==9||key==40||key==38){
   int at=-1;for(int i=0;i<areaCount;i++)if(areas[i].id==focused)at=i;
   if(areaCount)focused=areas[(at+(key==38?areaCount-(at<0?0:1):1))%areaCount].id;
- }else if(key==13||key==32){act(focused?focused:page==P_DONE?B_OPEN:B_NEXT);return;}
+ }else if(key==13||key==32){act(focused?focused:B_NEXT);return;}
  else if(key==27&&page!=P_WORK)PostQuitMessage(0);
  repaint();
 }

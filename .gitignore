@@ -26,6 +26,8 @@ vendor/redis/
 *.sqlite-wal
 # Generated port-battle artwork cache (re-rendered on demand)
 data/pb-art/
+# Shared clip previews (live data)
+data/replay/
 *.tsbuildinfo
 
 # Host build temporary files on the persistent filesystem

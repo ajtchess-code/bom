@@ -1,30 +1,11 @@
 # key|English|한국어|Español|Русский|中文   (\n is a line break, {v} is a version number)
 SETUP_TITLE|Set up Misfit|Misfit 설치|Instalar Misfit|Установка Misfit|安装 Misfit
-SETUP_LEAD|Live translated captions for your crew's Discord voice.|선원들의 디스코드 음성을 실시간 번역 자막으로 보여 드립니다.|Subtítulos traducidos en vivo de la voz de Discord de tu tripulación.|Субтитры с переводом голосового чата Discord вашей команды.|为你的船员 Discord 语音提供实时翻译字幕。
 I_SPEAK|What language do you speak?|어떤 언어를 사용하시나요?|¿Qué idioma hablas?|На каком языке вы говорите?|你说哪种语言？
-I_SPEAK_HINT|Misfit's menus will use this language too.|Misfit 메뉴도 이 언어로 표시됩니다.|Los menús de Misfit también usarán este idioma.|Меню Misfit тоже будет на этом языке.|Misfit 的菜单也会使用这种语言。
 COMMS|Translate comms into|통신을 번역할 언어|Traducir las comunicaciones al|Переводить переговоры на|将语音通讯翻译成
-COMMS_HINT|You can change this any time by right-clicking the captions.|자막을 마우스 오른쪽 버튼으로 클릭하면 언제든 바꿀 수 있습니다.|Puedes cambiarlo cuando quieras con clic derecho en los subtítulos.|Это можно изменить в любой момент: щёлкните субтитры правой кнопкой.|随时可以右键点击字幕进行更改。
-CONTINUE|Continue|계속|Continuar|Далее|继续
-BACK|Back|뒤로|Atrás|Назад|返回
-OPTIONS_TITLE|Almost ready|거의 다 됐습니다|Casi listo|Почти готово|即将完成
-OPTIONS_LEAD|Choose how Misfit starts.|Misfit 시작 방법을 선택하세요.|Elige cómo se inicia Misfit.|Выберите, как запускать Misfit.|选择 Misfit 的启动方式。
-OPT_DESKTOP|Desktop shortcut|바탕 화면 바로 가기|Acceso directo en el escritorio|Ярлык на рабочем столе|桌面快捷方式
-OPT_DESKTOP_HINT|Misfit is always in the Start menu.|Misfit은 항상 시작 메뉴에 있습니다.|Misfit siempre está en el menú Inicio.|Misfit всегда есть в меню «Пуск».|开始菜单中始终有 Misfit。
-OPT_GAME|Start with World of Sea Battle|World of Sea Battle과 함께 시작|Iniciar con World of Sea Battle|Запускать вместе с World of Sea Battle|随 World of Sea Battle 启动
-OPT_GAME_HINT|Captions open when the game does.|게임이 열리면 자막도 열립니다.|Los subtítulos se abren con el juego.|Субтитры появятся при запуске игры.|游戏启动时自动显示字幕。
 INSTALL|Install|설치|Instalar|Установить|安装
 INSTALLING|Installing Misfit|Misfit 설치 중|Instalando Misfit|Установка Misfit|正在安装 Misfit
 UPDATING|Updating Misfit|Misfit 업데이트 중|Actualizando Misfit|Обновление Misfit|正在更新 Misfit
-STEP_CLOSE|Closing the running copy|실행 중인 Misfit을 닫는 중|Cerrando la copia abierta|Закрываем запущенную копию|正在关闭运行中的程序
-STEP_COPY|Copying files|파일 복사 중|Copiando archivos|Копируем файлы|正在复制文件
-STEP_FINISH|Finishing up|마무리하는 중|Terminando|Завершаем|正在完成
-DONE_TITLE|Ready to sail|출항 준비 완료|Listo para zarpar|Готово к отплытию|准备启航
-DONE_LEAD|1.  Open Misfit and sign in through the BOM dashboard.\n2.  Join a Discord voice channel.\n3.  Captions appear when your crew speaks.|1.  Misfit을 열고 BOM 대시보드로 로그인하세요.\n2.  디스코드 음성 채널에 들어가세요.\n3.  선원이 말하면 자막이 나타납니다.|1.  Abre Misfit e inicia sesión en el panel de BOM.\n2.  Entra en un canal de voz de Discord.\n3.  Los subtítulos aparecen cuando habla tu tripulación.|1.  Откройте Misfit и войдите через панель BOM.\n2.  Зайдите в голосовой канал Discord.\n3.  Субтитры появятся, когда команда заговорит.|1.  打开 Misfit，通过 BOM 控制台登录。\n2.  加入一个 Discord 语音频道。\n3.  船员说话时就会出现字幕。
-OPEN|Open Misfit|Misfit 열기|Abrir Misfit|Открыть Misfit|打开 Misfit
 CLOSE|Close|닫기|Cerrar|Закрыть|关闭
-UPDATED_TITLE|Misfit is up to date|Misfit이 최신 버전입니다|Misfit está actualizado|Misfit обновлён|Misfit 已是最新版本
-UPDATED_LEAD|Version {v} is installed. Starting it now.|버전 {v}이(가) 설치되었습니다. 지금 시작합니다.|La versión {v} está instalada. Iniciando.|Версия {v} установлена. Запускаем.|已安装版本 {v}，正在启动。
 FAIL_TITLE|Misfit could not be installed|Misfit을 설치할 수 없습니다|No se pudo instalar Misfit|Не удалось установить Misfit|无法安装 Misfit
 FAIL_LEAD|Nothing was changed. Close Misfit from its tray icon, then try again.|변경된 것은 없습니다. 트레이 아이콘에서 Misfit을 닫고 다시 시도하세요.|No se cambió nada. Cierra Misfit desde su icono en la bandeja y vuelve a intentarlo.|Ничего не изменено. Закройте Misfit через значок в трее и повторите попытку.|未做任何更改。请从托盘图标关闭 Misfit，然后重试。
 RETRY|Try again|다시 시도|Reintentar|Повторить|重试

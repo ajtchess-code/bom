@@ -111,8 +111,8 @@ void entry(){
  if(argc>1&&!lstrcmpiW(argv[1],L"/remove")){removeApp();ExitProcess(0);}
  SetProcessDpiAwarenessContext((H)-4);startDrawing();dpi=GetDpiForSystem();
  // Large scaling on a small screen: keep the whole window visible.
- while(dpi>96&&Z(490)>GetSystemMetrics(1)-60)dpi-=8;
- makeFonts();wide=Z(520);tall=Z(490);
+ while(dpi>96&&Z(ASK_H)>GetSystemMetrics(1)-60)dpi-=8;
+ makeFonts();wide=Z(updating?SPLASH_W:ASK_W);tall=Z(updating?SPLASH_H:ASK_H);
  style=0x80020000;ext=0x40000;int width=wide,height=tall;
 #else
  loadLanguage();
