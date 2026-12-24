@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: ./vendor.sh
       - run: |
-          F=vendor/ffmpeg.exe; P=$(ls vendor/test/ffplay.exe vendor/ffplay.exe 2>/dev/null | head -1)
+          F=vendor/ffmpeg.exe; P=vendor/test/ffplay.exe; set +e
           $P -loglevel error -f lavfi -window_title Probe testsrc2=s=960x540:r=30 & sleep 5
           t() { echo "##### $1"; shift; timeout 40 $F -hide_banner -y -loglevel verbose "$@" 2>&1 | grep -v "^frame=" | cut -c1-400 | tail -45; }
           G="gfxcapture=window_title=Probe:max_framerate=60:width=960:height=540:resize_mode=scale_aspect"
