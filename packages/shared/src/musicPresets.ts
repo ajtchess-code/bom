@@ -1,5 +1,5 @@
 /** Built-in playlists: one press in Discord or the dashboard replaces the queue. Edit the list here. */
-export type MusicPreset = { id: string; label: string; emoji: string; description: string; opener: string; tracks: readonly string[] };
+export type MusicPreset = { id: string; label: string; emoji: string; description: string; tracks: readonly string[] };
 
 // "Artist - Title". Pop, pop-rock and country singalongs everyone in the car knows every word to.
 const WHITE_GIRL_MUSIC = `Miley Cyrus - Party in the U.S.A.
@@ -104,13 +104,16 @@ Sabrina Carpenter - Espresso
 Dua Lipa - Levitating`.split('\n');
 
 export const MUSIC_PRESETS: readonly MusicPreset[] = [
-  { id: 'white-girl-music', label: 'White Girl Music', emoji: '💅', description: '100 songs you already know every word to.', opener: WHITE_GIRL_MUSIC[0], tracks: WHITE_GIRL_MUSIC },
+  { id: 'white-girl-music', label: 'White Girl Music', emoji: '💅', description: '100 songs you already know every word to.', tracks: WHITE_GIRL_MUSIC },
 ];
 export const musicPreset = (id: unknown) => MUSIC_PRESETS.find((p) => p.id === id) ?? null;
 
-/** The opener always plays first; the rest is shuffled so it's a different party every time. */
+const lastOpener = new Map<string, string>();
+/** Every song in a new order each time, and never the same first song twice in a row. */
 export function presetOrder(preset: MusicPreset, random: () => number = Math.random): string[] {
-  const rest = preset.tracks.filter((t) => t !== preset.opener);
-  for (let i = rest.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [rest[i], rest[j]] = [rest[j], rest[i]]; }
-  return [preset.opener, ...rest];
+  const songs = [...preset.tracks];
+  for (let i = songs.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [songs[i], songs[j]] = [songs[j], songs[i]]; }
+  if (songs.length > 1 && songs[0] === lastOpener.get(preset.id)) songs.push(songs.shift()!);
+  lastOpener.set(preset.id, songs[0]);
+  return songs;
 }
