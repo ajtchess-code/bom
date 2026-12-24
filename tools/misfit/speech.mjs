@@ -1,5 +1,7 @@
 // No cloud transcription. One HTTP request per speaker phrase, shared across languages.
-const batches=new WeakMap();
+const batches=new WeakMap(),batchDelay=4;
+// 48 kHz mono 16-bit audio is 96 bytes per millisecond.
+const minimum=76800,pause=23040,rate=96;
 // Band-limit 48 kHz Discord audio before reducing it to 16 kHz for Whisper.
 // A three-point average allowed high-frequency noise to fold back into speech.
 const taps=Float64Array.from({length:49},(_,i)=>{
@@ -57,8 +59,20 @@ async function submit(batch){
 export function speech(lang,onText,onError,request=fetch,spoken='auto'){
  let quiet=0,peak=0,breakAt=0;
  let chunks=[],bytes=0,closed=false,ended=false,pending=0,sequence=0,last=0;
- function stop(){closed=true;chunks=[];bytes=0;}
+ let timer,idleAt=0;
+ function stop(){closed=true;chunks=[];bytes=0;clearTimeout(timer);timer=undefined;}
+ // Discord stops sending packets a moment after someone stops talking. Count that
+ // gap as quiet too, so a finished sentence does not wait for the stream to close.
+ function idle(){
+  timer=undefined;
+  if(closed||ended||bytes<minimum)return;
+  const left=idleAt-Date.now();
+  if(left>0){timer=setTimeout(idle,left);timer.unref?.();return;}
+  // After a stall this can fire ahead of packets already waiting on the socket.
+  setImmediate(()=>{if(!closed&&!ended&&bytes>=minimum&&Date.now()>=idleAt)flush();});
+ }
  function flush(){
+  clearTimeout(timer);timer=undefined;
   quiet=0;peak=0;breakAt=0;
   if(bytes<19200){chunks=[];bytes=0;return;}
   const seq=++sequence,first=chunks[0];
@@ -66,7 +80,8 @@ export function speech(lang,onText,onError,request=fetch,spoken='auto'){
   if(!batch||batch.spoken!==spoken||batch.last!==chunks.at(-1)||batch.bytes!==bytes){
    batch={chunks,bytes,spoken,last:chunks.at(-1),clients:[],request};
    batches.set(first,batch);
-   queueMicrotask(()=>{batches.delete(first);void submit(batch);});
+   // Listeners in other languages flush the same phrase within a few milliseconds.
+   setTimeout(()=>{if(batches.get(first)===batch)batches.delete(first);void submit(batch);},batchDelay);
   }
   pending++;
   batch.clients.push({lang,cancelled:()=>closed,done(text,err){
@@ -92,12 +107,16 @@ export function speech(lang,onText,onError,request=fetch,spoken='auto'){
   // Keep brief hesitations inside the same sentence. At the three-second
   // limit prefer a recent word boundary over splitting an active syllable.
   if(bytes>=201600&&bytes<=268800&&quiet>=7680)breakAt=chunks.length;
-  if(bytes>=76800&&quiet>=23040){flush();return;}
+  if(bytes>=minimum&&quiet>=pause){flush();return;}
   if(bytes>=288000){
    const tail=breakAt?chunks.splice(breakAt):[];
    for(const chunk of tail)bytes-=chunk.length;
    flush();
    for(const chunk of tail){chunks.push(chunk);bytes+=chunk.length;}
+  }
+  if(bytes>=minimum){
+   idleAt=Date.now()+Math.max(60,(pause-quiet)/rate);
+   if(!timer){timer=setTimeout(idle,idleAt-Date.now());timer.unref?.();}
   }
  }};
 }

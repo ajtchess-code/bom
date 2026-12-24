@@ -45,19 +45,3 @@ export async function koreanModel(library,options){
   return run;
  }catch(error){await model.dispose();throw error;}
 }
-
-export function routeTranslation(general,korean){
- let failed=false;
- return async (text,opts)=>{
-  if(!failed&&opts.src_lang==='en'&&opts.tgt_lang==='ko'){
-   try{
-    const line=await korean(text,opts.max_new_tokens);
-    if(line&&/\p{Script=Hangul}/u.test(line))return [{translation_text:line}];
-   }catch{
-    failed=true;
-    console.warn('[misfit-local] Korean model failed. Using multilingual translation until restart.');
-   }
-  }
-  return general(text,opts);
- };
-}

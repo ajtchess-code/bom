@@ -1,4 +1,24 @@
 import {registerHooks} from 'node:module';
+import {readFileSync} from 'node:fs';
+import {availableParallelism} from 'node:os';
+
+// A container can see every core of a shared host while being allowed a fraction of
+// them. Extra threads there only burn the allowance, so read the quota first.
+export function cpuBudget(cores=availableParallelism(),read=path=>readFileSync(path,'utf8')){
+ const quota=(limit,period)=>limit>0&&period>0?Math.min(cores,limit/period):cores;
+ try{
+  const [limit,period]=read('/sys/fs/cgroup/cpu.max').trim().split(/\s+/);
+  return quota(Number(limit),Number(period));
+ }catch{/* Not cgroup v2. */}
+ try{return quota(Number(read('/sys/fs/cgroup/cpu/cpu.cfs_quota_us')),Number(read('/sys/fs/cgroup/cpu/cpu.cfs_period_us')));}
+ catch{return cores;}
+}
+// Leave at least half of the host to the bots, dashboard and music.
+export function threadCount(env=process.env,budget=cpuBudget()){
+ const chosen=Number(env.MISFIT_LOCAL_THREADS);
+ if(Number.isInteger(chosen)&&chosen>=1&&chosen<=8)return chosen;
+ return Math.min(4,Math.max(1,Math.floor(budget/2)));
+}
 
 // Select the backend before evaluating Transformers.js. Its Node bundle imports
 // the native binding eagerly, even if session options request a different provider.
@@ -7,6 +27,7 @@ export async function loadRuntime({
  native=()=>import('onnxruntime-node'),
  bundle=import.meta.resolve('@huggingface/transformers'),
  portable=()=>import.meta.resolve('onnxruntime-web'),
+ threads=threadCount(),
 }={}){
  if(!['auto','native','wasm'].includes(mode))throw Error('Invalid MISFIT_LOCAL_RUNTIME');
  if(mode!=='wasm'){
@@ -36,16 +57,18 @@ export async function loadRuntime({
   // Undo the browser CDN default. Node resolves the matching .mjs and .wasm
   // assets next to its installed onnxruntime-web build.
   delete wasm.wasmPaths;
-  wasm.numThreads=1;
+  wasm.numThreads=threads;
   wasm.proxy=false;
   return {runtime:'wasm',library};
  }finally{hooks.deregister();}
 }
 
-export function modelOptions(runtime){
+export function modelOptions(runtime,threads=threadCount()){
  // Transformers' Node device mapping accepts "cpu". Its explicit ONNX
  // executionProviders setting takes precedence over the mapped default.
  const session_options=runtime==='wasm'?{executionProviders:['wasm']}:
-  {intraOpNumThreads:1,interOpNumThreads:1,executionMode:'sequential',enableCpuMemArena:false};
+  {intraOpNumThreads:threads,interOpNumThreads:1,executionMode:'sequential',enableCpuMemArena:false,
+   // Idle threads sleep. Spinning would take CPU time from the music workers.
+   extra:{session:{intra_op:{allow_spinning:'0'}}}};
  return {device:'cpu',dtype:'q8',session_options};
 }

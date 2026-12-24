@@ -2,7 +2,7 @@ import {joinVoiceChannel,VoiceConnectionStatus,entersState,EndBehaviorType} from
 import opus from './decoder.mjs';
 import {randomUUID} from 'node:crypto';
 import {receive} from "./relay.mjs";
-import {speakerRole,shareClaim,shareRenew,shareEnd,plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
+import {speakerRole,savePreference,shareClaim,shareRenew,shareEnd,plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
 import {speech} from './speech.mjs';
 
 export function start({client,redis,keys,guildId,workerId,busy,shared}){
@@ -35,17 +35,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   try{
    await interaction.deferReply({flags:64});
    const speak=interaction.customId==='misfit:restore';
-   const key=prefix+'pref:'+interaction.user.id;
-   for(let attempt=0;attempt<3;attempt++){
-    const prior=await db.get(key);
-    const pref=JSON.parse(prior||'{"lang":"en","roles":[]}');
-    const changed=await db.eval("if (redis.call('get',KEYS[1]) or '')~=ARGV[1] then return 0 end redis.call('set',KEYS[1],ARGV[2]) return 1",1,key,prior||'',JSON.stringify({...pref,speak}));
-    if(changed){
-     await interaction.editReply(speak?'Your speech can be captioned in BOM voice channels again.':'Your voice is excluded from captions for others across BOM channels.');
-     return;
-    }
-   }
-   throw Error();
+   await savePreference(db,prefix+'pref:'+interaction.user.id,{speak});
+   await interaction.editReply(speak?'Your speech can be captioned in BOM voice channels again.':'Your voice is excluded from captions for others across BOM channels.');
   }catch{await interaction.editReply('Could not save your choice. Please try again.').catch(()=>{});}
  });
  function close(r){

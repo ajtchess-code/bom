@@ -23,7 +23,7 @@ for i,n in enumerate([16,24,32,48,96,256],1):
 def resources(admin,rva):
     level='requireAdministrator' if admin else 'asInvoker'
     manifest=f'''<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-    <assemblyIdentity version="0.4.0.0" processorArchitecture="amd64" name="Misfit" type="win32"/>
+    <assemblyIdentity version="0.5.0.0" processorArchitecture="amd64" name="Misfit" type="win32"/>
     <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="{level}" uiAccess="false"/></requestedPrivileges></security></trustInfo>
     </assembly>'''.encode()
     b=bytearray()
@@ -46,7 +46,7 @@ for setup,name in enumerate(['Misfit','MisfitSetup']):
     Path('build/res.bin').write_bytes(resources(setup,0))
     Path('build/res.s').write_text('.section .rsrc,"a"\n.incbin "build/res.bin"\n'+('.section .rodata\n.global payload, endPayload\npayload: .incbin "build/Misfit.exe"\nendPayload:\n' if setup else ''))
     run('as','build/res.s','-o','build/res.o')
-    run('gcc','-DSETUP='+str(setup),'-mabi=ms','-mno-red-zone','-maccumulate-outgoing-args','-fshort-wchar','-Os','-fpie','-ffreestanding','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fno-ident','-Wall','-c','app.c','-o','build/app.o')
+    run('gcc','-DSETUP='+str(setup),'-mabi=ms','-mno-red-zone','-maccumulate-outgoing-args','-fshort-wchar','-Os','-fpie','-ffreestanding','-fno-stack-protector','-fcf-protection=none','-fno-asynchronous-unwind-tables','-fno-ident','-Wall','-c','app.c','-o','build/app.o')
     run('ld','-mi386pep','--subsystem','windows','--image-base','0x140000000','--dynamicbase','--nxcompat','--no-insert-timestamp','-s','-e','entry','build/app.o','build/res.o',*libs,'-o',exe)
     b=bytearray(Path(exe).read_bytes()); h=struct.unpack_from('<I',b,60)[0]
     table=h+24+struct.unpack_from('<H',b,h+20)[0]

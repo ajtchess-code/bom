@@ -1089,6 +1089,13 @@ client.on("interactionCreate",async interaction=>{
       await translateMessage(interaction,redis);
       return;
     }
+    if(interaction.isStringSelectMenu()&&interaction.customId.startsWith("misfit:lang:")){
+      await interaction.deferUpdate();
+      const path=new URL("../../../tools/misfit/reactions.mjs",import.meta.url).href;
+      const {chooseLanguage}=await import(path);
+      await chooseLanguage(interaction,redis);
+      return;
+    }
     if(await pbOperations.interaction(interaction))return;
     // Signing up is always by role in one pop-up. 1-Click (old posts) and "Sign Up for ALL" open it straight away;
     // the old preferred-ships buttons just explain the change.

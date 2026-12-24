@@ -9,7 +9,39 @@ int RegSetKeyValueW(){return 0;}
 int InvalidateRect(){return 1;}
 static int alpha;
 int SetLayeredWindowAttributes(H h,D key,int a,D flags){alpha=a;return 1;}
+// Language menu: what is ticked, what is sent, and how server replies are read.
+static W *header[2],*items[32];static D ticks[32],ids[32];static int count,posts,answer=200,boxes;
+static char sent[80];
+int WinHttpQueryHeaders(H r,D level,W *name,H out,D *size,D *index){
+ if(level!=65535){*(D*)out=answer;return 1;}
+ W *v=header[name[9]=='S'],*to=out;if(!v)return 0;
+ while((*to++=*v++));return 1;
+}
+H WinHttpOpen(){return (H)1;}H WinHttpConnect(){return (H)2;}int WinHttpSetTimeouts(){return 1;}int WinHttpSetOption(){return 1;}
+H WinHttpOpenRequest(H c,W *verb,W *path,W *v,W *r,W **t,D f){return (H)3;}
+int WinHttpSendRequest(H r,W *h,D n,H body,D length,D total,I context){posts++;for(D i=0;i<length;i++)sent[i]=((char*)body)[i];sent[length]=0;return 1;}
+int WinHttpReceiveResponse(){return 1;}int WinHttpCloseHandle(){return 1;}int CloseHandle(){return 1;}
+int MessageBoxW(){boxes++;return 1;}
+H CreateThread(H a,I b,H run,H d,D e,H f){((D(*)(H))run)(0);return (H)4;}
+H CreatePopupMenu(){return (H)5;}
+int AppendMenuW(H menu,D flags,I id,W *text){items[count]=text;ticks[count]=flags;ids[count++]=id;return 1;}
+static void languages(void){
+ languageMenu(0);assert(count==1&&ticks[0]==1);
+ header[0]=L"ko";header[1]=L"auto";readLanguage(0);
+ assert(language[0]==2&&language[1]==4);
+ header[0]=L"kor";header[1]=0;readLanguage(0);assert(language[0]==2&&language[1]==4);
+ count=0;languageMenu(0);
+ assert(count==11&&ids[0]==30&&ids[3]==33&&ticks[2]==8&&!ticks[0]&&ids[5]==40&&ids[9]==44&&ticks[9]==8);
+ for(int i=0;i<64;i++)token[i]='a';
+ chooseLanguage(0,3);
+ assert(posts==1&&sent[63]=='a'&&sent[64]=='o'&&sent[65]=='r'&&sent[66]=='u'&&!sent[67]);
+ assert(language[0]==3&&!picked[0]&&!sending);
+ chooseLanguage(1,0);assert(sent[64]=='s'&&sent[65]=='e'&&language[1]==0);
+ answer=401;chooseLanguage(0,1);
+ assert(boxes==1&&language[0]==3&&!picked[0]&&!sending);
+}
 int main(void){
+ languages();
  wide=680;tall=181;
  countScreens=2;
  screens[0].work=(Rect){0,0,1920,1040};

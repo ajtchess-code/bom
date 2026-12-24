@@ -33,20 +33,22 @@ export function numbersMatch(text,output,src){
  const digits=s=>(s.match(/\d+/g)||[]).join('|');
  const expected=digits(text),actual=digits(output);
  if(expected===actual)return true;
- // Permit written numbers becoming digits, without relaxing checks on
- // existing coordinates, quantities or headings.
- if(src!=='en'||!actual)return false;
- const normalized=text.replace(/\b[a-z]+\b/gi,word=>{
+ // Permit English number words on one side and digits on the other, without
+ // relaxing checks on existing coordinates, quantities or headings.
+ const spelled=s=>digits(s.replace(/\b[a-z]+\b/gi,word=>{
   const n=englishNumbers.indexOf(word.toLowerCase());
   return n<0?word:String(n);
- });
- return digits(normalized)===actual;
+ }));
+ if(src==='en')return !!actual&&spelled(text)===actual;
+ return !!expected&&spelled(output)===expected;
 }
 
-export async function render(line,target,translate,detect,cancelled,spoken){
+export async function render(line,target,translate,detect,cancelled,spoken,pause){
  const fallback=spoken||sourceOf(line,detect);
  const result=[];
  for(const part of sentences(line)){
+  // Long messages step aside for live speech between sentences.
+  await pause?.();
   if(cancelled())return '';
   if(part.literal){result.push(part.literal);continue;}
   const text=part.line.trim();

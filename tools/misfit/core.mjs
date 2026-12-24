@@ -33,14 +33,30 @@ export function publishSpeakers(client,redis,guildId){
  refresh();
 }
 
+// Without a choice of their own, someone who reads English is taken to speak it.
+// Anyone reading another language may use either, so recognition picks between the two.
+export function spokenBy(pref){
+ if(['en','ko','ru','es','auto'].includes(pref?.spoken))return pref.spoken;
+ return ['ko','ru','es'].includes(pref?.lang)?'en,'+pref.lang:'en';
+}
+
+// Several services save parts of the same record. Change the newest copy only.
+export async function savePreference(db,key,change){
+ for(let attempt=0;attempt<4;attempt++){
+  const prior=await db.get(key);
+  const next=JSON.stringify({lang:'en',roles:[],speak:true,...JSON.parse(prior||'{}'),...change});
+  if(await db.eval("if (redis.call('get',KEYS[1]) or '')~=ARGV[1] then return 0 end redis.call('set',KEYS[1],ARGV[2]) return 1",1,key,prior||'',next))return;
+ }
+ throw Error('Settings changed at the same time');
+}
+
 export function plan(members,prefs,listeners,tests=new Set(),grants,channelId){
  const jobs=new Map();
  if(!channelId||grants?.role!==speakerRole||!Number.isFinite(grants.until)||grants.until<=Date.now())return jobs;
  for(const speaker of members.values()){
   if(grants.channels?.[speaker.id]!==channelId)continue;
   const excluded=prefs.get(speaker.id)?.speak===false;
-  const hint=prefs.get(speaker.id)?.spoken;
-  const spoken=['en','ko','ru','es','auto'].includes(hint)?hint:'en';
+  const spoken=spokenBy(prefs.get(speaker.id));
   if(speaker.user.bot!==false||(excluded&&!tests.has(speaker.id)))continue;
   for(const id of listeners){
    const p=prefs.get(id);

@@ -119,7 +119,7 @@ static void install(){
  lstrcpyW(cmd,L"\"");lstrcatW(cmd,exe);lstrcatW(cmd,L"\" /connect \"%1\"");
  reg(HKLM,protocol L"\\shell\\open\\command",0,cmd);
  reg(HKLM,uninstall,L"DisplayName",title);reg(HKLM,uninstall,L"DisplayIcon",exe);
- reg(HKLM,uninstall,L"Publisher",L"Band of Misfits");reg(HKLM,uninstall,L"DisplayVersion",L"0.4.0");
+ reg(HKLM,uninstall,L"Publisher",L"Band of Misfits");reg(HKLM,uninstall,L"DisplayVersion",L"0.5.0");
  lstrcpyW(cmd,L"\"");lstrcatW(cmd,un);lstrcatW(cmd,L"\" /remove");reg(HKLM,uninstall,L"UninstallString",cmd);
  if(!shortcut(start)||(opt[0]&&!shortcut(desk)))MessageBoxW(win,L"A shortcut could not be created. Open Misfit from Program Files.",title,48);
  watch(opt[2]);done=1;repaint();
@@ -133,7 +133,7 @@ static void draw(H dc){
  DrawIconEx(dc,29,83,icon,190,190,0,0,3);
  label(dc,L"Misfit",0,290,248,46,3,ivory,37);
  label(dc,L"B A N D   O F   M I S F I T S",0,339,248,26,0,gold,37);
- label(dc,L"WINDOWS   /   x64       0.4",0,430,248,24,0,muted,37);
+ label(dc,L"WINDOWS   /   x64       0.5",0,430,248,24,0,muted,37);
  line(dc,done?L"02    /    READY":L"01    /    SETUP",282,31,400,23,0,gold);
  line(dc,done?L"Ready to sail":L"Install Misfit",280,63,420,46,3,ivory);
  line(dc,done?L"Open Misfit from your Start menu.":L"Live translated captions for Discord voice.",282,112,411,30,1,muted);
@@ -148,7 +148,7 @@ static void draw(H dc){
   line(dc,L"All desktop components included",282,341,410,22,0,gold);
   line(dc,dir,282,364,400,22,0,muted);
  }else{
-  label(dc,L"1    Sign in through the BOM dashboard.\n\n2    Choose a language and speaker roles.\n\n3    Join a supported Discord voice channel.",282,175,410,162,1,ivory,16);
+  label(dc,L"1    Sign in through the BOM dashboard.\n\n2    Join a Discord voice channel.\n\n3    Right-click the caption box to choose your language.",282,175,410,162,1,ivory,16);
   label(dc,opt[1]?L"Right-click the selected app in Explorer and choose Pin to taskbar under Show more options.":L"Ctrl + Alt + F9 opens your settings.",282,337,405,67,1,gold,16);
  }
  box(dc,282,411,401,49,gold,14);label(dc,done?L"Finish":L"Install now    →",282,411,401,49,2,navy,37);
