@@ -265,7 +265,13 @@ app.setErrorHandler((error:any,req:any,reply)=>{
   if(error instanceof ZodError)return reply.code(400).send({error:"invalid_request",message:"One or more fields are invalid.",requestId,issues:error.issues});
   if(["23505","ER_DUP_ENTRY"].includes(String(error?.code)))return reply.code(409).send({error:"conflict",message:"That configuration is already in use.",requestId});
   const status=Number(error?.statusCode);
-  if(status>=400&&status<500)return reply.code(status).send({error:error?.code??"invalid_request",message:error.message,requestId});
+  // Postgres could not read a value from the request, such as an ID that is not a UUID.
+  if(["22P02","22003","22007","22008"].includes(String(error?.code))){
+    app.log.warn({err:error,reqId:req.id,method:req.method,url:req.url},"request value rejected by the database");
+    return reply.code(400).send({error:"invalid_request",message:"One or more values are not valid.",requestId});
+  }
+  // 503 is only raised on purpose, with a message for the user (wiki data not installed).
+  if(status>=400&&status<500||status===503)return reply.code(status).send({error:error?.code??"invalid_request",message:error.message,requestId});
   app.log.error({err:error,reqId:req.id,method:req.method,url:req.url,userId:userId(req)||undefined},"unhandled API request error");
   void emitPlatformEvent(guildId,{eventType:"platform.error",category:"platform",severity:"error",actorId:userId(req)||null,title:"Platform request failed",summary:`${req.method} ${req.url.split("?")[0]}`,metadata:{requestId}}).catch(()=>{});
   return reply.code(500).send({error:"internal_error",message:"The request could not be completed. Use the request ID when contacting support.",requestId});

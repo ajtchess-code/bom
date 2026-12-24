@@ -234,17 +234,17 @@ test('buildTop10Leaderboards builds 6 positive and 6 negative boards capped at 1
     name: `Captain ${i}`,
     guildTag: 'BOM',
     score: 90 - i * 3,
-    battles: 4,
-    wins: 4 - Math.min(4, Math.floor(i / 3)),
+    battles: 6, // Average and ratio boards need at least five.
+    wins: 6 - Math.min(4, Math.floor(i / 3)),
     losses: Math.min(4, Math.floor(i / 3)),
-    winRate: Math.round(((4 - Math.min(4, Math.floor(i / 3))) / 4) * 100),
+    winRate: Math.round(((6 - Math.min(4, Math.floor(i / 3))) / 6) * 100),
     totalDamage: (14 - i) * 50_000,
-    avgDamage: Math.round(((14 - i) * 50_000) / 4),
+    avgDamage: Math.round(((14 - i) * 50_000) / 6),
     bestDamage: (14 - i) * 16_000,
     totalKills: (14 - i) * 3,
     totalDeaths: i + 1,
     kdRatio: Math.round((((14 - i) * 3) / (i + 1)) * 100) / 100,
-    attendance: { pbAttended: 4 + (i % 3), uniquePorts: 2, uniqueTimers: 2 },
+    attendance: { pbAttended: 6 + (i % 3), uniquePorts: 2, uniqueTimers: 2 },
   }));
 
   const top10 = buildTop10Leaderboards(players);

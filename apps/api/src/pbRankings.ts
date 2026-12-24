@@ -1831,9 +1831,9 @@ export function registerRankings(app: any, deps: RankingsDeps) {
           `SELECT e.battle_id, b.port_name
            FROM pb_aar_image_extractions e
            JOIN pb_battles b ON b.id = e.battle_id
-           WHERE e.guild_id=$1 AND e.image_hash = ANY($2::text[]) AND b.status NOT IN ('DELETED','CANCELLED')
+           WHERE e.guild_id=$1 AND e.image_hash IN (SELECT jsonb_array_elements_text($2::jsonb)) AND b.status NOT IN ('DELETED','CANCELLED')
            LIMIT 1`,
-          [guildId, uploads.map((u) => u.hash)],
+          [guildId, JSON.stringify(uploads.map((u) => u.hash))],
         );
         if (dup) {
           failed.push({ index: idx, error: `Already imported in ${dup.port_name ?? 'an existing battle'}.` });

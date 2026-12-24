@@ -11,6 +11,7 @@ import {
 } from "discord.js";
 import { db, many, oneOrNone } from "@bom/db";
 import { redis } from "@bom/redis";
+import { coalesce } from "./coalesce.js";
 import { sendBotDm } from "./dmDelivery.js";
 import { deferInteractionReply, editInteractionReply } from "./interactionReply.js";
 
@@ -97,14 +98,16 @@ async function apiCall(path: string, userId: string, init: RequestInit = {}) {
   return body;
 }
 
-async function activeEvent(eventId?: string) {
+async function activeEvent(eventId?: string, memberId = "") {
   if (eventId) return oneOrNone<any>(`SELECT * FROM secret_santa_events WHERE guild_id=$1 AND id=$2`, [guildId, eventId]);
   return oneOrNone<any>(
-    `SELECT * FROM secret_santa_events
+    // A new signup must not hide the match someone still has to deliver.
+    `SELECT e.* FROM secret_santa_events e
      WHERE guild_id=$1 AND status IN ('SIGNUPS_OPEN','MATCHED','REVEALED','DRAFT')
-     ORDER BY CASE status WHEN 'SIGNUPS_OPEN' THEN 0 WHEN 'MATCHED' THEN 1 WHEN 'REVEALED' THEN 2 ELSE 3 END, created_at DESC
+     ORDER BY (status='MATCHED' AND EXISTS(SELECT 1 FROM secret_santa_participants p WHERE p.event_id=e.id AND p.user_id=$2)) DESC,
+       CASE status WHEN 'SIGNUPS_OPEN' THEN 0 WHEN 'MATCHED' THEN 1 WHEN 'REVEALED' THEN 2 ELSE 3 END, created_at DESC
      LIMIT 1`,
-    [guildId],
+    [guildId, memberId],
   );
 }
 
@@ -303,7 +306,7 @@ async function sendSecretSantaDm(client: Client, userId: string, payload: any): 
   }
 }
 
-async function dispatchPendingMatchDms(client: Client, eventId?: string) {
+async function dispatchPendingMatchDms(client: Client) {
   const rows = await many<any>(
     `SELECT a.event_id, a.giver_id, a.recipient_id, a.gift_sent, a.gift_received,
             e.title, e.budget_note, e.gift_deadline_at, e.status,
@@ -313,9 +316,8 @@ async function dispatchPendingMatchDms(client: Client, eventId?: string) {
      JOIN secret_santa_participants p ON p.event_id = a.event_id AND p.user_id = a.recipient_id
      WHERE e.guild_id=$1 AND e.status='MATCHED'
        AND a.dm_delivered_at IS NULL AND a.dm_last_error IS NULL
-       ${eventId ? "AND a.event_id=$2" : ""}
      LIMIT 30`,
-    eventId ? [guildId, eventId] : [guildId],
+    [guildId],
   );
   const url = dashboardUrl();
   for (const r of rows) {
@@ -343,19 +345,18 @@ async function dispatchPendingMatchDms(client: Client, eventId?: string) {
   }
 }
 
-async function dispatchWishlistUpdateDms(client: Client, eventId?: string) {
+async function dispatchWishlistUpdateDms(client: Client) {
   const rows = await many<any>(
     `SELECT a.event_id, a.giver_id, a.recipient_id,
-            e.title, p.display_name, p.ign, p.wishlist, p.avoid_list, p.notes
+            e.title, p.display_name, p.ign, p.wishlist, p.avoid_list, p.notes, p.updated_at::text AS wishlist_version
      FROM secret_santa_assignments a
      JOIN secret_santa_events e ON e.id = a.event_id
      JOIN secret_santa_participants p ON p.event_id = a.event_id AND p.user_id = a.recipient_id
      WHERE e.guild_id=$1 AND e.status='MATCHED'
        AND a.dm_delivered_at IS NOT NULL
        AND p.updated_at > COALESCE(a.wishlist_notified_at, to_timestamp(0))
-       ${eventId ? "AND a.event_id=$2" : ""}
      LIMIT 30`,
-    eventId ? [guildId, eventId] : [guildId],
+    [guildId],
   );
   const url = dashboardUrl();
   for (const r of rows) {
@@ -373,9 +374,10 @@ async function dispatchWishlistUpdateDms(client: Client, eventId?: string) {
       components: v2Card(0x1f7a4c, sections, buttons),
       allowedMentions: { parse: [] },
     }).catch(() => {});
+    // Record the version that was sent, so an edit made during delivery is sent too.
     await db.query(
-      `UPDATE secret_santa_assignments SET wishlist_notified_at=NOW() WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`,
-      [r.event_id, r.giver_id, r.recipient_id],
+      `UPDATE secret_santa_assignments SET wishlist_notified_at=$4::timestamptz WHERE event_id=$1 AND giver_id=$2 AND recipient_id=$3`,
+      [r.event_id, r.giver_id, r.recipient_id, r.wishlist_version],
     );
   }
 }
@@ -448,6 +450,9 @@ async function postRevealAnnouncement(client: Client, eventId: string) {
 }
 
 export function installSecretSanta(client: Client) {
+  // The minute sweep and a draw or wishlist edit can meet. Overlapping runs would send a match twice.
+  const sendMatches = coalesce(() => dispatchPendingMatchDms(client));
+  const sendWishlists = coalesce(() => dispatchWishlistUpdateDms(client));
   const sub = redis.duplicate();
   void sub.subscribe("secret-santa:control", "secret-santa:notify").catch(() => {});
   sub.on("message", (channel: string, raw: string) => {
@@ -467,9 +472,9 @@ export function installSecretSanta(client: Client) {
         if (action === "panel") await publishSecretSantaPanel(client, eventId);
         else if (action === "dispatch-matches") {
           await publishSecretSantaPanel(client, eventId);
-          await dispatchPendingMatchDms(client, eventId);
+          await sendMatches();
         } else if (action === "wishlist-updated") {
-          await dispatchWishlistUpdateDms(client, eventId);
+          await sendWishlists();
         } else if (action === "remind") {
           await sendGiftReminders(client, eventId);
         } else if (action === "reveal") {
@@ -510,8 +515,8 @@ export function installSecretSanta(client: Client) {
   // Periodic sweep guarantees pending DMs and wishlist updates still deliver after restarts.
   const timer = setInterval(() => {
     if (!client.isReady()) return;
-    void dispatchPendingMatchDms(client).catch(() => {});
-    void dispatchWishlistUpdateDms(client).catch(() => {});
+    void sendMatches().catch(() => {});
+    void sendWishlists().catch(() => {});
   }, 60_000);
   timer.unref?.();
 }
@@ -520,7 +525,7 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
   // /secret-santa
   if (interaction.isChatInputCommand() && interaction.commandName === "secret-santa") {
     await deferInteractionReply(interaction, { flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2 });
-    const event = await activeEvent();
+    const event = await activeEvent(undefined, String(interaction.user.id));
     if (!event || event.status === "DRAFT") {
       await editInteractionReply(interaction, {
         components: v2Card(0xc82333, ["## 🎄 BOM Christmas Secret Santa", "No Secret Santa event is open right now. Check back soon!"]),
