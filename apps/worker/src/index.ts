@@ -1,3 +1,4 @@
+import {AudioServers,CONNECTED,TOO_MUCH_LOSS,keepServers} from './audioServers.js';
 import {getOrJoinVoicePlayer,isCurrentPlayerEvent} from './voiceSession.js';
 import { ActivityType, Client, GatewayIntentBits } from "discord.js";
 import { Connectors, Shoukaku } from "shoukaku";
@@ -54,7 +55,9 @@ class DiscordClientReadyConnector extends Connectors.DiscordJS {
     this.client.on("raw",(packet:any)=>this.raw(packet));
   }
 }
-const shoukaku=new Shoukaku(new DiscordClientReadyConnector(client),lavalinkEndpoints.map((x,i)=>({name:i===0?"primary":`backup-${i}`,url:x.url,auth:x.auth,secure:x.secure})),{resume:true,resumeTimeout:60,reconnectTries:20,reconnectInterval:5,voiceConnectionTimeout:20});
+const audioServers=new AudioServers();
+const serverList=lavalinkEndpoints.map((x,i)=>({name:i===0?"primary":`backup-${i}`,url:x.url,auth:x.auth,secure:x.secure}));
+const shoukaku=new Shoukaku(new DiscordClientReadyConnector(client),serverList,{resume:true,resumeTimeout:60,reconnectTries:20,reconnectInterval:5,voiceConnectionTimeout:20,nodeResolver:nodes=>audioServers.rank(nodes.values())[0]});
 // Keep blocking stream reads off the general-purpose Redis connection so
 // heartbeats, leases and playback state are never stuck behind XREAD BLOCK.
 const commandRedis=redis.duplicate();
@@ -67,6 +70,7 @@ shoukaku.on("ready",(name,lavalinkResume,libraryResume)=>{
   readyNodes.add(name);
   nodeReady=readyNodes.size>0;
   console.log(`[Lavalink] Worker ${workerId}: node ${name} READY (lavalinkResume=${lavalinkResume}, libraryResume=${libraryResume})`);
+  if(!lavalinkResume)void continueAfterRestart(name);
 });
 shoukaku.on("error",(name,error)=>{
   recentFailures++;
@@ -76,11 +80,8 @@ shoukaku.on("close",(name,code,reason)=>{
   readyNodes.delete(name);
   nodeReady=readyNodes.size>0;
   console.warn(`[Lavalink] Worker ${workerId}: node ${name} CLOSED code=${code} reason=${reason||"none"}`);
-});
-shoukaku.on("disconnect",(name,count)=>{
-  readyNodes.delete(name);
-  nodeReady=readyNodes.size>0;reconnects++;
-  console.warn(`[Lavalink] Worker ${workerId}: node ${name} DISCONNECTED (count=${count})`);
+  // A short break heals by itself, and the song goes on meanwhile. After that, use another server.
+  const timer=setTimeout(()=>{if(!readyNodes.has(name)){audioServers.markBad(name);void changeServer(name,"the connection to it was lost",true);}},6000);timer.unref?.();
 });
 shoukaku.on("reconnecting",(name,reconnectsLeft,reconnectInterval)=>{
   console.warn(`[Lavalink] Worker ${workerId}: node ${name} reconnecting; attempts left=${reconnectsLeft}, interval=${reconnectInterval}s`);
@@ -125,8 +126,27 @@ let reconnects=0,recentFailures=0,nodeReady=false,lastNodePing=0;
 // Lavalink reports, once a minute, how many 20 ms audio frames it sent to Discord
 // versus how many it should have. Missing frames are what listeners hear as
 // stutter or robotic audio, so we track the loss and Lavalink's CPU load.
-let audioHealth:{frameLossPct:number|null;lavalinkCpuPct:number|null;systemCpuPct:number|null;playingPlayers:number|null}={frameLossPct:null,lavalinkCpuPct:null,systemCpuPct:null,playingPlayers:null};
-let lastStatsUptime=-1;
+let audioHealth:{frameLossPct:number|null;lavalinkCpuPct:number|null;systemCpuPct:number|null;playingPlayers:number|null;audioServers?:number}={frameLossPct:null,lavalinkCpuPct:null,systemCpuPct:null,playingPlayers:null};
+let lastStatsUptime=-1,lastPlayerUpdateAt=0;
+/** A server that restarted has forgotten the song. Give it back, from where it was. */
+async function continueAfterRestart(name:string){
+  // Right after a reconnect the library may still drop the connection. See keepServers.
+  await new Promise(done=>setTimeout(done,1500));
+  const r=runtime,player=r?.player,node:any=shoukaku.nodes.get(name);if(!r||!player?.track||player.node?.name!==name||node?.state!==CONNECTED||audioServers.moving.has(player))return;
+  const ok=await audioServers.move(player,node,Date.now()-lastPlayerUpdateAt);
+  diagWarn("audio-server",ok?"the audio server restarted; the song goes on":"the audio server restarted and the song could not go on",{roomId:r.roomId,server:name});
+  if(!ok&&runtime===r)await failRuntime("The audio server restarted");
+}
+/** Goes on with the song on another audio server, when the one in use is bad and there is a better one. */
+async function changeServer(from:string,why:string,urgent=false){
+  const r=runtime,player=r?.player;if(!r||!player||player.node?.name!==from||audioServers.moving.has(player)||!urgent&&!audioServers.mayMove())return;
+  // Live captions listen through this same connection, so it has to stay.
+  if(captionSession?.playerFor(String(r.voiceChannelId??""))===player)return;
+  const target=audioServers.better(shoukaku.nodes.values(),from);
+  if(!target){diagWarn("audio-server","no other audio server is ready; set LAVALINK_SECONDARY_URLS to add one",{roomId:r.roomId,server:from,why});return;}
+  const moved=await audioServers.move(player,target,Date.now()-lastPlayerUpdateAt);
+  diagWarn("audio-server",moved?"moved to another audio server":"could not move to another audio server",{roomId:r.roomId,from,to:target.name,why});
+}
 // Volume is per voice channel and carries over to the next song. Lavalink plays
 // the source's own Opus untouched only at exactly 100; above 100 it amplifies
 // and clips loud songs, so 100 is the ceiling.
@@ -138,9 +158,10 @@ function readAudioHealth(){
   const f=st.frameStats,cpu=st.cpu??{};
   const expected=f?Number(f.sent??0)+Number(f.nulled??0)+Number(f.deficit??0):0;
   const loss=f&&expected>0?Math.max(0,Math.round((Number(f.nulled??0)+Number(f.deficit??0))/expected*1000)/10):null;
-  audioHealth={frameLossPct:Number(st.playingPlayers??0)>0?loss:null,lavalinkCpuPct:Number.isFinite(cpu.lavalinkLoad)?Math.round(cpu.lavalinkLoad*1000)/10:null,systemCpuPct:Number.isFinite(cpu.systemLoad)?Math.round(cpu.systemLoad*1000)/10:null,playingPlayers:Number(st.playingPlayers??0)};
+  audioHealth={frameLossPct:Number(st.playingPlayers??0)>0?loss:null,lavalinkCpuPct:Number.isFinite(cpu.lavalinkLoad)?Math.round(cpu.lavalinkLoad*1000)/10:null,systemCpuPct:Number.isFinite(cpu.systemLoad)?Math.round(cpu.systemLoad*1000)/10:null,playingPlayers:Number(st.playingPlayers??0),audioServers:readyNodes.size};
   // Only the worker that is playing logs, once per Lavalink stats update.
   if(runtime&&st.uptime!==lastStatsUptime){lastStatsUptime=st.uptime;
+    if(node?.name&&(audioHealth.frameLossPct??0)>=TOO_MUCH_LOSS){audioServers.markBad(node.name);void changeServer(node.name,`${audioHealth.frameLossPct}% of the sound was missing`);}
     if(audioHealth.frameLossPct!==null&&audioHealth.frameLossPct>=2)diagWarn("audio-health","Lavalink is dropping audio frames; listeners will hear stutter",{roomId:runtime.roomId,...audioHealth,frameStats:f,lavalinkPingMs:lastNodePing});
     else if((audioHealth.systemCpuPct??0)>=85)diagWarn("audio-health","Lavalink host CPU is very high",{roomId:runtime.roomId,...audioHealth});
   }
@@ -193,13 +214,7 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     const shardId=client.guilds.cache.get(guildId)?.shardId??0;
     const nodes=[...(shoukaku as any).nodes?.values?.()??[]];
     const isNodeConnected=(n:any)=>Boolean(n&&(n.state===1||n.state===2||n.state==="CONNECTED"||readyNodes.has(n.name)));
-    const nodeScore=(n:any)=>{
-      const st=n?.stats,f=st?.frameStats,cpu=st?.cpu??{};
-      const exp=f?Number(f.sent??0)+Number(f.nulled??0)+Number(f.deficit??0):0;
-      const loss=f&&exp>0?(Number(f.nulled??0)+Number(f.deficit??0))/exp:0;
-      return loss*100 + Number(cpu.systemLoad??0)*10 + Number(st?.playingPlayers??0)*0.5;
-    };
-    const connectedNodes=nodes.filter(isNodeConnected).sort((a:any,b:any)=>nodeScore(a)-nodeScore(b));
+    const connectedNodes=audioServers.rank(nodes);
     const node:any=connectedNodes[0]??(shoukaku as any).nodes?.get?.("primary")??nodes[0];
     if(!node)throw new Error("Lavalink node is not ready");
 
@@ -340,6 +355,7 @@ const wired=new WeakSet<object>();
 function wirePlayer(player:any){
   if(wired.has(player))return; wired.add(player);
   player.on?.("end",async(e:any)=>{
+    if(audioServers.moving.has(player))return;
     if(ignoredEndPlayers.has(player)){ignoredEndPlayers.delete(player);return;}
     if(!isCurrentPlayerEvent(runtime,player,e)||String(e?.reason??'').toUpperCase()==='REPLACED')return;
     const r=runtime!;
@@ -356,9 +372,9 @@ function wirePlayer(player:any){
     await setPresence();
     await publishEvent({type:"TRACK_END",workerId,roomId:r.roomId,guildId:r.guildId,requestId:r.requestId,traceId:r.traceId,reason});
   });
-  player.on?.("exception",async(e:any)=>{ if(runtime&&isCurrentPlayerEvent(runtime,player,e)){const message=e?.exception?.message??"Playback exception";diagWarn("playback-error","Lavalink player exception",{traceId:runtime.traceId,requestId:runtime.requestId,roomId:runtime.roomId,message});if(!await attemptRuntimeFallback(message))await failRuntime(message);} });
-  player.on?.("stuck",async(e:any)=>{ if(runtime&&isCurrentPlayerEvent(runtime,player,e)){diagWarn("playback-error","Lavalink player stuck",{traceId:runtime.traceId,requestId:runtime.requestId,roomId:runtime.roomId});if(!await attemptRuntimeFallback("Playback became stuck"))await failRuntime("Playback became stuck");} });
-  player.on?.("update",async(e:any)=>{ if(runtime&&isCurrentPlayerEvent(runtime,player,e))await publishEvent({type:"PLAYER_UPDATE",workerId,roomId:runtime.roomId,guildId:runtime.guildId,position:Number(e?.state?.position??player.position??0),ping:Number(e?.state?.ping??0)}); });
+  player.on?.("exception",async(e:any)=>{ if(!audioServers.moving.has(player)&&runtime&&isCurrentPlayerEvent(runtime,player,e)){const message=e?.exception?.message??"Playback exception";diagWarn("playback-error","Lavalink player exception",{traceId:runtime.traceId,requestId:runtime.requestId,roomId:runtime.roomId,message});if(!await attemptRuntimeFallback(message))await failRuntime(message);} });
+  player.on?.("stuck",async(e:any)=>{ if(!audioServers.moving.has(player)&&runtime&&isCurrentPlayerEvent(runtime,player,e)){diagWarn("playback-error","Lavalink player stuck",{traceId:runtime.traceId,requestId:runtime.requestId,roomId:runtime.roomId});if(!await attemptRuntimeFallback("Playback became stuck"))await failRuntime("Playback became stuck");} });
+  player.on?.("update",async(e:any)=>{ lastPlayerUpdateAt=Date.now(); if(runtime&&isCurrentPlayerEvent(runtime,player,e))await publishEvent({type:"PLAYER_UPDATE",workerId,roomId:runtime.roomId,guildId:runtime.guildId,position:Number(e?.state?.position??player.position??0),ping:Number(e?.state?.ping??0)}); });
 }
 
 let lyricsRetryAfter=0;
@@ -489,6 +505,11 @@ client.once("clientReady",async()=>{
   console.log(`Worker ${workerId} logged in as ${client.user?.tag}`);
   console.log(`[Lavalink] Worker ${workerId}: configured endpoint ${lavalink.restBase}; running authenticated REST preflight...`);
   void verifyLavalinkRest();
+  // The list is filled when Discord is ready, so start looking a little later.
+  setTimeout(()=>keepServers(shoukaku as any,serverList,name=>{
+    readyNodes.delete(name);nodeReady=readyNodes.size>0;reconnects++;
+    console.warn(`[Lavalink] Worker ${workerId}: node ${name} was dropped after a failed reconnect; connecting again`);
+  }),10_000).unref();
   for(const g of client.guilds.cache.values())if(g.id!==guildId)await g.leave().catch(()=>{});
   if(!client.guilds.cache.has(guildId))console.warn(`Worker ${workerId} is not currently in configured guild ${guildId}`);
   const primaryGuild=client.guilds.cache.get(guildId);
