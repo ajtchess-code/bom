@@ -147,11 +147,13 @@ export default function DashboardShell({
   children,
   session,
   admin,
+  leader = false,
   season = null,
 }: {
   children: React.ReactNode;
   session: any;
   admin: boolean;
+  leader?: boolean;
   season?: "christmas" | null;
 }) {
   const pathname = usePathname();
@@ -188,10 +190,11 @@ export default function DashboardShell({
       visibleSections({
         admin,
         pbManager,
+        allianceLeader: leader,
         featureFlags: platform?.featureFlags ?? {},
         season,
       }),
-    [admin, pbManager, platform, season],
+    [admin, pbManager, leader, platform, season],
   );
   const groups = sections.reduce<{ label: string; sections: NavSection[] }[]>((out, s) => {
     const last = out.at(-1);

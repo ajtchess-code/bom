@@ -7,7 +7,7 @@ const apiBase='https://discord.com/api/v10';
 const ADMINISTRATOR=1n<<3n,MANAGE_ROLES=1n<<28n,MANAGE_GUILD=1n<<5n;
 const idOk=(s:string)=>/^\d{5,25}$/.test(s);
 
-async function discord(path:string,init:RequestInit&{reason?:string}={}){
+export async function discord(path:string,init:RequestInit&{reason?:string}={}){
   const headers=new Headers({Authorization:`Bot ${process.env.DISCORD_BOT_TOKEN??''}`});
   if(init.body)headers.set('content-type','application/json');
   if(init.reason)headers.set('X-Audit-Log-Reason',encodeURIComponent(init.reason).slice(0,500));

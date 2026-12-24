@@ -5,7 +5,7 @@
 import type { IconName } from "@/components/CommandIcon";
 
 export type Feature = "portBattles" | "wiki" | "recruitment" | "music" | "membership";
-export type Requirement = "admin" | "pbManager";
+export type Requirement = "admin" | "pbManager" | "allianceLeader";
 
 export type NavTab = {
   href: string;
@@ -87,6 +87,7 @@ export const NAV_SECTIONS: NavSection[] = [
     ],
   },
   { key: "alliances", label: "Guilds & Alliances", icon: "shield", group: "Guild", tabs: [{ href: "/dashboard/diplomacy", label: "Guilds & Alliances" }] },
+  { key: "allianceSelf", label: "Alliance Self-Service", icon: "users", group: "Guild", requires: "allianceLeader", tabs: [{ href: "/dashboard/alliance", label: "Alliance Self-Service" }] },
   { key: "ledger", label: "Guild Ledger", icon: "database", group: "Guild", tabs: [{ href: "/dashboard/guild-ledger", label: "Guild Ledger" }] },
   { key: "misfit", label: "Misfit Apps", icon: "radio", group: "Other", tabs: [{ href: "/dashboard/misfit", label: "Companion" }, { href: "/dashboard/replay", label: "Replay" }] },
   { key: "music", label: "Music", icon: "music", group: "Other", tabs: [{ href: "/dashboard/music", label: "Music", feature: "music" }] },
@@ -109,12 +110,13 @@ export const NAV_SECTIONS: NavSection[] = [
 export type Viewer = {
   admin: boolean;
   pbManager: boolean;
+  allianceLeader?: boolean;
   featureFlags: Record<string, boolean | undefined>;
   season: "christmas" | null;
 };
 
 const allowed = (requires: Requirement | undefined, v: Viewer) =>
-  !requires || (requires === "admin" ? v.admin : v.pbManager || v.admin);
+  !requires || (requires === "admin" ? v.admin : requires === "allianceLeader" ? Boolean(v.allianceLeader) : v.pbManager || v.admin);
 
 export function tabMatches(tab: NavTab, pathname: string) {
   const prefixes = [tab.href, ...(tab.match ?? [])];
