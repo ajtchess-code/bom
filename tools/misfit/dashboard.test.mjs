@@ -6,7 +6,7 @@ import {runInNewContext} from 'node:vm';
 import {createHash,randomBytes} from 'node:crypto';
 const path=new URL('../../apps/dashboard/app/api/misfit/[action]/route.ts',import.meta.url);
 const values=new Map();
-let message,sweep,clockOffset=0;
+let message,sweep,clockOffset=0,engineState='ready';
 class Redis {
  duplicate(){return this;}
  on(event,cb){if(event==='message')message=cb;}
@@ -23,7 +23,7 @@ let user=null,guest=false;
 const handler=runInNewContext(stripTypeScriptTypes(readFileSync(path,'utf8'),{mode:'transform'})
  .replace(/^import .*$/gm,'').replaceAll('export ','')+'\nPOST',{
  Redis,Date:{now:()=>Date.now()+clockOffset},setInterval:cb=>{sweep=cb;return {unref(){}};},process:{env:{MISFIT_LOCAL_TOKEN:'fake',MISFIT_LOCAL_PORT:'4167',REDIS_URL:'mock',DISCORD_GUILD_ID:'123',INTERNAL_API_TOKEN:'test',PUBLIC_DASHBOARD_URL:origin}},
- fetch:async(url,opts)=>url==='http://127.0.0.1:4167/status'?new Response('ready',{status:opts.headers.Authorization==='Bearer fake'?200:401}):Response.json({access:{},guestOnly:guest}),getSession:async()=>user,createHash,randomBytes,Response,AbortSignal,URL
+ fetch:async(url,opts)=>url==='http://127.0.0.1:4167/status'?new Response(engineState,{status:opts.headers.Authorization==='Bearer fake'?200:401}):Response.json({access:{},guestOnly:guest}),getSession:async()=>user,createHash,randomBytes,Response,AbortSignal,URL
 });
 async function call(action,body,from=origin){
  const data=typeof body==='string'?body:JSON.stringify(body);
@@ -135,4 +135,14 @@ test('voice sharing defaults on and language changes preserve an exclusion',asyn
  await call('save',{lang:'es',roles:[],speak:true,voiceChanged:true});
  assert.equal((await load()).pref.speak,true);
  assert.equal((await call('save',{lang:'de',roles:[]})).status,400);
+});
+
+test('dashboard distinguishes working WebAssembly from a startup failure',async()=>{
+ user={id:'92'};guest=false;
+ try{
+  engineState='ready-wasm';
+  assert.match((await (await call('provider',{})).json()).message,/WebAssembly/);
+  engineState='failed';
+  assert.match((await (await call('provider',{})).json()).message,/failed/);
+ }finally{engineState='ready';}
 });

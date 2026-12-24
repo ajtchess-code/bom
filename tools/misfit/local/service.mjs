@@ -60,7 +60,8 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
    // Leave the main bot, dashboard and music workers room to run.
    const available=process.availableMemory?.();
    if(available&&available<2048*1024*1024){stage('memory');return;}
-   state.infer=await createEngine(stage);stage('ready');
+   state.infer=await createEngine(stage);
+   stage(state.infer.runtime==='wasm'?'ready-wasm':'ready');
   }catch(error){
    stage('failed');
    console.error('[misfit-local] Model startup failed',String(error.message).slice(0,240));

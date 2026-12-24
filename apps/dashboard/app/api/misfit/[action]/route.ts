@@ -144,6 +144,7 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
   const messages:Record<string,string>={
    starting:'Local engine starting.',installing:'Installing local model dependencies.',
    speech:'Loading local Whisper speech recognition.',translation:'Loading local translation model.',
+   'ready-wasm':'Local speech and translation models passed startup checks using WebAssembly. Try the voice test.',
    checking:'Running local model checks.',ready:'Local speech and translation models passed startup checks. Try the voice test.',
    memory:'Less than 2 GiB was free at model startup. Free memory before restarting Misfit.',
    failed:'Local model setup failed. Check the misfit-local startup log.'
