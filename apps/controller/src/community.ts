@@ -52,7 +52,7 @@ export async function applyCorrection(id:string){
  if(r.source_id.startsWith('article:')){
   const article=(await c.query('SELECT * FROM wiki_articles WHERE id=$1 AND guild_id=$2 FOR UPDATE',[r.source_id.slice(8),guildId])).rows[0];
   if(!article||digest(article.content)!==r.source_revision)throw new Error('Source changed; correction needs a fresh review.');
-  await c.query(`INSERT INTO wiki_article_revisions(id,article_id,guild_id,title,category,summary,content,tags,status,edited_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[randomUUID(),article.id,guildId,article.title,article.category,article.summary,article.content,article.tags,article.status,r.reviewed_by]);
+  await c.query(`INSERT INTO wiki_article_revisions(id,article_id,guild_id,title,category,summary,content,tags,status,edited_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,[randomUUID(),article.id,guildId,article.title,article.category,article.summary,article.content,JSON.stringify(article.tags??[]),article.status,r.reviewed_by]);
   await c.query('UPDATE wiki_articles SET content=$3,updated_by=$4,updated_at=now() WHERE id=$1 AND guild_id=$2',[article.id,guildId,r.new_content,r.reviewed_by]);
  }else{
   // Live settings and executable code are never silently rewritten from chat.

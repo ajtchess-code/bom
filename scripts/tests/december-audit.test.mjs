@@ -101,3 +101,31 @@ test('failed command registration is retried without stopping startup',async()=>
  waits[1][0]();await new Promise(r=>setImmediate(r));assert.equal(calls,3);assert.equal(waits.length,2);
  assert.doesNotMatch(code,/await syncCommands\(\);\s*startEphemeralJanitor/);
 });
+
+test('an officer can approve or decline a custom role and an interrupted decision returns to the queue',async()=>{
+ const code=await source('apps/api/src/membership.ts'),pg=new PGlite();
+ try{
+  await pg.exec('CREATE TABLE member_custom_roles(guild_id text)');
+  const base=await source('packages/db/migrations/016_membership_systems.sql');
+  await pg.exec(between(base,'CREATE TABLE IF NOT EXISTS custom_role_requests (',';')+';');
+  await pg.exec(between(base,'CREATE UNIQUE INDEX IF NOT EXISTS custom_role_one_pending_idx',';')+';');
+  const claim=code.match(/`(UPDATE custom_role_requests SET status='PROCESSING'[^`]+)`/)[1];
+  const id='11111111-1111-4111-8111-111111111111';
+  await pg.query("INSERT INTO custom_role_requests(id,guild_id,user_id,requested_name) VALUES($1,'g','u','Captain')",[id]);
+  await assert.rejects(pg.query(claim,['g',id]),/violates check constraint/,'the original schema is what broke it');
+  const migration=await source('packages/db/migrations/187_custom_role_processing.sql');
+  await pg.exec(migration);await pg.exec(migration);
+  assert.equal((await pg.query(claim,['g',id])).rows.length,1);
+  assert.equal((await pg.query(claim,['g',id])).rows.length,0,'a second officer cannot claim it');
+  const recover=code.match(/`(UPDATE custom_role_requests r SET status='PENDING'[^`]+)`/)[1];
+  const status=async()=>(await pg.query('SELECT status FROM custom_role_requests WHERE id=$1',[id])).rows[0].status;
+  await pg.query(recover,['g']);assert.equal(await status(),'PROCESSING');
+  await pg.query("UPDATE custom_role_requests SET updated_at=now()-interval '6 minutes'");
+  await pg.query(recover,['g']);assert.equal(await status(),'PENDING');
+ }finally{await pg.close();}
+});
+
+test('approved article corrections store tags as JSON',async()=>{
+ const code=await source('apps/controller/src/community.ts');
+ assert.match(code,/article\.content,JSON\.stringify\(article\.tags\?\?\[\]\),article\.status/);
+});
