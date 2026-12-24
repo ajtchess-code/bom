@@ -122,7 +122,8 @@ jobs:
         with: { name: windows-pictures, path: tools/replay/shots, if-no-files-found: ignore }
       - name: Record a window on Windows
         if: runner.os == 'Windows'
-        run: RUST_BACKTRACE=1 WAIT=60 ./selftest.sh target/release/misfit-replay.exe vendor/ffmpeg.exe vendor/test/ffplay.exe
+        # There is no graphics card here, so this replaces only the picture source. Sound, encoding and clips are the real ones.
+        run: MISFIT_REPLAY_TEST_CAPTURE=1 RUST_BACKTRACE=1 WAIT=60 ./selftest.sh target/release/misfit-replay.exe vendor/ffmpeg.exe vendor/test/ffplay.exe
       - name: Record a window on Linux
         if: runner.os == 'Linux'
         run: |
