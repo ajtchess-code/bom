@@ -48,7 +48,7 @@ export async function receive(endpoint,guild,bot,WebSocket,onFailure,allowed){
   if(!allowed(p.id))return;
   if(!speaking.users.has(p.id)){speaking.users.add(p.id);speaking.emit('start',p.id);}
   clearTimeout(timers.get(p.id));
-  timers.set(p.id,setTimeout(()=>finish(p.id),850).unref());
+  timers.set(p.id,setTimeout(()=>finish(p.id),380).unref());
   if(p.op===3)streams.get(p.id)?.write(p.data);
  });
  return {destroy,receiver:{speaking,subscribe(id){

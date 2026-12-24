@@ -11,7 +11,7 @@ export function service(secret,state){
   busy=true;
   try{
    while(queue.length){
-    const {bytes,targets,reply,expires,isText,spoken}=queue.shift();
+    const {bytes,targets,reply,expires,isText,spoken,stream}=queue.shift();
     if(reply.destroyed)continue;
     if(Date.now()>expires){reply.writeHead(429).end();continue;}
     try{
@@ -23,9 +23,20 @@ export function service(secret,state){
      const audio=new Float32Array(bytes.length/2);
      for(let i=0;i<audio.length;i++)audio[i]=bytes.readInt16LE(i*2)/32768;
      if(!audio.some(sample=>Math.abs(sample)>0.001)){reply.end('{}');continue;}
-     const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+6000,spoken);
-     if(!reply.destroyed)reply.end(JSON.stringify(result));
-    }catch{reply.writeHead(500).end();}
+     const sent=new Set();
+     function emit(lang,value){
+      if(!stream||reply.destroyed||sent.has(lang)||!targets.includes(lang))return;
+      sent.add(lang);
+      if(!reply.headersSent)reply.setHeader('Content-Type','application/x-ndjson');
+      reply.write(JSON.stringify({[lang]:value})+'\n');
+     }
+     const result=await state.infer(audio,targets,()=>reply.destroyed||Date.now()>expires+6000,spoken,stream?emit:undefined);
+     if(reply.destroyed)continue;
+     if(stream){
+      for(const lang of targets)emit(lang,result[lang]??'');
+      reply.end();
+     }else reply.end(JSON.stringify(result));
+    }catch{if(reply.headersSent)reply.destroy();else if(!reply.destroyed)reply.writeHead(500).end();}
    }
   }finally{busy=false;}
  }
@@ -46,7 +57,8 @@ export function service(secret,state){
    const chunks=[];
    for await(const chunk of req)chunks.push(chunk);
    if(queue.length>=5)return res.writeHead(429).end();
-   queue.push({isText,spoken,bytes:Buffer.concat(chunks),targets,reply:res,expires:Date.now()+3500});
+   const stream=!isText&&req.headers.accept==='application/x-ndjson';
+   queue.push({isText,stream,spoken,bytes:Buffer.concat(chunks),targets,reply:res,expires:Date.now()+3500});
    void drain();
   }catch{res.destroy();}
  });

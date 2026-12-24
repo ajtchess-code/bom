@@ -55,3 +55,23 @@ test('discard cancelled and very short audio and bound continuous chunks',async(
  assert.equal(line,'Turn');assert.equal(calls,1);
  delete process.env.MISFIT_LOCAL_TOKEN;delete process.env.MISFIT_LOCAL_PORT;
 });
+test('Korean caption is delivered before a second language finishes decoding',{timeout:3000},async t=>{
+ let release;
+ const wait=new Promise(done=>{release=done;});
+ const infer=async(audio,targets,cancel,src,emit)=>{
+  emit('ko','내 말 들려?');
+  await wait;
+  return {ko:'내 말 들려?',es:'¿Me oyes?'};
+ };
+ const server=service('stream-key',{stage:'ready',infer});
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ process.env.MISFIT_LOCAL_TOKEN='stream-key';process.env.MISFIT_LOCAL_PORT=String(server.address().port);
+ t.after(()=>{release();server.close();delete process.env.MISFIT_LOCAL_TOKEN;delete process.env.MISFIT_LOCAL_PORT;});
+ const packet=Buffer.alloc(96000,3),seen=[];
+ const results=['es','ko'].map(lang=>new Promise((resolve,reject)=>{
+  const stream=speech(lang,text=>{seen.push(text);resolve(text);},reject);
+  stream.send(packet);stream.finish();
+ }));
+ await results[1];assert.deepEqual(seen,['내 말 들려?']);
+ release();await results[0];assert.deepEqual(seen,['내 말 들려?','¿Me oyes?']);
+});

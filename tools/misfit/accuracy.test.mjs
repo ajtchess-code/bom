@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {languagePrefix} from './local/engine.mjs';
-import {render,sourceOf} from './local/battle.mjs';
+import {render,sourceOf,numbersMatch} from './local/battle.mjs';
 import {plan,frame} from './core.mjs';
 import {downsample,speech} from './speech.mjs';
 
@@ -59,7 +59,49 @@ test('speech requests end on a pause and include the speaker language',async t=>
  for(let i=0;i<80;i++)stream.send(Buffer.alloc(1920,3));
  for(let i=0;i<6;i++)stream.send(Buffer.alloc(1920));
  await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(calls.length,0,'a brief hesitation must not split a sentence');
+ for(let i=0;i<6;i++)stream.send(Buffer.alloc(1920));
+ await new Promise(resolve=>setImmediate(resolve));
  assert.equal(calls.length,1);
  assert.equal(calls[0].headers['X-Spoken-Language'],'en');
- assert.equal(calls[0].body.length,86*640);stream.stop();
+ assert.equal(calls[0].body.length,92*640);stream.stop();
+});
+
+import {routeTranslation} from './local/korean.mjs';
+test('English clauses stay together for conversational Korean in speech and text',async()=>{
+ const source='If they come closer, do not leave until I tell you.';
+ const seen=[];
+ const route=routeTranslation(async()=>[{translation_text:'fallback'}],async text=>{
+  seen.push(text);return '그들이 가까이 오면, 내가 말해 줄 때까지 떠나지 마라.';
+ });
+ for(const spoken of [undefined,'en']){
+  const result=await render(source,'ko',route,()=> 'en',()=>false,spoken);
+  assert.match(result,/때까지/);
+ }
+ assert.deepEqual(seen,[source,source]);
+ for(const [src_lang,tgt_lang] of [['en','es'],['en','ru'],['ru','ko'],['ko','en']]){
+  assert.equal((await route(source,{src_lang,tgt_lang}))[0].translation_text,'fallback');
+ }
+ assert.equal(seen.length,2);
+});
+test('Korean fallback handles unusable output and keeps numeric safeguards',async()=>{
+ const fallback=async()=>[{translation_text:'다시 해봐.'}];
+ for(const invalid of [async()=>'',async()=>'Hi',async()=>{throw Error('test');}]){
+  assert.equal(await render('Try again.','ko',routeTranslation(fallback,invalid),()=> 'en',()=>false),'다시 해봐.');
+ }
+ assert(numbersMatch('I will be there in five minutes.','5분 후에 올게','en'));
+ assert(!numbersMatch('I will be there in five minutes.','3분 후에 올게','en'));
+ assert(!numbersMatch('Turn 275 in five minutes','5분 후 75','en'));
+});
+test('continuous speech splits at the latest gap without dropping trailing words',async t=>{
+ process.env.MISFIT_LOCAL_TOKEN='test';process.env.MISFIT_LOCAL_PORT='4167';
+ t.after(()=>{delete process.env.MISFIT_LOCAL_TOKEN;delete process.env.MISFIT_LOCAL_PORT;});
+ const batches=[];
+ const stream=speech('ko',()=>{},assert.fail,async(url,opts)=>{
+  batches.push(opts.body.length/640);return Response.json({ko:'좋아'});
+ },'en');
+ for(let i=0;i<150;i++)stream.send(Buffer.alloc(1920,i>=110&&i<115?0:3));
+ stream.finish();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(batches,[115,35]);
 });
