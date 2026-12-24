@@ -1,5 +1,4 @@
 /** Screenshot-confirmed daily rewards and user-supplied market valuations. */
-export const EVENT_DAILY_REWARDS=[{days:3,reward:'150 coins'},{days:5,reward:'Ghost Pirate decal'},{days:7,reward:'Personal Island decoration'},{days:9,reward:'14-day Captain’s Seal; 200 Coins instead if 30+ premium days remain at claim time'},{days:12,reward:'400 Lollipops'}];
 export const EVENT_CRAFT_RESOURCES=[{key:'battleMarks',label:'Battle Marks'},{key:'iron',label:'Iron'},{key:'beams',label:'Beams'},{key:'bulkheads',label:'Bulkheads'},{key:'sailcloth',label:'Sailcloth'},{key:'pirateCoins',label:'Pirate Coins'}] as const;
 export type EventCraftCost=Partial<Record<typeof EVENT_CRAFT_RESOURCES[number]['key'],number>>;
 export function validEventCraftCosts(value:unknown):value is EventCraftCost{return Boolean(value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([k,v])=>EVENT_CRAFT_RESOURCES.some(r=>r.key===k)&&Number.isSafeInteger(v)&&Number(v)>=0&&Number(v)<=1000000000));}

@@ -601,11 +601,6 @@ export async function handleMembershipInteraction(interaction:any){
   return false;
 }
 
-/** Compatibility with controller entrypoint revisions that call these helpers. */
-export async function maintainDeskOrderForChannel(...args:any[]):Promise<void>{
- const client=args.find(x=>x?.guilds&&x?.channels)??latestClient;
- if(client)scheduleConsoleMove(client,1000);
-}
 
 export async function refreshMembershipSurfaces(...args:any[]):Promise<void>{
   const client=args.find(x=>x?.guilds?.cache)||latestClient;

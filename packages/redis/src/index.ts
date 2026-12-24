@@ -199,7 +199,6 @@ export async function streamTailId(stream:string):Promise<string>{
 export const keys={
   roomState:(roomId:string)=>`music:room:${roomId}:state`,
   roomQueue:(roomId:string)=>`music:room:${roomId}:queue`,
-  roomSessionHistory:(roomId:string)=>`music:room:${roomId}:session-history`,
   roomWorker:(roomId:string)=>`music:room:${roomId}:worker`,
   workerHeartbeat:(workerId:string)=>`music:worker:${workerId}:heartbeat`,
   workerLease:(workerId:string)=>`music:worker:${workerId}:lease`,
@@ -220,6 +219,10 @@ export async function publishEvent(event:WorkerEvent){const p=JSON.stringify(eve
 export async function setRoomState(roomId:string,state:RoomRuntimeState){await redis.set(keys.roomState(roomId),JSON.stringify(state));await redis.publish(`music:room:${roomId}:live`,JSON.stringify(state));}
 export async function getRoomState(roomId:string):Promise<RoomRuntimeState>{const raw=await redis.get(keys.roomState(roomId));return raw?JSON.parse(raw):{status:"IDLE",updatedAt:Date.now()};}
 export async function enqueue(item:QueueItem){await redis.rpush(keys.roomQueue(item.roomId),JSON.stringify(item));}
+/** Add several songs at once, so they keep their order. */
+export async function enqueueAll(roomId:string,items:QueueItem[]){if(items.length)await redis.rpush(keys.roomQueue(roomId),...items.map(i=>JSON.stringify(i)));}
+/** Put a song that could not start back where it was: first in line. */
+export async function requeueFirst(item:QueueItem){await redis.lpush(keys.roomQueue(item.roomId),JSON.stringify(item));}
 /** Swap a room's whole queue in one transaction. */
 export async function replaceQueue(roomId:string,items:QueueItem[]){
   const key=keys.roomQueue(roomId);

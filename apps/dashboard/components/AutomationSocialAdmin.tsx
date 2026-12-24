@@ -84,27 +84,6 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
   const [data, setData] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [voice, setVoice] = useState<any>({
-    creatorChannelId: "",
-    categoryId: null,
-    enabled: true,
-    nameTemplate: "{displayName}'s Room",
-    numberStyle: "NONE",
-    bitrate: 384000,
-    userLimit: 0,
-    visibility: "PRIVATE",
-    allowedRoleIds: [],
-    managerRoleIds: [],
-    positionAboveChannelId: null,
-    deniedRoleIds: [],
-    ownerCanManage: true,
-    deleteDelaySeconds: 10,
-    clonePermissions: true,
-    linkedTextChannel: false,
-    textNameTemplate: "{displayName}-room",
-    waitingRoom: false,
-    waitingNameTemplate: "{displayName}'s Waiting Room",
-  });
   const [channel, setChannel] = useState<any>({
     channelId: "",
     enabled: true,
@@ -149,14 +128,6 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
   const browserOrigin =
     typeof window !== "undefined" ? window.location.origin : "https://dashboard.bandofmisfits.org";
 
-  const numberSample =
-    voice.numberStyle === "SUPERSCRIPT"
-      ? "¹"
-      : voice.numberStyle === "PAD2"
-        ? "01"
-        : voice.numberStyle === "STANDARD"
-          ? "1"
-          : "";
   async function refresh() {
     const r = await api("/api/internal/admin/automations/summary");
     if (!r.ok) {
@@ -165,11 +136,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
     }
     const j = await r.json();
     setData(j);
-    setVoice((v: any) => ({
-      ...v,
-      creatorChannelId: v.creatorChannelId || j.context?.voiceChannels?.[0]?.id || "",
-      categoryId: v.categoryId ?? j.context?.categories?.[0]?.id ?? null,
-    }));
+
     setChannel((v: any) => ({ ...v, channelId: v.channelId || j.context?.textChannels?.[0]?.id || "" }));
     setFeed((v: any) => ({
       ...v,

@@ -1,7 +1,6 @@
 "use client";
 // Membership settings and the approval queues (Admin > Membership).
 import { useEffect, useState } from "react";
-import CommandIcon from "./CommandIcon";
 import DiscordPreview from "./DiscordPreview";
 import { SaveBar } from "./DesignSystem";
 import DiscordOptionsSelect from "./DiscordOptionsSelect";

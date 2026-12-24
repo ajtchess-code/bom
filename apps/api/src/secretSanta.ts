@@ -568,7 +568,6 @@ export function registerSecretSantaRoutes(
   app.post("/v1/secret-santa/admin/events/:eventId/match", async (req: any, reply: any) => {
     if (!(await requireAdmin(req, reply))) return;
     const id = String(req.params.eventId);
-    const uid = userId(req);
     const client = await pool.connect();
     let matchedCount = 0;
     try {
@@ -644,7 +643,6 @@ export function registerSecretSantaRoutes(
   app.post("/v1/secret-santa/admin/events/:eventId/reveal", async (req: any, reply: any) => {
     if (!(await requireAdmin(req, reply))) return;
     const id = String(req.params.eventId);
-    const uid = userId(req);
     const res = await db.query(
       `UPDATE secret_santa_events SET status='REVEALED', revealed_at=NOW(), updated_at=NOW()
        WHERE guild_id=$1 AND id=$2 AND status='MATCHED' RETURNING id`,

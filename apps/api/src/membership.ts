@@ -13,7 +13,6 @@ import {collapseDuplicateLeadingTags,nicknameBase,proposedNickname} from './pref
 const token=process.env.DISCORD_BOT_TOKEN??'';
 const apiBase='https://discord.com/api/v10';
 const botHeaders={Authorization:`Bot ${token}`};
-const dashboard=(process.env.PUBLIC_DASHBOARD_URL??process.env.DASHBOARD_PUBLIC_URL??'https://dashboard.bandofmisfits.org').replace(/\/$/,'');
 
 function json<T=any>(v:any,fallback:T):T{if(v==null)return fallback;try{return typeof v==='string'?JSON.parse(v):v;}catch{return fallback;}}
 function colorInt(v:any){const s=String(v??'').trim().replace(/^#/,'');if(!/^[0-9a-f]{6}$/i.test(s))return null;return parseInt(s,16);}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { emitToast, usePersistedState } from "@/lib/dashboardQoL";
 
@@ -113,11 +113,15 @@ export default function FeedbackDashboard({ initial }: { initial: any }) {
       }));
     }
   }, [query]);
+  const linked = useRef<string | null>(null);
   useEffect(() => {
     const id = query.get("item");
     if (!id) return;
     const item = [...(data?.items ?? []), ...(data?.mine ?? [])].find((x: any) => String(x.id) === id);
-    if (item && !selected) void openItem(item);
+    // Once per link, so a report that was closed doesn't open again when the list reloads.
+    if (!item || linked.current === id) return;
+    linked.current = id;
+    void openItem(item);
   }, [query, data]);
   useEffect(() => {
     if (!form || form === "FEEDBACK" || draft.title.trim().length < 4) {

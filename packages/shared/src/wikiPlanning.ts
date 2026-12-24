@@ -2,12 +2,6 @@
 export function availableRecipes(recipes:any[],guild=false,location='all'){
   return recipes.filter(r=>(guild||r.AnnotationKey!=='guild')&&(location==='all'||(location==='island'?r.Context==='Personal island workshop':r.Context!=='Personal island workshop')));
 }
-export function rankedValue(raw:unknown,index:number){
-  const parts=String(raw??'').split('|');
-  const text=parts.length===1?parts[0]:parts[index];
-  if(!text||!/^\d+(?:\.\d+)?$/.test(text))return null;
-  return Number(text);
-}
 export function weaponRange(weapon:any,ammo:any,index=0,percent=0,flat=0){
   const parts=String(weapon.Distance??'').split('|'),text=parts.length===1?parts[0]:parts[index];
   const match=text?.match(/^(\d+(?:\.\d+)?)(?:-(\d+(?:\.\d+)?))?$/);

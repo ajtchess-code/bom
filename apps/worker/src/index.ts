@@ -3,7 +3,7 @@ import {getOrJoinVoicePlayer,isCurrentPlayerEvent} from './voiceSession.js';
 import { ActivityType, Client, GatewayIntentBits } from "discord.js";
 import { Connectors, Shoukaku } from "shoukaku";
 import { randomUUID } from "node:crypto";
-import { redis, redisSub, keys, publishEvent, enqueue, streamTailId } from "@bom/redis";
+import { redis, redisSub, keys, publishEvent, enqueueAll, streamTailId } from "@bom/redis";
 import { FILTER_PRESETS, WorkerCommand, type TrackInfo, type QueueItem } from "@bom/shared";
 import { resolveSmart, resolverSettingsFromEnv, resolverSettingsFromRow } from "./resolver.js";
 // A rejected background promise (Discord event handler, timer, cache refresh) must not take
@@ -42,7 +42,6 @@ function parseLavalinkAddress(value:string){
   return {url:raw.replace(/\/$/,""),secure:secureEnv,restBase:`${secureEnv?"https":"http"}://${raw.replace(/\/$/,"")}`};
 }
 const lavalink=parseLavalinkEndpoint(lavalinkConfigured);
-const secure=lavalink.secure;
 const lavalinkEndpoints=[lavalink,...lavalinkSecondary.map(parseLavalinkEndpoint)];
 
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildVoiceStates]});
@@ -213,7 +212,6 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     if(runtime&&runtime.roomId!==cmd.roomId)return;
     const shardId=client.guilds.cache.get(guildId)?.shardId??0;
     const nodes=[...(shoukaku as any).nodes?.values?.()??[]];
-    const isNodeConnected=(n:any)=>Boolean(n&&(n.state===1||n.state===2||n.state==="CONNECTED"||readyNodes.has(n.name)));
     const connectedNodes=audioServers.rank(nodes);
     const node:any=connectedNodes[0]??(shoukaku as any).nodes?.get?.("primary")??nodes[0];
     if(!node)throw new Error("Lavalink node is not ready");
@@ -267,11 +265,11 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
         for(let i=0;i<resolved.remainder.length;i+=CHUNK){
           if(runtime?.requestId!==cmd.requestId)break;
           const batch=resolved.remainder.slice(i,i+CHUNK);
-          await Promise.all(batch.map(t=>{
+          await enqueueAll(cmd.roomId,batch.map(t=>{
             const inf=toInfo(t);
             const item:QueueItem={requestId:randomUUID(),roomId:cmd.roomId,guildId:cmd.guildId,voiceChannelId:cmd.voiceChannelId,query:`${inf.author} ${inf.title}`,display:`${inf.author} — ${inf.title}`,encoded:t.encoded,trackInfo:inf,requesterId:cmd.requesterId,requestedAt:Date.now(),traceId:cmd.traceId,source:"PLAYLIST",surface:(cmd as any).surface??"DISCORD",originalQuery:(cmd as any).originalQuery??cmd.query};
             queuedCount++;
-            return enqueue(item);
+            return item;
           }));
         }
         diag("music-queue","playlist remainder queued",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,queued:queuedCount});

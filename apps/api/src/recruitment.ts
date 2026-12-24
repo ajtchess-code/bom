@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {db,many,oneOrNone,finishApplication,pool} from '@bom/db';
+import {db,many,oneOrNone,finishApplication} from '@bom/db';
 import {messageText} from '@bom/shared';
 import {discordAccess,discordContext,hasDashboardAdminAccess} from './authz.js';
 
@@ -8,12 +8,7 @@ const token=process.env.DISCORD_BOT_TOKEN??'';
 const apiBase='https://discord.com/api/v10';
 const botHeaders={Authorization:`Bot ${token}`};
 
-const VOUCH_ROLE=process.env.VOUCH_ROLE_ID||'1279444726277341184';
-// Members who can vouch may read an application, but not write, react or start threads in it.
-const VOUCH_ALLOW=String(1024+65536),VOUCH_DENY=String(64+2048+2**35+2**36+2**38);
-
 function json<T=any>(v:any,fallback:T):T{if(v==null)return fallback;try{return typeof v==='string'?JSON.parse(v):v;}catch{return fallback;}}
-function clean(v:any,max=2000){return String(v??'').trim().slice(0,max);}
 async function discord(path:string,init:RequestInit={}){const headers=new Headers(botHeaders);if(init.body&&!headers.has('content-type'))headers.set('content-type','application/json');const r=await fetch(`${apiBase}${path}`,{...init,headers,signal:AbortSignal.timeout(15_000)});const text=await r.text();let body:any=null;try{body=text?JSON.parse(text):null;}catch{body=text;}if(!r.ok){const e:any=new Error(body?.message??`Discord request failed (${r.status})`);e.status=r.status;e.body=body;throw e;}return body;}
 
 async function settings(guildId:string){await db.query(`INSERT INTO recruitment_settings(guild_id) VALUES($1) ON CONFLICT DO NOTHING`,[guildId]);await seedResponses(guildId);return oneOrNone<any>(`SELECT * FROM recruitment_settings WHERE guild_id=$1`,[guildId]);}

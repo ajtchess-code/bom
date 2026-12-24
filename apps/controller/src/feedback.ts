@@ -1,17 +1,12 @@
 import {coalesce} from './coalesce.js';
 import {sendBotDm} from './dmDelivery.js';
-import {randomUUID} from "node:crypto";
-import {readFile,readdir} from "node:fs/promises";
-import {dirname,join} from "node:path";
-import {fileURLToPath} from "node:url";
 import {
-  ActionRowBuilder,ChannelType,Client,EmbedBuilder,
+  ActionRowBuilder,ChannelType,Client,
   MessageFlags,ModalBuilder,PermissionFlagsBits,SlashCommandBuilder,TextInputBuilder,TextInputStyle
 } from "discord.js";
 import {db,many,oneOrNone} from "@bom/db";
 import {canDiscordDm} from './notifications.js';
 
-const here=dirname(fileURLToPath(import.meta.url));
 const dashboardAdminRoleId=(process.env.DASHBOARD_ADMIN_ROLE_ID??"").trim();
 const dashboardBase=(process.env.PUBLIC_DASHBOARD_URL??"").replace(/\/$/,"");
 const clean=(v:any,max=5000)=>String(v??'').replace(/\0/g,'').trim().slice(0,max);
