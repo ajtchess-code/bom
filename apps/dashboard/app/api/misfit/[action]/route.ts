@@ -48,11 +48,15 @@ async function health(db:Redis,id:string,channel:string|null){
  if(frame)return {active:true,reason:frame.note||'Voice connected'};
  const [failure,...workers]=await db.mget(prefix+'reason:'+id,...Array.from({length:7},(_,i)=>prefix+'worker:'+(i+1)));
  const block=JSON.parse(failure||'{}');
- const reason=!env.SONIOX_API_KEY?.trim()?'Soniox key missing on host':
-  env.MISFIT_ENABLED?.trim()&&!/^(1|true|yes|on)$/i.test(env.MISFIT_ENABLED.trim())?'Misfit disabled on host':
+ const ready=workers.some(x=>x==='idle'||x==='captions'||x==='music');
+ const reason=!ready&&workers.includes('decoder-error')?'Opus self-test failed. Reinstall the Misfit voice dependencies.':
+  !ready&&workers.includes('startup-error')?'Voice worker startup failed. Check the worker extension log.':
+  !ready&&!env.SONIOX_API_KEY?.trim()?'Soniox key missing on host':
+  !ready&&env.MISFIT_ENABLED?.trim()&&!/^(1|true|yes|on)$/i.test(env.MISFIT_ENABLED.trim())?'Misfit disabled on host':
   !workers.some(Boolean)?'No Misfit workers online. Check host startup.':
   !channel?'Join a Discord voice channel':
   block.channel===channel?block.reason:
+  !ready&&workers.includes('occupied')?'Voice workers already connected. Check for stale bot sessions.':
   !workers.includes('idle')?'All available voice bots are busy':'Waiting for voice connection…';
  return {active:false,reason};
 }
@@ -146,7 +150,7 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
    const result=await fetch('https://api.soniox.com/v1/models',{headers:{Authorization:'Bearer '+key},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(6000)});
    if(result.ok){
     const body=await result.json();
-    message=body.models?.some((m:{id:string})=>m.id===(env.MISFIT_MODEL||'stt-rt-v6'))?
+    message=body.models?.some((m:{id:string})=>m.id===(env.MISFIT_MODEL?.trim()||'stt-rt-v6'))?
      'Soniox accepted the key and listed the configured model. Use the voice test to check live captions.':
      'Soniox accepted the key but did not list the configured model.';
    }else message='Soniox model check returned HTTP '+result.status+'. Check the project key, region and access.';

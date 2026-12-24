@@ -1,5 +1,5 @@
 import {joinVoiceChannel,VoiceConnectionStatus,entersState,EndBehaviorType} from '@discordjs/voice';
-import opus from '@discordjs/opus';
+import opus from './decoder.mjs';
 import {randomUUID} from 'node:crypto';
 import {receive} from "./relay.mjs";
 import {shareClaim,shareRenew,shareEnd,plan,rooms,frame,clean,claimScript,renewScript,releaseScript} from './core.mjs';
@@ -13,8 +13,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
  const prefix='misfit:'+guildId+':',lease=keys.workerLease(workerId),limit=Math.min(32,Math.max(1,Number(env.MISFIT_STREAM_LIMIT)||12));
  const listeners=prefix+'listeners';
  let room=null,roleTime=0,retry=0,heartbeat=0;
- const guild=client.guilds.cache.get(guildId);if(!guild)return;
- console.info('[misfit] Worker '+workerId+' ready for voice discovery');
+ const guild=client.guilds.cache.get(guildId);if(!guild){console.warn('[misfit] Worker missing configured guild',workerId);return;}
+ console.info('[misfit] Worker '+workerId+' ready for voice discovery using '+opus.name);
  const seat=prefix+'seat:'+workerId,ready=prefix+'shared:'+workerId;
  const music=()=>shared?.current();
  let closing=false;
@@ -23,6 +23,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   room=null;
   for(const s of r.inputs.values())s.destroy();
   for(const s of r.streams.values())s.stop();
+  for(const s of r.draining.values())s.stop();
+  r.draining.clear();
   r.lines.clear();r.streams.clear();r.jobs.clear();r.byId.clear();
   try{r.voice?.destroy();}catch{}
   if(!r.shared){void db.eval(releaseScript,2,lease,r.key,r.owner).catch(()=>{});return;}
@@ -37,29 +39,46 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   })().catch(()=>console.warn('[misfit] Session cleanup deferred to lease expiry')).finally(()=>{closing=false;});
  }
  function subscribe(r,id){
-  if(r.channel.members.get(id)?.user?.bot!==false||room!==r||r.inputs.has(id)||!r.jobs.size)return;
-  if(!r.byId.has(id))return;
+  if(room!==r||r.inputs.has(id)||!r.byId.has(id))return;
+  if(r.channel.members.get(id)?.user?.bot!==false)return;
   const input=r.voice.receiver.subscribe(id,{end:{behavior:EndBehaviorType.AfterInactivity,duration:780}});
   r.inputs.set(id,input);
   let decoder;
-  try{decoder=new opus.OpusEncoder(48000,1);}
-  catch{r.inputs.delete(id);input.destroy();r.warning='Audio decoder unavailable';r.warnUntil=Date.now()+8000;return;}
   function end(){
+   decoder?.delete?.();decoder=undefined;
    if(r.inputs.get(id)!==input)return;
    r.inputs.delete(id);
    for(const [key,s] of r.streams)if(key.startsWith(id+'/')&&!s.ending){s.ending=true;s.finish();}
   }
-  input.once('close',end);input.once('end',end);input.on('error',end);
+  input.once('close',end);input.once('end',end);input.on('error',()=>{
+   r.warning='Discord audio receive error · Check DAVE';r.warnUntil=Date.now()+8000;end();
+  });
   input.on('data',packet=>{
    if(room!==r||Date.now()>r.valid||!client.isReady()||guild.members.me?.voice.channelId!==r.channel.id)return;
-   const speaker=r.channel.members.get(id);if(speaker?.user?.bot!==false)return;
+   const speaker=guild.members.cache?.get(id)??r.channel.members.get(id);
+   if(speaker?.user?.bot!==false||guild.voiceStates.cache.get(id)?.channel?.id!==r.channel.id)return;
+   if(!r.byId.has(id))return;
+   if(!decoder){
+    try{decoder=new opus.OpusEncoder(48000,1);}
+    catch{r.warning='Audio decoder unavailable';r.warnUntil=Date.now()+8000;return;}
+   }
    let pcm;
    for(const j of r.byId.get(id)||[]){
-    if(![...j.targets.keys()].some(uid=>r.channel.members.has(uid)))continue;
+    if(![...j.targets.keys()].some(uid=>guild.voiceStates.cache.get(uid)?.channel?.id===r.channel.id))continue;
     let stream=r.streams.get(j.key);
     if(!stream||stream.closed||stream.ending){
      if(Date.now()<r.backoff)continue;
-     if(stream)stream.stop();
+     // A speaker can resume while the previous utterance still has final tokens in flight.
+     if(stream?.ending&&!stream.closed){
+      r.draining.get(j.key)?.stop();
+      r.draining.set(j.key,stream);
+     }
+     r.streams.delete(j.key);
+     for(const [key,s] of r.draining)if(s.closed)r.draining.delete(key);
+     if(r.streams.size+r.draining.size>=limit&&r.draining.size){
+      const [key,old]=r.draining.entries().next().value;
+      old.stop();r.draining.delete(key);
+     }
      for(const [key,s] of r.streams)if(s.closed)r.streams.delete(key);
      if(r.streams.size>=limit){
       const worst=[...r.streams.entries()].sort((a,b)=>b[1].priority-a[1].priority)[0];
@@ -68,13 +87,19 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
       worst[1].stop();r.streams.delete(worst[0]);
      }
      try{
+      const sequence=++r.sequence;
       stream=speech(j.lang,text=>{
-       if(room===r&&r.streams.get(j.key)===stream&&r.jobs.has(j.key))r.lines.set(j.key,{text,at:Date.now()});
-      },(code)=>{r.warning=code?'Soniox error '+code:'Translation service unavailable';r.warnUntil=r.backoff=Date.now()+7000;});
+       if(room!==r||!r.jobs.has(j.key)||!text.trim())return;
+       if(r.streams.get(j.key)!==stream&&r.draining.get(j.key)!==stream)return;
+       if((r.lines.get(j.key)?.sequence??0)<=sequence)r.lines.set(j.key,{text,at:Date.now(),sequence});
+      },(code)=>{
+       if(room!==r||r.streams.get(j.key)!==stream)return;
+       r.warning=code===401||code===403?'Soniox rejected access · Check key and region':
+        code===429?'Soniox rate or concurrency limit':code?'Soniox error '+code:'Soniox connection lost';r.warnUntil=r.backoff=Date.now()+7000;});
       stream.priority=j.priority;r.streams.set(j.key,stream);
      }catch{r.warning='Unable to open translation stream';r.warnUntil=r.backoff=Date.now()+5000;continue;}
     }
-    try{pcm??=decoder.decode(packet);stream.send(pcm);}catch{r.warning='Voice packet lost';r.warnUntil=Date.now()+2000;}
+    try{pcm??=decoder.decode(packet);stream.send(pcm);stream.lastAudio=Date.now();}catch{r.warning='Voice packet lost';r.warnUntil=Date.now()+2000;}
    }
   });
  }
@@ -94,10 +119,12 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   if(useShared){
    if(!await db.eval(shareClaim,5,lease,key,seat,quarantine,'music:voice-room:'+channel.id,owner,active?.roomId||'',workerId))return false;
   }else if(!await db.eval(claimScript,3,lease,key,quarantine,owner))return false;
-  const r=room={shared:useShared,channel,key,owner,streams:new Map(),inputs:new Map(),lines:new Map(),jobs:new Map(),byId:new Map(),valid:0,backoff:0};
+  const r=room={shared:useShared,channel,key,owner,streams:new Map(),draining:new Map(),sequence:0,inputs:new Map(),lines:new Map(),jobs:new Map(),byId:new Map(),valid:0,backoff:0};
   if((!active&&(busy()||guild.members.me?.voice.channelId))||!stillWanted()){close(r);return false;}
+  let announced=false;
   try{
    await channel.send({content:'**Misfit** is joining for live captions. Only opted-in speakers are sent to Soniox for translation. Change consent at https://dashboard.bandofmisfits.org/dashboard/misfit',allowedMentions:{parse:[]}});
+   announced=true;
    if(room!==r||(!useShared&&(!await db.eval(renewScript,2,lease,key,owner)||busy())))throw Error();
    if(!stillWanted()){close(r);return false;}
    if(useShared){
@@ -121,7 +148,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   }catch{
    if(useShared)await db.set(fallback,'1','EX',120).catch(()=>{});
    close(r);retry=Date.now()+15000;
-   for(const id of viewers)await db.set(prefix+'reason:'+id,JSON.stringify({channel:channel.id,reason:'Voice connection failed. Check permissions and DAVE.'}),'EX',12);
+   for(const id of viewers)await db.set(prefix+'reason:'+id,JSON.stringify({channel:channel.id,reason:announced?'Voice connection failed. Check permissions and DAVE.':'Bot could not post the voice disclosure. Check Send Messages.'}),'EX',12);
    console.warn('[misfit] Check voice permissions, channel notices, DAVE and connectivity for worker',workerId);
    return false;
   }
@@ -131,7 +158,7 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   if(!client.isReady()){if(room)close(room);return;}
   if(now>=heartbeat){
    heartbeat=now+5000;
-   await db.set(prefix+'worker:'+workerId,busy()?'music':room?'captions':'idle','EX',16);
+   await db.set(prefix+'worker:'+workerId,room?'captions':busy()?'music':guild.members.me?.voice.channelId?'occupied':'idle','EX',16);
   }
   if(closing)return;
   if(busy()&&!shared){if(room)close(room);return;}
@@ -152,7 +179,8 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
     const reason=c.type!==2?'Join a regular voice channel':
      allow.size&&!allow.has(c.id)?'Channel excluded by server settings':
      !c.permissionsFor(client.user)?.has(['ViewChannel','Connect','SendMessages'])?'Bot needs View Channel, Connect and Send Messages':
-     !c.joinable?'Channel full or bot cannot join':'';
+     !c.joinable?'Channel full or bot cannot join':
+     !c.members.has(id)?'Discord member missing from worker cache':'';
     if(reason)await db.set(prefix+'reason:'+id,JSON.stringify({channel:c.id,reason}),'EX',5);
    }
   }
@@ -176,21 +204,32 @@ export function start({client,redis,keys,guildId,workerId,busy,shared}){
   const prefs=new Map(users.map((id,i)=>[id,JSON.parse(values[i]||'null')]));
   r.jobs=plan(members,prefs,viewers,tests);r.byId.clear();r.valid=now+2200;
   for(const [key,s] of r.streams)if(!r.jobs.has(key)||s.closed){s.stop();r.streams.delete(key);}
+  for(const [key,s] of r.draining)if(!r.jobs.has(key)||s.closed){s.stop();r.draining.delete(key);}
   for(const [key,l] of r.lines)if(!r.jobs.has(key)||l.at<now-6500)r.lines.delete(key);
   for(const j of r.jobs.values()){
    const id=j.speaker.id;
    if(!r.byId.has(id))r.byId.set(id,[]);
    r.byId.get(id).push(j);
   }
-  for(const id of r.byId.keys())if(r.voice.receiver.speaking.users.has(id))subscribe(r,id);
+  for(const [id,input] of r.inputs)if(!r.byId.has(id)){r.inputs.delete(id);input.destroy();}
+  // Arm Discord before the first packet. NodeLink creates its stream on speaker start.
+  for(const id of r.byId.keys())if(!r.shared||r.voice.receiver.speaking.users.has(id))subscribe(r,id);
   const pipe=db.pipeline();
   for(const id of viewers){
    if(!members.has(id)||!prefs.get(id))continue;
-   const count=[...r.jobs.values()].filter(j=>j.targets.has(id)).length;
+   const targets=[...r.jobs.values()].filter(j=>j.targets.has(id));
+   const count=targets.length;
    const other=[...members.values()].filter(m=>!m.user.bot&&m.id!==id);
    const own=id+'/'+prefs.get(id).lang;
-   const note=r.warnUntil>now?r.warning:tests.has(id)?
-    (r.lines.has(own)?'Test caption received':r.inputs.has(id)?'Voice detected · Translating':'Test active · Speak in Discord'):count?count+' eligible':!other.length?'Waiting for another speaker':
+   const testing=tests.has(id),me=guild.members.me.voice;
+   const received=key=>now-(r.streams.get(key)?.lastAudio||0)<5000;
+   const note=me.serverDeaf||me.selfDeaf?'Caption bot deafened in Discord':
+    r.warnUntil>now?r.warning:testing?
+     (members.get(id)?.voice?.mute?'Unmute your Discord microphone':
+      r.lines.has(own)?'Test caption received':received(own)?'Voice detected · Waiting for Soniox':'Test active · No audio yet'):
+    targets.some(j=>r.lines.has(j.key))?'Captions received':
+    targets.some(j=>received(j.key))?'Audio received · Waiting for Soniox':
+    count?count+' eligible · Waiting for speech':!other.length?'Solo · Use dashboard voice test':
     other.some(m=>prefs.get(m.id)?.speak)?'No speakers match your roles':'Other speakers must opt in';
    const text=['# '+clean(r.channel.name).slice(0,27)+'   /   '+prefs.get(id).lang.toUpperCase()+'   /   '+note,...frame(r.jobs,r.lines,id,now)].join('\n');
    pipe.publish(prefix+'live',JSON.stringify({id,channel:cid,time:now,text,note}));

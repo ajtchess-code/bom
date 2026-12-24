@@ -528,7 +528,14 @@ client.once("clientReady",async()=>{
           if(!node)throw Error("Missing voice endpoint");return node;
         }
       }:undefined
-    });}).catch((error:Error)=>console.error("[misfit] Worker extension unavailable",error.message));
+    });}).catch((error:Error)=>{
+      console.error("[misfit] Worker extension unavailable",error.message);
+      if(!process.env.REDIS_URL)return;
+      const status=error.message.includes("Opus decoder")?"decoder-error":"startup-error";
+      const report=()=>void redis.set("misfit:"+guildId+":worker:"+workerId,status,"EX",45).catch(()=>{});
+      report();
+      setInterval(report,30000).unref();
+    });
   }
 });
 client.on("guildCreate",g=>{if(g.id!==guildId)void g.leave().catch(()=>{});});

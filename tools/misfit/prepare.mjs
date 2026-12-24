@@ -25,7 +25,7 @@ export function prepareMisfit(root,env=process.env,run=spawnSync){
   const install=run(win?'npm.cmd':'npm',['install','--workspaces=false','--omit=dev','--no-audit','--no-fund','--fetch-retries=1'],
     {cwd,env:childEnv,timeout:120000,stdio:'inherit',shell:win});
   if(install.status!==0||!probe()){
-   console.warn('[misfit] Voice dependency check failed. Verify npm access, Node version, Opus and DAVE. Music remains available.');return false;
+   console.warn('[misfit] Voice dependency check failed. Verify npm access, Node version, Opus self-test and DAVE. Music remains available.');return false;
   }
  }
  console.info('[misfit] Voice dependencies ready. Listening starts when a paired player joins voice.');
