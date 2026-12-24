@@ -1,4 +1,3 @@
-import {sendBotDm} from './dmDelivery.js';
 import {shipFactFromRecords,isAskRetry} from './askShipFacts.js';
 import {gameWikiSources,gameWikiShipFact} from '@bom/shared/game-wiki';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
@@ -16,7 +15,6 @@ type Source={id:string;title:string;content:string;revision:string;kind:'article
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 export const numberedRules=(rows:string[])=>rows.map((r,i)=>`${i+1}. ${r}`).join('\n\n');
 export async function communitySettings(){return oneOrNone<any>('SELECT * FROM community_settings WHERE guild_id=$1',[guildId]);}
-export async function sendTradeRules(user:any){const s=await communitySettings();if(!s?.trade_rules?.length)return {sent:false,reason:'unconfigured'};try{for(const block of ruleBlocks(s.trade_rules))await sendBotDm(user,{embeds:[{title:'Trade with Misfits · Trade Rules',description:block,color:0xD9AA3C}],allowedMentions:{parse:[]}});return {sent:true};}catch{return {sent:false,reason:'dm_closed'};}}
 function ruleBlocks(rows:string[]){const blocks:string[]=[];let block='';for(const [i,row] of rows.entries()){const line=`${i+1}. ${row}`;if(block.length+line.length+2>3800){blocks.push(block);block='';}block+=(block?'\n\n':'')+line;}if(block)blocks.push(block);return blocks;}
 async function commandGuides():Promise<Source[]>{const out:Source[]=[];for(const file of ['index.ts','membership.ts','recruitment.ts','platform.ts','feedback.ts']){try{const code=await readFile(join(process.cwd(),'apps/controller/src',file),'utf8');const pattern=/new SlashCommandBuilder\(\)\.setName\(['"]([^'"]+)['"]\)\.setDescription\(['"]([^'"]+)['"]\)/g;for(const match of code.matchAll(pattern)){const content=`/${match[1]} — ${match[2]}. Run the slash command in Discord. Discord and the bot enforce the command's permissions; officer tools require staff access.`;out.push({id:`guide:command:${match[1]}`,title:`Discord /${match[1]}`,content,revision:digest(content),kind:'guide'});}}catch{/* Missing optional source files do not prevent wiki answers. */}}return out;}
 async function sources(question:string):Promise<Source[]>{

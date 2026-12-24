@@ -1,6 +1,6 @@
 "use client";
 import DiscordOptionsSelect from "./DiscordOptionsSelect";
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import DiscordPreview from "./DiscordPreview";
 import { SaveBar, SettingRow, StatusBadge } from "./DesignSystem";
 

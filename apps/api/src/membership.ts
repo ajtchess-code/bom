@@ -14,7 +14,6 @@ const botHeaders={Authorization:`Bot ${token}`};
 const dashboard=(process.env.PUBLIC_DASHBOARD_URL??process.env.DASHBOARD_PUBLIC_URL??'https://dashboard.bandofmisfits.org').replace(/\/$/,'');
 
 function json<T=any>(v:any,fallback:T):T{if(v==null)return fallback;try{return typeof v==='string'?JSON.parse(v):v;}catch{return fallback;}}
-function cleanText(v:any,max=120){return String(v??'').trim().replace(/\s+/g,' ').slice(0,max);}
 function colorInt(v:any){const s=String(v??'').trim().replace(/^#/,'');if(!/^[0-9a-f]{6}$/i.test(s))return null;return parseInt(s,16);}
 function userAvatar(user:any){if(user?.avatar)return `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=256`;return null;}
 function escapeDiscord(s:string){return s.replace(/([\\`*_{}\[\]()#+\-.!|>])/g,'\\$1');}
@@ -123,7 +122,7 @@ async function returnPrefixMap(guildId:string){
 async function applyPrefixToMember(guildId:string,m:any,rules:any[],rolePositions:Map<string,number>,stripRules:any[]=rules){
   const held=new Set<string>((m.roles??[]).map(String));
   const matches=rules.filter(r=>held.has(String(r.role_id))).sort((a,b)=>(rolePositions.get(String(b.role_id))??0)-(rolePositions.get(String(a.role_id))??0));
-  const current=m.nick??m.user?.global_name??m.user?.username??'Member',base=baseNickname(current,stripRules);
+  const current=m.nick??m.user?.global_name??m.user?.username??'Member';
   const [away,previous]=await Promise.all([
     oneOrNone<any>(`SELECT 1 FROM member_leaves WHERE guild_id=$1 AND user_id=$2 AND status='AWAY'`,[guildId,String(m.user.id)]),
     oneOrNone<any>(`SELECT former_prefix,removed_role_ids FROM member_leaves WHERE guild_id=$1 AND user_id=$2 AND status='RETURNED' ORDER BY returned_at DESC LIMIT 1`,[guildId,String(m.user.id)])
@@ -241,7 +240,7 @@ export function registerMembershipRoutes(app:any,{guildId,requireMember,requireA
     for(const member of members){if(member.user?.bot)continue;scanned++;
       const owned=new Set<string>(member.roles??[]),matching=rules.filter(x=>owned.has(String(x.role_id))).sort((a,b)=>(positions.get(String(b.role_id))??0)-(positions.get(String(a.role_id))??0));
       const current=String(member.nick??member.user.global_name??member.user.username??'Member');
-      const base=baseNickname(current,rules),tag=awayIds.has(String(member.user.id))?'[AFK]':(matching[0]?.prefix??previousPrefix(returns.get(String(member.user.id)),owned)),desired=proposedNickname(current,rules.map((r:any)=>String(r.prefix??'')),tag);
+      const tag=awayIds.has(String(member.user.id))?'[AFK]':(matching[0]?.prefix??previousPrefix(returns.get(String(member.user.id)),owned)),desired=proposedNickname(current,rules.map((r:any)=>String(r.prefix??'')),tag);
       const missing=[...new Set(connections.filter(c=>owned.has(String(c.source_role_id))).flatMap(c=>json<string[]>(c.destination_role_ids,[])).filter(id=>!owned.has(id)))];
       const reasons:string[]=[];
       if(matching.length>1)reasons.push('Multiple configured guild prefix roles: choose the intended guild role first.');

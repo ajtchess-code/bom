@@ -8,7 +8,6 @@ import {discordAccess,discordContext,discordMemberProfile,hasDashboardAdminAcces
 
 const json=<T>(v:any,fallback:T):T=>{if(v==null)return fallback;if(typeof v!=="string")return v as T;try{return JSON.parse(v) as T}catch{return fallback}};
 const clean=(v:any,n=2000)=>String(v??"").trim().slice(0,n);
-const bool=(v:any,d=false)=>typeof v==="boolean"?v:d;
 const PLATFORM_JOB_TYPES=new Set(["WIKI_STALE_SCAN","CONFIG_EXPORT","HEALTH_SNAPSHOT"]);
 
 export async function emitPlatformEvent(guildId:string,event:{eventType:string;category?:string;actorId?:string|null;subjectType?:string|null;subjectId?:string|null;title:string;summary?:string|null;severity?:"info"|"success"|"warning"|"error";metadata?:Record<string,unknown>}){

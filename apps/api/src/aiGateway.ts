@@ -5,14 +5,12 @@ import {redis,stateBackend,reserveCounters} from '@bom/redis';
 type Feature='banter'|'wiki'|'aar';
 type Provider='groq'|'gemini'|'openai'|'none';
 export type AiFeature=Feature;
-export type AiProvider=Provider;
 export type AiGatewayImage={mime:string;base64:string};
 export type AiGatewayResult={text:string;requestId:string|null;urls:{url:string;title:string|null}[];provider:Exclude<Provider,'none'>;model:string};
 export type AiGenerateArgs={feature:Feature;instructions?:string;input:string;images?:AiGatewayImage[];jsonMode?:boolean;maxOutputTokens?:number;timeoutMs?:number;webSearch?:boolean;sensitivity?:'public'|'private';providerOnly?:Exclude<Provider,'none'>};
 export type AiRoute={feature:Feature;enabled:boolean;primary_provider:Provider;fallback_provider:Provider;groq_model:string;gemini_model:string;openai_model:string;allow_gemini_fallback:boolean;allow_private_gemini:boolean;daily_limit:number;minute_limit:number;updated_at?:string};
 const GUILD_ID=process.env.DISCORD_GUILD_ID??'';
 const FEATURES:Feature[]=['banter','wiki','aar'];
-const PROVIDERS:Provider[]=['groq','gemini','openai','none'];
 const MODEL_IDS:Record<Exclude<Provider,'none'>,string>={groq:'openai/gpt-oss-20b',gemini:'gemini-3.5-flash-lite',openai:'gpt-4.1-mini'};
 const BASE:Record<Feature,AiRoute>={
   banter:{feature:'banter',enabled:true,primary_provider:'groq',fallback_provider:'gemini',groq_model:'openai/gpt-oss-20b',gemini_model:'gemini-3.5-flash-lite',openai_model:'gpt-4.1-mini',allow_gemini_fallback:false,allow_private_gemini:false,daily_limit:80,minute_limit:8},
@@ -161,8 +159,6 @@ export async function aiStatus(){
   }
   return {rateLimiterAvailable:true,rateLimiterBackend:stateBackend,providers:{groq:{configured:providerConfigured('groq'),blockedSeconds:blocked.groq},gemini:{configured:providerConfigured('gemini'),blockedSeconds:blocked.gemini},openai:{configured:providerConfigured('openai'),blockedSeconds:blocked.openai}},routes:await Promise.all(FEATURES.map(getAiRoute)),usage:await many<any>(`SELECT usage_date,feature,provider,requests,successes,failures,estimated_input_tokens,latency_total_ms FROM bom_ai_usage_daily WHERE guild_id=$1 AND usage_date>=CURRENT_DATE-INTERVAL '7 days' ORDER BY usage_date DESC,feature,provider`,[GUILD_ID])};
 }
-export const aiFeatures=FEATURES;
-export const aiProviders=PROVIDERS;
 
 /** Explain configuration and budget failures without exposing prompts or credentials. */
 export async function aiAvailability(feature:Feature,sensitivity:'public'|'private'='private'){

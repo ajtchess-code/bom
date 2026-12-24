@@ -1,6 +1,6 @@
 // The synced BOM wiki copy as data: pages for the dashboard's own wiki view, search, and answers for BOM Banter / /wiki ask.
 // Reads the active copy installed by scripts/wiki-sync.mjs (data/compendium-active.json) and re-reads it after each sync.
-import {readFile,readdir,stat} from 'node:fs/promises';
+import {readFile,readdir} from 'node:fs/promises';
 import {join,relative} from 'node:path';
 import {buildSearchIndex,isWikiContentPath,normalizeQuery,parseWikiPage,pickFields,queryTerms,searchWiki,wikiHref,type WikiPage,type WikiSearchIndex} from '@bom/shared';
 
@@ -152,4 +152,3 @@ export function registerWikiCopyRoutes(app:any,{requireMember}:{requireMember:an
     const sections=new Map<string,{title:string;path:string}[]>();for(const p of c.pages)if(!['General','Categories'].includes(p.section))sections.set(p.section,[...(sections.get(p.section)??[]),{title:p.title,path:p.path}]);
     return {release:c.release,generated:c.generated,sections:[...sections].map(([name,pages])=>({name,count:pages.length,pages:pages.sort((a,b)=>a.title.localeCompare(b.title))})),categories:c.pages.filter(p=>p.section==='Categories').map(p=>({title:p.title.replace(/^Category:\s*/,''),path:p.path}))};});
 }
-export const _internals={load};

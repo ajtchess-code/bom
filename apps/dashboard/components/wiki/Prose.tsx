@@ -76,12 +76,6 @@ function inline(text: string, nav: Nav, seen: Set<string> | null, key: string): 
 const IMG = /!\[([^\]]*)\]\((\/[^\s)]+)(?:\s+"([^"]*)")?\)/g;
 const safeSrc = (s: string) => /^\/[\w\-./]+\.(png|jpe?g|webp|gif|svg)$/i.test(s);
 
-/** Tidies text scraped from other sites: stray spaces before punctuation. */
-export const tidy = (s: string) =>
-  s
-    .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/\(\s+/g, "(")
-    .replace(/\s+\)/g, ")");
 
 export default function Prose({
   text,

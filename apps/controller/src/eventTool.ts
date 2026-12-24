@@ -1,12 +1,11 @@
-import {ensureDonationEmojis} from './eventEmojis.js';
 import {eventTrophyEmojiMap} from './eventEmojis.js';
 import {processEventRankRoles} from './eventRankRoles.js';
-import {processEventDraws,publishEventResults,processDonationThreads} from './eventRewards.js';
+import {processEventDraws,publishEventResults} from './eventRewards.js';
 import {eventIndexPayload,eventMilestonePayload,EVENT_END_SQL} from '@bom/shared';
 import {EVENT_DONATIONS_SQL,donationSummary} from '@bom/shared';
 import {createHash} from 'node:crypto';
 import {pool} from '@bom/db';
-import {eventMilestones,eventMilestoneEmbed,EVENT_LEADERBOARD_SQL,dashboardRoleScope,EVENT_ITEMS,eventDays,eventToday,nextEventReminder,zonedParts} from '@bom/shared';
+import {eventMilestones,EVENT_LEADERBOARD_SQL,dashboardRoleScope,EVENT_ITEMS,eventDays,eventToday,nextEventReminder,zonedParts} from '@bom/shared';
 import {sendBotDm} from './dmDelivery.js';
 import {canDiscordDm} from './notifications.js';
 const day=(v:any)=>v instanceof Date?v.toISOString().slice(0,10):String(v).slice(0,10);
@@ -47,7 +46,7 @@ type EventInstallation={guildId:string;refresh:()=>void;dispose:()=>void};
 const eventInstallations=new WeakMap<object,EventInstallation>();
 /** Called from the controller's existing message listener, avoiding another gateway listener. */
 export function notifyEventMessage(client:any,message:any){const state=eventInstallations.get(client);if(state&&message.guildId===state.guildId&&eventChannels.has(message.channelId))state.refresh();}
-export function installEventTool(client:any,guildId:string){const existing=eventInstallations.get(client);if(existing)return existing.dispose;let running=false,stopped=false,stickyAt=0,rankAt=0,emojiDone=false,lastWarning='',lastWarnedAt=0;const tick=async()=>{if(stopped||running||!client.isReady())return;running=true;try{if(Date.now()>=rankAt){rankAt=Date.now()+60000;await processEventRankRoles(client,guildId);}
+export function installEventTool(client:any,guildId:string){const existing=eventInstallations.get(client);if(existing)return existing.dispose;let running=false,stopped=false,stickyAt=0,rankAt=0,lastWarning='',lastWarnedAt=0;const tick=async()=>{if(stopped||running||!client.isReady())return;running=true;try{if(Date.now()>=rankAt){rankAt=Date.now()+60000;await processEventRankRoles(client,guildId);}
  // The Halloween 2026 event is retired: reminders, milestone posts and donation
  // threads are off. Only wrap-up runs (any outstanding prize draw and results
  // post, then removing the pinned event message); each step is a no-op once done.

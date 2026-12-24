@@ -157,15 +157,6 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
         : voice.numberStyle === "STANDARD"
           ? "1"
           : "";
-  const voicePreview = (() => {
-    let t = String(voice.nameTemplate || "Temporary Voice")
-      .replaceAll("{displayName}", "Litefootz")
-      .replaceAll("{username}", "litefootz")
-      .replaceAll("{number}", numberSample);
-    if (voice.numberStyle !== "NONE" && !String(voice.nameTemplate || "").includes("{number}"))
-      t += numberSample;
-    return t;
-  })();
   async function refresh() {
     const r = await api("/api/internal/admin/automations/summary");
     if (!r.ok) {
@@ -230,31 +221,6 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
       say("Deleted.");
       await refresh();
     } else say(`Delete failed (${r.status})`);
-  }
-  function editVoice(r: any) {
-    setVoice({
-      id: r.id,
-      creatorChannelId: r.creator_channel_id,
-      categoryId: r.category_id,
-      enabled: Boolean(r.enabled),
-      nameTemplate: r.name_template,
-      numberStyle: r.number_style || "NONE",
-      bitrate: r.bitrate === null ? 384000 : Number(r.bitrate),
-      managerRoleIds: arr(r.manager_role_ids),
-      positionAboveChannelId: r.position_above_channel_id ?? null,
-      userLimit: Number(r.user_limit || 0),
-      visibility: r.visibility,
-      allowedRoleIds: arr(r.allowed_role_ids),
-      deniedRoleIds: arr(r.denied_role_ids),
-      ownerCanManage: Boolean(r.owner_can_manage),
-      deleteDelaySeconds: Number(r.delete_delay_seconds || 0),
-      clonePermissions: Boolean(r.clone_permissions),
-      linkedTextChannel: Boolean(r.linked_text_channel),
-      textNameTemplate: r.text_name_template,
-      waitingRoom: Boolean(r.waiting_room),
-      waitingNameTemplate: r.waiting_name_template || "{displayName}'s Waiting Room",
-    });
-    setTab("voice");
   }
   function editChannel(r: any) {
     setChannel({

@@ -75,7 +75,6 @@ async function queueStatusNotifications(guildId:string,item:any,actorId:string){
 
 
 
-function humanKind(v:any){return String(v??'').replaceAll('_',' ').replace(/\b\w/g,c=>c.toUpperCase());}
 function dashboardLabelFromPath(path:string){
   const cleanPath=String(path??'').split('?')[0];
   const names:Record<string,string>={

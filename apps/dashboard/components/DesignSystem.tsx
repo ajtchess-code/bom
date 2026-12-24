@@ -2,17 +2,6 @@
 import type { ReactNode } from "react";
 import HelpTip from "./HelpTip";
 
-export function Surface({
-  children,
-  className = "",
-  level = 1,
-}: {
-  children: ReactNode;
-  className?: string;
-  level?: 1 | 2 | 3;
-}) {
-  return <section className={`uiSurface uiSurface${level} ${className}`}>{children}</section>;
-}
 export function StatusBadge({
   children,
   tone = "neutral",
@@ -25,35 +14,6 @@ export function StatusBadge({
       <i />
       {children}
     </span>
-  );
-}
-export function EmptyState({
-  icon = "◇",
-  title,
-  text,
-  action,
-}: {
-  icon?: string;
-  title: string;
-  text: string;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="uiEmpty">
-      <span>{icon}</span>
-      <h3>{title}</h3>
-      <p>{text}</p>
-      {action && <div>{action}</div>}
-    </div>
-  );
-}
-export function Skeleton({ lines = 3, className = "" }: { lines?: number; className?: string }) {
-  return (
-    <div className={`uiSkeleton ${className}`} aria-hidden="true">
-      {Array.from({ length: lines }, (_, i) => (
-        <i key={i} />
-      ))}
-    </div>
   );
 }
 export function SettingRow({

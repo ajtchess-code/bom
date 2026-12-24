@@ -4,7 +4,7 @@ import AllianceWebhooks from "./port-battles/AllianceWebhooks";
 import { SchedulingRoles } from "./port-battles/AllianceScheduling";
 import PBExperienceSettings from "./PBExperienceSettings";
 import {api} from "./port-battles/helpers";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { emitToast } from "@/lib/dashboardQoL";
 type Props = { initial: any; catalogue: any };
 async function saveApi(body: any) {
@@ -22,9 +22,6 @@ async function saveApi(body: any) {
   }
   if (!r.ok) throw new Error(j.message ?? j.error ?? `Request failed (${r.status})`);
   return j;
-}
-function rateLabel(n: number) {
-  return `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"} Rate`;
 }
 export default function PortBattleAdmin({ initial, catalogue, admin = false }: Props & { admin?: boolean }) {
   const [dutyEmojis, setDutyEmojis] = useState<any>(initial.dutyEmojis ?? {});

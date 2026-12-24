@@ -10,7 +10,7 @@
 }
 .clash h2, .clash h3, .clash h4 { letter-spacing: 0 !important; }
 /* The game's lettering: rounded heavy face, white, with a black outline and a short drop. */
-.inked, .clash .title h2, .clash .clanCard h3, .clash .join h3, .strip dd, .tab, .go, .copyButton, .score b, .win {
+.clash .title h2, .clash .clanCard h3, .clash .join h3, .strip dd, .tab, .go, .copyButton, .score b, .win {
   font-family: "Lilita One", "Arial Rounded MT Bold", sans-serif !important; font-weight: 400 !important; color: #fff;
   text-shadow: 0 2px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink), 0 -2px 0 var(--ink), 2px 2px 0 var(--ink), -2px 2px 0 var(--ink), 2px -2px 0 var(--ink), -2px -2px 0 var(--ink), 0 4px 0 rgb(0 0 0 / 0.3); }
 

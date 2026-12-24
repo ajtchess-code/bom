@@ -1,5 +1,5 @@
 import { MessageFlags, ButtonStyle } from "discord.js";
-import { FILTER_PRESETS, LANGUAGES, tr, type RoomRuntimeState } from "@bom/shared";
+import { FILTER_PRESETS, tr, type RoomRuntimeState } from "@bom/shared";
 
 const button=(custom_id:string,label:string,style=ButtonStyle.Secondary,emoji?:string)=>({type:2,custom_id,label,style,...(emoji?{emoji:{name:emoji}}:{})});
 const row=(components:any[])=>({type:1,components});
@@ -57,21 +57,8 @@ export function publicRoomPanel(room:{id:string,name:string},state:RoomRuntimeSt
 }
 function progressBar(position:number,duration:number,width=24){const p=duration>0?Math.max(0,Math.min(1,position/duration)):0,done=Math.max(0,Math.min(width,Math.round(p*width)));return `${"━".repeat(Math.max(0,done-1))}${done?"●":"○"}${"─".repeat(Math.max(0,width-done))}`;}
 
-function languageSelect(roomId:string,locale:string){
-  return row([{type:3,custom_id:`music:language:${roomId}`,placeholder:tr(locale,"language"),min_values:1,max_values:1,options:LANGUAGES.map(l=>({label:l.label,value:l.value,emoji:{name:l.emoji},default:l.value===locale}))}]);
-}
 
 
-export function nowPlayingAnnouncement(room:{id:string;name:string},track:any,requesterId:string,metadata:any=null,locale="en-US",visualizerUrl?:string,positionMs=0){
-  return {flags:MessageFlags.IsComponentsV2,components:[{type:17,accent_color:0xD6A83A,components:[
-    text(`## ▶ ${tr(locale,"nowPlaying")} — ${escapeMd(track?.title??"Unknown track")}`),
-    text(`**${escapeMd(track?.author??"Unknown artist")}** • ${formatMs(track?.length??0)} • ${escapeMd(track?.sourceName??"source")}
-Requested by ${/^\d+$/.test(requesterId)?`<@${requesterId}>`:escapeMd(requesterId==="autoplay"?"Autoplay":requesterId)}`),
-    ...(visualizerUrl?[{type:12,items:[{media:{url:visualizerUrl},description:`Animated BOM music visualizer for ${track?.title??"current track"}`}]}]:[]),
-    text(`**${formatMs(positionMs)} / ${formatMs(track?.length??0)}** · visualizer is decorative`),
-    ...(metadata?.fact?[text(`💡 **${tr(locale,"didYouKnow")}** ${escapeMd(String(metadata.fact))}`)]:[])
-  ]}]} as any;
-}
 
 // Private controls (from /music controls): same essentials, only visible to you.
 // Private controls (from /music controls): same block, only visible to you.

@@ -1,5 +1,5 @@
 
-import {db,pool} from './index.js';
+import {pool} from './index.js';
 export const finalApplicationStates=['ACCEPTED','DECLINED','WITHDRAWN','CLOSED'];
 export async function finishApplication(input:{guildId:string;id:string;actorId:string|null;status:string;reason:string;targetGuild?:string;bypass?:boolean;expectedStatus?:string}){
  if(!finalApplicationStates.includes(input.status))throw new Error('Invalid final application state');

@@ -8,7 +8,6 @@ export type RecentPayload = {
   href: string;
   metadata?: Record<string, any>;
 };
-export type FavoritePayload = RecentPayload & { active?: boolean };
 export type ToastPayload = {
   message: string;
   tone?: "success" | "warning" | "error" | "info";
@@ -27,9 +26,6 @@ export type InspectorPayload = {
 
 export function emitRecent(detail: RecentPayload) {
   if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("bom:recent", { detail }));
-}
-export function emitFavorite(detail: FavoritePayload) {
-  if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("bom:favorite", { detail }));
 }
 export function emitToast(message: string, options: Omit<ToastPayload, "message"> = {}) {
   if (typeof window !== "undefined")

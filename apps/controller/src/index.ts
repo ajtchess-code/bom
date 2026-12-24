@@ -18,11 +18,11 @@ import {buildRoleModal,parseRoleForm,roleFormBattles,type RoleFormMine} from './
 import {cleanPbRoles} from '@bom/shared';
 import {installMisfitAssistant} from './misfitAssistant.js';
 import {correctionStatement,factualCorrection} from './assistantIntent.js';
-import {maintainDeskOrderForChannel,refreshMembershipSurfaces,markHandledMusicMessage,cancelPendingConsoleMove} from './membership.js';
+import {refreshMembershipSurfaces,markHandledMusicMessage,cancelPendingConsoleMove} from './membership.js';
 import {parseMusicMessageRequest} from './musicMessageParser.js';
 import {applyMisfitBranding} from './misfitBranding.js';
 import {ensurePBEmojis} from './pbEmojis.js';
-import {legacyPanel,signupPanel,rosterPanel,indexPanel,schedulePanel,schedulePanels,pbRow,pbButton,pbLink,samePBPanel} from './pbPresentation.js';
+import {signupPanel,rosterPanel,indexPanel,schedulePanel,schedulePanels,pbRow,pbButton,samePBPanel} from './pbPresentation.js';
 import {fetchPBMessage,upsertPBMessage,removeLegacyFleetPanels} from './pbMessages.js';
 import {ensureBattleArtwork} from './pbArtwork.js';
 import {handleLegacyPBControls} from './pbControls.js';
@@ -32,11 +32,8 @@ import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
 import {
   Client, GatewayIntentBits, Partials, REST, Routes, SlashCommandBuilder, ContextMenuCommandBuilder, ApplicationCommandType,
-  MessageFlags, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, StringSelectMenuBuilder, ButtonBuilder, ButtonStyle, ChannelType, EmbedBuilder
-} from "discord.js";
+  MessageFlags, PermissionFlagsBits, ModalBuilder, TextInputBuilder, TextInputStyle, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType} from "discord.js";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
-import sharp from "sharp";
 import {startCourier,pickUp} from './courier.js';
 import { many, oneOrNone, db, pool } from "@bom/db";
 import { redis, keys, enqueue, dequeue, dequeueByRequestId, removeQueueAt, replaceQueue, queueItems, getRoomState, publishWorkerCommand, setRoomState, streamTailId } from "@bom/redis";
@@ -49,7 +46,7 @@ import { classify } from "./requests.js";
 import { recommend } from "./recommend.js";
 import { startEphemeralJanitor, trackEphemeral, renewEphemeral, renewEphemeralByMessage, expireEphemeralNow, editEphemeral, getEphemeral } from "./ephemeral.js";
 import { enrichTrack } from "./metadata.js";
-import { audit, checkpointRoom, featureSettings, maybeStationId, metric, recordWorkerHealth, roomFeatureSettings, smartRecommendation } from "./platform.js";
+import { audit, checkpointRoom, metric, recordWorkerHealth, roomFeatureSettings, smartRecommendation } from "./platform.js";
 import { startAutomationEngine } from "./automation.js";
 import {feedbackCommands,handleFeedbackCommand,handleFeedbackAdminCommand,handleFeedbackInteraction,startFeedbackAutomation} from "./feedback.js";
 import {membershipCommands,installMembership,handleMembershipInteraction} from "./membership.js";
@@ -141,7 +138,6 @@ async function wikiApi(path:string,userId:string,init:RequestInit={}){
   const headers=new Headers(init.headers);headers.set("x-internal-token",process.env.INTERNAL_API_TOKEN??"");headers.set("x-discord-user-id",userId);if(init.body&&!headers.has("content-type"))headers.set("content-type","application/json");
   const r=await fetch(`${base}/v1/wiki${path}`,{...init,headers,signal:AbortSignal.timeout(120_000)});const text=await r.text();let body:any={};try{body=text?JSON.parse(text):{};}catch{body={error:text||`HTTP ${r.status}`};}if(!r.ok)throw Object.assign(new Error(body?.message??body?.error??`Wiki request failed (${r.status})`),{status:r.status,body});return body;
 }
-function wikiScenarioTable(data:any){const rows=data?.scenarioTable;if(!Array.isArray(rows)||!rows.length)return "";const f=(v:any)=>Number(v).toLocaleString(undefined,{maximumFractionDigits:2});return `\n\n**Nearby sale prices**\n${rows.slice(0,4).map((r:any)=>`• ${f(r.salePrice)} → ${f(r.afterTax)} after tax → **${f(r.profitPerUnit)}** profit/unit${Number(data?.quantity??1)!==1?` · ${f(r.totalProfit)} total`:""}`).join("\n")}`;}
 const wikiPassiveCooldown=new Map<string,number>();
 let wikiConversationSettingsCache:{expires:number;enabled:boolean;channels:string[];cooldown:number}|null=null;
 function wikiAnswerTitle(intent:string){const x=String(intent??'');if(x==='economics.profit')return 'Trade calculation';if(x.startsWith('history.'))return 'What changed';if(x==='compare')return 'Comparison';if(x==='reverse_lookup')return 'Wiki lookup';if(x==='constraint_search')return 'Filtered results';if(x.startsWith('builder.'))return 'Build guidance';if(x.startsWith('transport.'))return 'Transport information';if(x.startsWith('ship.'))return 'Ship information';if(x.startsWith('weapon.'))return 'Weapon information';return 'BOM Wiki';}
@@ -249,7 +245,6 @@ async function wosbApi(path:string,userId:string,init:RequestInit={}){
   const headers=new Headers(init.headers);headers.set("x-internal-token",process.env.INTERNAL_API_TOKEN??"");headers.set("x-discord-user-id",userId);if(init.body&&!headers.has("content-type"))headers.set("content-type","application/json");
   const r=await fetch(`${base}/v1/wosb${path}`,{...init,headers,signal:AbortSignal.timeout(15_000)});const text=await r.text();let body:any={};try{body=text?JSON.parse(text):{};}catch{body={error:text||`HTTP ${r.status}`};}if(!r.ok)throw Object.assign(new Error(body?.message??body?.error??`WoSB request failed (${r.status})`),{status:r.status,body});return body;
 }
-function ordinalRate(r:any){const n=Number(r);return n?`${n}${n===1?'st':n===2?'nd':n===3?'rd':'th'} Rate`:'Rate TBD';}
 function pbDate(v:any){if(!v)return 'Time to be set';const d=new Date(v);return `<t:${Math.floor(d.getTime()/1000)}:F> · <t:${Math.floor(d.getTime()/1000)}:R>`;}
 // A link-button row into the dashboard, or nothing when no public URL is set.
 function dashboardLinkRow(label:string,path:string):any[]{const base=(process.env.PUBLIC_DASHBOARD_URL??'').replace(/\/$/,'');return base?[{type:1,components:[{type:2,style:5,label,url:base+path}]}]:[];}
@@ -299,7 +294,6 @@ function pbLateModal(battleId:string){const input=new TextInputBuilder().setCust
 
 
 type PbDiscordSettings={guild_catalog?:any;schedule_message_ids?:any;duty_emojis?:any;guild_id:string;signup_channel_id:string|null;roster_channel_id:string|null;schedule_channel_id:string|null;manager_role_id:string|null;signup_role_id:string|null;schedule_message_id:string|null;signup_landing_message_id:string|null;signup_index_message_id:string|null;roster_landing_message_id:string|null;roster_index_message_id:string|null;enabled:boolean};
-const PB_GOLD=0xD6A83A;
 function pbDashboardUrl(){return (process.env.PUBLIC_DASHBOARD_URL??'').replace(/\/$/,'');}
 async function pbSettings(){return oneOrNone<PbDiscordSettings>(`SELECT * FROM pb_discord_settings WHERE guild_id=$1`,[guildId]);}
 async function handlePbAdmin(interaction:any){
@@ -319,7 +313,6 @@ async function handlePbAdmin(interaction:any){
 /** Bump when the port battle banners or crest change, so Discord fetches the new pictures instead of its cached copies. */
 const PB_ART_VERSION='crest-2026-12';
 function pbStaticArt(kind:'signup'|'schedule'|'officers'='signup'){const base=pbDashboardUrl();if(!base)return null;const file=kind==='schedule'?'pb-schedule-banner.png':kind==='officers'?'pb-officers-banner.png':'pb-signups-banner.png';return `${base}/wosb/pb/${file}?v=${PB_ART_VERSION}`;}
-function pbMessageUrl(channelId:string,messageId:string){return `https://discord.com/channels/${guildId}/${channelId}/${messageId}`;}
 async function pbTextChannel(id:string|null){if(!id)return null;const ch=await client.channels.fetch(id).catch(()=>null);return ch?.isTextBased()&&'messages' in ch?ch as any:null;}
 const pbFetchMessage=fetchPBMessage;
 async function pbUpsertMessage(channel:any,messageId:string|null,payload:any,key?:string){return pbLanguages.mirror(await upsertPBMessage(channel,messageId,payload,key,client.user?.id),payload,key,upsertPBMessage,redis);}
@@ -532,7 +525,6 @@ async function deliverPortBattleAssignmentDms(){if(!client.isReady())return;
  }
 }
 async function deliverPortBattleReminders(){await deliverBattleCancellations(client,guildId!).catch(e=>console.warn('[pb-cancel]',e));if(!client.isReady())return;const rows=await many<any>(`SELECT s.id signup_id,s.user_id,s.display_name,s.confirmed_ship,b.id battle_id,b.port_name,b.starts_at FROM pb_signups s JOIN pb_battles b ON b.id=s.battle_id WHERE b.guild_id=$1 AND b.status IN ('OPEN','CLOSED') AND s.user_id IS NOT NULL AND s.confirmed_ship IS NOT NULL AND b.starts_at>CURRENT_TIMESTAMP AND b.starts_at<=CURRENT_TIMESTAMP+INTERVAL '60 minutes'`,[guildId]);for(const row of rows){const mins=(new Date(row.starts_at).getTime()-Date.now())/60000;const threshold=mins>30?60:mins>15?30:15;const claimed=await oneOrNone<any>(`INSERT INTO pb_reminder_deliveries(battle_id,signup_id,user_id,minutes_before) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING battle_id`,[row.battle_id,row.signup_id,row.user_id,threshold]);if(!claimed)continue;let error:string|null=null;try{if(!await canDiscordDm(String(row.user_id),'battles')){await db.query(`UPDATE pb_reminder_deliveries SET delivery_error='suppressed_by_preference' WHERE battle_id=$1 AND signup_id=$2 AND minutes_before=$3`,[row.battle_id,row.signup_id,threshold]);continue;}if(!(await oneOrNone<any>("SELECT id FROM pb_battles WHERE id=$1 AND status IN('OPEN','CLOSED')",[row.battle_id])))continue;const user=await client.users.fetch(String(row.user_id));await sendBotDm(user,`**Battle of ${row.port_name} — ${threshold}-minute reminder**\nYou are confirmed in **${row.confirmed_ship}**.\n${pbDate(row.starts_at)}${pbDashboardUrl()?`\n${pbDashboardUrl()}/dashboard/port-battles`:''}`);}catch(err:any){error=String(err?.message??err).slice(0,500);}if(error)await db.query(`UPDATE pb_reminder_deliveries SET delivery_error=$4 WHERE battle_id=$1 AND signup_id=$2 AND minutes_before=$3`,[row.battle_id,row.signup_id,threshold,error]);}}
-function xmlEscape(v:any){return String(v??'').replace(/[&<>"']/g,(c:string)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]??c));}
 const pbOperations=createPBOperations(client,guildId!,wosbApi,pbManagerAllowed);
 // One sweep at a time: a slow sweep (Discord posts, AARs) must not overlap the next one and repeat its work.
 // (A sweep stuck for 5+ minutes no longer blocks the next one.)
@@ -832,11 +824,6 @@ async function canControlRoom(room:RoomRow,userId:string){
   const vc=client.guilds.cache.get(guildId!)?.channels.cache.get(room.voice_channel_id);
   const humans=vc?.isVoiceBased()?[...vc.members.values()].filter(m=>!m.user.bot):[];
   return humans.length<=1&&humans.some(m=>m.id===userId);
-}
-function queueText(q:QueueItem[]){
-  if(!q.length)return "The queue is empty.";
-  const lines=q.slice(0,15).map((x,i)=>`${i+1}. ${(x.display??x.trackInfo?.title??x.originalQuery??x.query).slice(0,90)}${x.requesterId&&/^\d+$/.test(x.requesterId)?` · <@${x.requesterId}>`:""}`);
-  return lines.join("\n")+(q.length>15?`\n…and ${q.length-15} more`:"");
 }
 async function handleMusicCommand(interaction:any){
   const sub=interaction.commandName==="play"?"play":interaction.options.getSubcommand(false)??"controls";

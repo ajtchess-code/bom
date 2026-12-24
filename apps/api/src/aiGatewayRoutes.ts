@@ -1,6 +1,6 @@
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
-import {aiFeatures,aiStatus,generateAi,getAiRoute,saveAiRoute,providerConfigured,aiAvailability} from './aiGateway.js';
+import {aiStatus,generateAi,getAiRoute,saveAiRoute,providerConfigured,aiAvailability} from './aiGateway.js';
 const feature=z.enum(['banter','wiki','aar']);
 const provider=z.enum(['groq','gemini','openai','none']);
 const model=z.string().trim().min(3).max(100).regex(/^[a-zA-Z0-9_./-]+$/);

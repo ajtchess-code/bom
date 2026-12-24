@@ -1,7 +1,6 @@
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { cpus } from 'node:os';
 import { cleanIgnDisplay, normalizeIgn, extractIgnGuildTag, type ExtractedScoreboardPlayer, type ExtractedScreenshot } from '@bom/shared';
 
 const require = createRequire(import.meta.url);

@@ -1,8 +1,6 @@
 import {rankMusicCandidates} from '@bom/shared';
-import { randomUUID } from "node:crypto";
 import { db, many, oneOrNone } from "@bom/db";
-import { getRoomState, queueItems, redis } from "@bom/redis";
-import type { QueueItem, TrackInfo } from "@bom/shared";
+import { getRoomState, queueItems } from "@bom/redis";
 
 export async function featureSettings(guildId:string){
   await db.query(`INSERT INTO music_feature_settings(guild_id) VALUES($1) ON CONFLICT DO NOTHING`,[guildId]);
@@ -15,9 +13,6 @@ export async function roomFeatureSettings(guildId:string,roomId:string){
 export async function checkpointRoom(guildId:string,roomId:string){
   const [queue,state]=await Promise.all([queueItems(roomId),getRoomState(roomId)]);
   await db.query(`INSERT INTO queue_snapshots(room_id,guild_id,queue_json,state_json) VALUES($1,$2,$3,$4) ON CONFLICT (room_id) DO UPDATE SET queue_json=EXCLUDED.queue_json,state_json=EXCLUDED.state_json,updated_at=CURRENT_TIMESTAMP`,[roomId,guildId,queue,state]);
-}
-export async function restoreQueueSnapshot(roomId:string):Promise<QueueItem[]>{
-  const row=await oneOrNone<any>(`SELECT queue_json FROM queue_snapshots WHERE room_id=$1`,[roomId]);if(!row?.queue_json)return[];try{return typeof row.queue_json==="string"?JSON.parse(row.queue_json):row.queue_json;}catch{return[];}
 }
 export async function metric(guildId:string,metricName:string,valueMs:number,details:any={}){try{await db.query(`INSERT INTO music_metrics(guild_id,worker_id,room_id,request_id,trace_id,metric,value_ms,details) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[guildId,details.workerId??null,details.roomId??null,details.requestId??null,details.traceId??null,metricName,Number(valueMs)||0,details]);}catch{}}
 export async function audit(guildId:string,actorId:string,action:string,details:any){try{await db.query(`INSERT INTO audit_log(guild_id,actor_id,action,details) VALUES($1,$2,$3,$4)`,[guildId,actorId||"system",action,details]);}catch{}}
@@ -41,11 +36,6 @@ export async function smartRecommendation(guildId:string,profile:string,mood:str
 
 }
 
-export async function maybeStationId(guildId:string){
-  const settings=await featureSettings(guildId);if(!settings.station_ids_enabled)return null;
-  const rows=await many<any>(`SELECT * FROM station_ids WHERE guild_id=$1 AND enabled=TRUE ORDER BY RANDOM() LIMIT 8`,[guildId]);if(!rows.length)return null;
-  if(Math.random()>0.12)return null;const total=rows.reduce((a,x)=>a+Number(x.weight||1),0);let n=Math.random()*total;for(const row of rows){n-=Number(row.weight||1);if(n<=0)return row.audio_url;}return rows[0].audio_url;
-}
 
 export async function recordWorkerHealth(guildId:string,workerId:string,heartbeat:any,score:number,quarantine:string|null){
   await db.query(`INSERT INTO worker_health_history(guild_id,worker_id,health_score,lavalink_ping_ms,event_loop_lag_ms,reconnects,failures,quarantined_until) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[guildId,workerId,score,heartbeat?.lavalinkPingMs??null,heartbeat?.eventLoopLagMs??null,heartbeat?.reconnects??0,heartbeat?.recentFailures??0,quarantine?new Date(Date.now()+60000):null]).catch(()=>{});

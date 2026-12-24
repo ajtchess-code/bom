@@ -98,7 +98,6 @@ export async function quarantineWorker(workerId:string,reason:string,seconds=60)
   await redis.set(`music:worker:${workerId}:quarantine`,reason.slice(0,240),"EX",Math.max(15,seconds));
   diag("worker quarantined",{workerId,reason,seconds});
 }
-export async function clearWorkerQuarantine(workerId:string){await redis.del(`music:worker:${workerId}:quarantine`);}
 
 export async function renewRoomLease(roomId:string,workerId:string){
   if(process.env.REDIS_URL){

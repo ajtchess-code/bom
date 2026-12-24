@@ -41,12 +41,6 @@ export function rateLabel(r: any) {
   const n = Number(r);
   return n ? `${n}${n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th"} Rate` : "Rate TBD";
 }
-export function localDateKey(d = new Date()) {
-  const y = d.getFullYear(),
-    m = String(d.getMonth() + 1).padStart(2, "0"),
-    day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 /** The battle calendar day. Battle hours are picked on the game's server clock (US Central), so "today" must be that day too, wherever the officer is. */
 export function shiftedLocalDate(offsetDays = 0, timeZone = "America/Chicago") {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -61,7 +55,4 @@ export function gameSelectionToIso(date:string,hour:number,offsetMinutes:number,
 }
 export function gameSelectionFromIso(value:any,offsetMinutes:number,timeZone='America/Chicago'){
  const d=new Date(new Date(value).getTime()-(Number(offsetMinutes)||0)*60000),p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(d).map(p=>[p.type,p.value]));return {date:`${p.year}-${p.month}-${p.day}`,hour:Number(p.hour)};
-}
-export function cleanName(v: any) {
-  return String(v ?? "").trim();
 }

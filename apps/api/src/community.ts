@@ -1,5 +1,4 @@
 import {getOpenAIKey,openAICredentialStatus,saveOpenAIKey,removeOpenAIKey} from '@bom/db';
-import {randomUUID} from 'node:crypto';
 import {db,oneOrNone,many} from '@bom/db';
 import {z} from 'zod';
 const snow=z.string().regex(/^\d{15,22}$/).nullable();

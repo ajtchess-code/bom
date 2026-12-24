@@ -6,7 +6,6 @@ import { discordAccess, discordContext, hasDashboardAdminAccess } from "./authz.
 import { hasAllowedSecretSantaRole, solveSecretSantaMatching } from "./secretSantaMatch.js";
 
 export { hasAllowedSecretSantaRole, solveSecretSantaMatching };
-export type SecretSantaStatus = "DRAFT" | "SIGNUPS_OPEN" | "MATCHED" | "REVEALED" | "ARCHIVED";
 
 const createEventSchema = z.object({
   title: z.string().trim().min(2).max(120).default("BOM Christmas Secret Santa"),

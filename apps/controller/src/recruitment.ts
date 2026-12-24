@@ -10,7 +10,6 @@ import {refreshWelcomePanel} from './membership.js';
 import {canDiscordDm} from './notifications.js';
 
 const guildId=process.env.DISCORD_GUILD_ID??'';
-const dashboard=(process.env.PUBLIC_DASHBOARD_URL??process.env.DASHBOARD_PUBLIC_URL??'https://dashboard.bandofmisfits.org').replace(/\/$/,'');
 // Recruitment runs Review -> Interview -> Decision; who acts next is tracked by waiting_on.
 const ACTIVE=['DRAFT','RECRUITER_REVIEW','INTERVIEW'];
 const MANUAL=['RECRUITER_REVIEW','INTERVIEW'];

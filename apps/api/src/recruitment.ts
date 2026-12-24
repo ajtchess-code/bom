@@ -10,7 +10,6 @@ const botHeaders={Authorization:`Bot ${token}`};
 const dashboard=(process.env.PUBLIC_DASHBOARD_URL??process.env.DASHBOARD_PUBLIC_URL??'https://dashboard.bandofmisfits.org').replace(/\/$/,'');
 
 // Recruitment runs Review -> Interview -> Decision; who acts next is tracked by waiting_on.
-const STATUS_VALUES=['DRAFT','RECRUITER_REVIEW','INTERVIEW','ACCEPTED','DECLINED','WITHDRAWN','CLOSED'] as const;
 const MANUAL_STATUS_VALUES=['RECRUITER_REVIEW','INTERVIEW'] as const;
 const ACTIVE_APPLICATIONS=['DRAFT','RECRUITER_REVIEW','INTERVIEW'];
 const FINAL_APPLICATIONS=['ACCEPTED','DECLINED','WITHDRAWN','CLOSED'];
