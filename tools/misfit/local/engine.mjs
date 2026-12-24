@@ -1,3 +1,4 @@
+import {loadRuntime,modelOptions} from './runtime.mjs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
@@ -8,7 +9,7 @@ export const languages=new Set('en es ko ru'.split(' '));
 
 async function dependencies(){
  const resolve=createRequire(import.meta.url).resolve;
- try{resolve('tinyld');resolve('@huggingface/transformers');}
+ try{resolve('tinyld');resolve('@huggingface/transformers');resolve('onnxruntime-web');}
  catch(error){
   if(error.code!=='MODULE_NOT_FOUND')throw error;
   // Standalone install. No postinstall downloads of GPU runtimes on this CPU host.
@@ -20,7 +21,7 @@ async function dependencies(){
    child.once('error',reject);child.once('exit',code=>code===0?resolve():reject(Error('Dependency install failed')));
   });
  }
- return import('@huggingface/transformers');
+ return loadRuntime();
 }
 
 // Transformers.js 3 defaults to English unless supplied a language. Let Whisper
@@ -45,11 +46,10 @@ export function languagePrefix(config){
 
 export async function createEngine(progress){
  progress('installing');
- const {pipeline,env}=await dependencies();
+ const {library:{pipeline,env},runtime}=await dependencies();
+ console.info('[misfit-local] ONNX backend',runtime);
  env.cacheDir=join(process.cwd(),'data','misfit-models');
- const options={device:'cpu',dtype:'q8',session_options:{
-  intraOpNumThreads:1,interOpNumThreads:1,executionMode:'sequential',enableCpuMemArena:false
- }};
+ const options=modelOptions(runtime);
  const {detect}=await import('tinyld');
  progress('speech');
  const asr=await pipeline('automatic-speech-recognition','Xenova/whisper-tiny',options);
@@ -99,5 +99,5 @@ export async function createEngine(progress){
   }
   return {[lang]:pieces.join(' ')};
  };
- return Object.assign(infer,{text});
+ return Object.assign(infer,{text,runtime});
 }

@@ -2,5 +2,5 @@
   "name": "misfit-local-inference",
   "private": true,
   "type": "module",
-  "dependencies": { "@huggingface/transformers": "3.8.1", "tinyld": "1.3.4" }
+  "dependencies": { "@huggingface/transformers": "3.8.1", "tinyld": "1.3.4", "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4" }
 }
