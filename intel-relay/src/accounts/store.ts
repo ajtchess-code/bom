@@ -29,6 +29,20 @@ export class AccountStore {
     decipher.setAuthTag(raw.subarray(12, 28));
     return JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString()) as Account[];
   }
+  // Run before the manager can connect. Only mark completion after saving
+  // so interrupted deployments retry without starting any old routes.
+  public resetRelaysOnce(): boolean {
+    const marker = path.join(this.directory, '.relay-reset-20261223');
+    if (fs.existsSync(marker)) return false;
+    const accounts = this.load();
+    for (const account of accounts) {
+      account.enabled = false;
+      for (const route of account.subRelays ?? []) route.enabled = false;
+    }
+    if (accounts.length) this.save(accounts);
+    fs.writeFileSync(marker, 'done\n', { flag: 'wx', mode: 0o600 });
+    return true;
+  }
   public saveRevision(id:number,account:Account):void {
     const file=path.join(this.directory,'config-history.enc');let history:any[]=[];
     if(fs.existsSync(file)){const raw=fs.readFileSync(file),decipher=createDecipheriv('aes-256-gcm',this.key,raw.subarray(0,12));decipher.setAuthTag(raw.subarray(12,28));history=JSON.parse(Buffer.concat([decipher.update(raw.subarray(28)),decipher.final()]).toString());}

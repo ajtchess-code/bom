@@ -7,7 +7,9 @@ import { DashboardServer } from './dashboard/server.js';
 const logger = new Logger(config.LOG_LEVEL);
 logger.protect(config.DASHBOARD_PASSWORD);
 logger.info('Message relay identity: original sender nickname/avatar (author-v2); relay label stays in the source footer.');
-const manager = new AccountManager(new AccountStore(config.dataDir), logger);
+const store = new AccountStore(config.dataDir);
+if (store.resetRelaysOnce()) logger.info('Intel reset complete. All saved relays are disabled.');
+const manager = new AccountManager(store, logger);
 const server = new DashboardServer(manager, config.DASHBOARD_PASSWORD, config.COOKIE_SECURE === 'true', path.resolve('src/dashboard/index.html'), config.PUBLIC_ORIGIN);
 let stopping = false;
 async function shutdown(code: number) {
