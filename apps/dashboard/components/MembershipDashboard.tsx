@@ -904,10 +904,10 @@ export default function MembershipDashboard({
                 <DiscordPreview
                   title="Welcome to Band of Misfits"
                   description="Welcome, @captain! The panel below has the fastest routes to apply, trade, or contact diplomacy."
-                  image="/branding/defaults/welcome-preview-v423.png"
+                  image="/branding/defaults/welcome-preview.png"
                   welcomeName={adminState.welcome_last_joiner_name || "Captain"}
                   welcomeAvatar={adminState.welcome_last_joiner_avatar || null}
-                  buttons={["Apply to BOM", "I am in the Alliance", "Trade with Misfits", "Diplomacy"]}
+                  buttons={["I am in the Alliance", "Trade with Misfits", "Diplomacy"]}
                   componentsV2
                 />
                 <small>

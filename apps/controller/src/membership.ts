@@ -174,7 +174,8 @@ async function cleanupLegacyWelcomePinNotices(channel:any,client:any){
 
 function welcomeButtons(s:any,recruitmentEnabled=false){
   const row=new ActionRowBuilder<ButtonBuilder>();const apply=validUrl(s?.application_url);
-  if(recruitmentEnabled)row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setLabel('Apply to BOM').setCustomId('recruitment:apply'));else if(apply)row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Apply to BOM').setURL(apply));else row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Secondary).setLabel('Apply to BOM').setCustomId('membership:welcome:apply-missing').setDisabled(true));
+  // With applications on, the five language buttons below take the place of this one.
+  if(!recruitmentEnabled){if(apply)row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Apply to BOM').setURL(apply));else row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Secondary).setLabel('Apply to BOM').setCustomId('membership:welcome:apply-missing').setDisabled(true));}
   row.addComponents(allianceButton());
   row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Success).setLabel('Trade with Misfits').setCustomId('membership:welcome:trade').setDisabled(!s?.trade_role_id));
   row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Primary).setLabel('Diplomacy').setCustomId('membership:welcome:diplo').setDisabled(!s?.diplomacy_enabled));
@@ -183,6 +184,15 @@ function welcomeButtons(s:any,recruitmentEnabled=false){
 
 /** The same button in five languages. The one that is pressed decides the language of the application. */
 function applyButtons(){return new ActionRowBuilder<ButtonBuilder>().addComponents(...LANGUAGES.map(l=>new ButtonBuilder().setStyle(ButtonStyle.Secondary).setEmoji(l.flag).setLabel(l.apply).setCustomId(`recruitment:open:${l.code}`)));}
+/** The parts of the panel under the banner. Applications get a section of their own. */
+export function welcomeSections(s:any,recruitmentOn:boolean){
+  return [welcomeButtons(s,recruitmentOn).toJSON(),...(recruitmentOn?[{type:14,divider:true,spacing:2},{type:10,content:'### Apply to BOM\nChoose your language to start.'},applyButtons().toJSON()]:[])];
+}
+/** False for a panel sent with older buttons, which is then drawn again once. */
+export function welcomePanelCurrent(components:any[],recruitmentOn:boolean){
+  const sent=JSON.stringify((components??[]).map((c:any)=>c.toJSON?.()??c));
+  return recruitmentOn?sent.includes('recruitment:open:zh')&&!sent.includes('recruitment:apply'):sent.includes('alliance:start');
+}
 
 async function refreshWelcomePanelNow(client:any,member:any|null=null,force=false){
   const s=await settings();if(!s?.welcome_enabled||!s?.welcome_channel_id)return null;const guild=client.guilds.cache.get(guildId);if(!guild)return null;const channel=await guild.channels.fetch(String(s.welcome_channel_id)).catch(()=>null);if(!channel||!channel.isTextBased()||channel.isDMBased?.())return null;await cleanupLegacyWelcomePinNotices(channel,client);
@@ -191,12 +201,11 @@ async function refreshWelcomePanelNow(client:any,member:any|null=null,force=fals
   // Routine sweeps do not regenerate artwork or repost an already-last panel.
   const recruitment=await oneOrNone<any>(`SELECT enabled FROM recruitment_settings WHERE guild_id=$1`,[guildId]).catch(()=>null);
   const recruitmentOn=Boolean(recruitment?.enabled);
-  // A panel with older buttons is drawn again once.
-  const current=!existing||JSON.stringify((existing.components??[]).map((c:any)=>c.toJSON?.()??c)).includes(recruitmentOn?'recruitment:open:zh':'alliance:start');
+  const current=!existing||welcomePanelCurrent(existing.components,recruitmentOn);
   if(existing&&!hasNewer&&!force&&current)return existing;
   let joiner=member;if(!joiner&&s.welcome_last_joiner_id)joiner=await guild.members.fetch(String(s.welcome_last_joiner_id)).catch(()=>null);
   const banner=await renderWelcomeBanner(joiner,s),file=new AttachmentBuilder(banner,{name:WELCOME_RENDERER_FILE});
-  const container:any={type:17,accent_color:0xD9AA3C,components:[{type:12,items:[{media:{url:`attachment://${WELCOME_RENDERER_FILE}`},description:`Welcome ${String(joiner?.displayName??s?.welcome_last_joiner_name??'Captain')} to Band of Misfits`}]} ,welcomeButtons(s,recruitmentOn).toJSON(),...(recruitmentOn?[applyButtons().toJSON()]:[])]};
+  const container:any={type:17,accent_color:0xD9AA3C,components:[{type:12,items:[{media:{url:`attachment://${WELCOME_RENDERER_FILE}`},description:`Welcome ${String(joiner?.displayName??s?.welcome_last_joiner_name??'Captain')} to Band of Misfits`}]} ,...welcomeSections(s,recruitmentOn)]};
   const payload={flags:MessageFlags.IsComponentsV2,components:[container],files:[file],allowedMentions:{parse:[]}};
   // Settings/manual refreshes edit in place if channel order has not changed.
   if(existing&&!hasNewer)return existing.edit({...payload,content:null,embeds:[],attachments:[]});
