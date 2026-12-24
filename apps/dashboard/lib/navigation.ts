@@ -27,7 +27,7 @@ export type NavSection = {
   group: NavGroup;
   tabs: NavTab[];
   requires?: Requirement;
-  /** Shown only while this season's look is on. */
+  /** Shown only while Secret Santa runs: late November to early January. */
   season?: "christmas";
 };
 

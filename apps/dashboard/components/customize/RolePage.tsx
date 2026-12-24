@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import ColorPicker from "./ColorPicker";
-import EmojiPicker, { EmojiView } from "./EmojiPicker";
+import EmojiPicker from "./EmojiPicker";
 import ImageEditor from "./ImageEditor";
 import Requests from "./Requests";
 import { api, kilobytes, openPicture, toBase64, type Context, type Edit, type Opened, type Picked, type Ready } from "./shared";

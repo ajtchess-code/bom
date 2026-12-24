@@ -51,6 +51,7 @@ export async function many<T=any>(text:string, values:any[]=[]):Promise<T[]>{
 
 // Compatibility for community and credential administration modules.
 export {decryptCredential,encryptCredential,getOpenAIKey,openAICredentialStatus,saveOpenAIKey,removeOpenAIKey} from './credentials.js';
+export {hostingRow,settleHosting} from './hosting.js';
 
 export {finishApplication,finalApplicationStates,cancelPortBattle} from './recruitmentLifecycle.js';
 

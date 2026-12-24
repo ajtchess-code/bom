@@ -5,7 +5,8 @@ import GuildEmojiUploader from "./GuildEmojiUploader";
 import DiscordOptionsSelect from "./DiscordOptionsSelect";
 import RoleTagPicker from "./RoleTagPicker";
 
-type Tab = "voice" | "channels" | "social" | "import" | "providers" | "history" | "health";
+type Tab = "channels" | "social" | "import" | "providers" | "history" | "health";
+const TABS: Record<Tab, string> = { channels: "Channel Automation", social: "Social Feeds", import: "Importer", providers: "Providers & Credentials", history: "Delivery History", health: "Health" };
 const PROVIDERS = ["YOUTUBE", "TWITCH", "REDDIT", "X", "INSTAGRAM", "FACEBOOK"] as const;
 const EVENTS: Record<string, string[]> = {
   YOUTUBE: ["VIDEO"],
@@ -78,33 +79,12 @@ function RoleMulti({
   );
 }
 
-export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly?: boolean } = {}) {
+export default function AutomationSocialAdmin() {
   const [refreshingOptions, setRefreshingOptions] = useState(false);
-  const [tab, setTab] = useState<Tab>("voice");
+  const [tab, setTab] = useState<Tab>("channels");
   const [data, setData] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [voice, setVoice] = useState<any>({
-    creatorChannelId: "",
-    categoryId: null,
-    enabled: true,
-    nameTemplate: "{displayName}'s Room",
-    numberStyle: "NONE",
-    bitrate: 384000,
-    userLimit: 0,
-    visibility: "PRIVATE",
-    allowedRoleIds: [],
-    managerRoleIds: [],
-    positionAboveChannelId: null,
-    deniedRoleIds: [],
-    ownerCanManage: true,
-    deleteDelaySeconds: 10,
-    clonePermissions: true,
-    linkedTextChannel: false,
-    textNameTemplate: "{displayName}-room",
-    waitingRoom: false,
-    waitingNameTemplate: "{displayName}'s Waiting Room",
-  });
   const [channel, setChannel] = useState<any>({
     channelId: "",
     enabled: true,
@@ -149,14 +129,6 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
   const browserOrigin =
     typeof window !== "undefined" ? window.location.origin : "https://dashboard.bandofmisfits.org";
 
-  const numberSample =
-    voice.numberStyle === "SUPERSCRIPT"
-      ? "¹"
-      : voice.numberStyle === "PAD2"
-        ? "01"
-        : voice.numberStyle === "STANDARD"
-          ? "1"
-          : "";
   async function refresh() {
     const r = await api("/api/internal/admin/automations/summary");
     if (!r.ok) {
@@ -165,11 +137,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
     }
     const j = await r.json();
     setData(j);
-    setVoice((v: any) => ({
-      ...v,
-      creatorChannelId: v.creatorChannelId || j.context?.voiceChannels?.[0]?.id || "",
-      categoryId: v.categoryId ?? j.context?.categories?.[0]?.id ?? null,
-    }));
+
     setChannel((v: any) => ({ ...v, channelId: v.channelId || j.context?.textChannels?.[0]?.id || "" }));
     setFeed((v: any) => ({
       ...v,
@@ -371,10 +339,6 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
   if (!data)
     return (
       <section className="panel">
-        <div className="panelHead">
-          <h3>{voiceOnly ? "Join-to-Create Voice" : "Automations & Social Feeds"}</h3>
-          <span>loading</span>
-        </div>
         <p className="uiLoading" role="status">
           Loading administration configuration…
         </p>
@@ -382,44 +346,16 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
     );
   return (
     <section className="automationStudio panel">
-      <div className="panelHead">
-        <div>
-          <h3>{voiceOnly ? "Join-to-Create Voice" : "Automations & Social Feeds"}</h3>
-          <span>{voiceOnly ? "Temporary voice room setup" : "Administrator-only server orchestration"}</span>
-        </div>
-        <span className="statusPill">
-          {voiceOnly
-            ? `${data.voiceRules?.length || 0} configured`
-            : `${data.voiceRules?.length || 0} voice · ${data.channelRules?.length || 0} channel · ${data.feeds?.length || 0} social`}
-        </span>
-      </div>
-
       {notice && <div className="notice automationNotice">{notice}</div>}
-      {!voiceOnly && (
-        <div className="automationTabs">
-          {(["voice", "channels", "social", "import", "providers", "history", "health"] as Tab[]).map((x) => (
+      <div className="automationTabs">
+          {(["channels", "social", "import", "providers", "history", "health"] as Tab[]).map((x) => (
             <button key={x} className={tab === x ? "active" : ""} onClick={() => setTab(x)}>
-              {x === "voice"
-                ? "Voice Automation"
-                : x === "channels"
-                  ? "Channel Automation"
-                  : x === "social"
-                    ? "Social Feeds"
-                    : x === "import"
-                      ? "Importer"
-                      : x === "providers"
-                        ? "Providers & Credentials"
-                        : x === "history"
-                          ? "Delivery History"
-                          : "Health"}
+              {TABS[x]}
             </button>
           ))}
-        </div>
-      )}
+      </div>
 
-      {tab === "voice" && <section className="panel"><h3>Join-to-create voice</h3><p>Join channel 1554170868555448350 or 1573277133030035646 to create ßǾM¹, ßǾM², ßǾM³ and so on, for up to 99 people. Rooms appear directly below the channel that was joined and copy its permissions. Empty rooms are deleted after 15 minutes, including after bot restarts.</p></section>}
-
-      {!voiceOnly && tab === "channels" && (
+      {tab === "channels" && (
         <div className="automationPane">
           <div className="automationSplit">
             <form
@@ -608,7 +544,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
         </div>
       )}
 
-      {!voiceOnly && tab === "social" && (
+      {tab === "social" && (
         <div className="automationPane">
           <div className="automationSplit">
             <form
@@ -927,7 +863,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
         </div>
       )}
 
-      {!voiceOnly && tab === "import" && (
+      {tab === "import" && (
         <div className="automationPane">
           <div className="importToolbar">
             <label>
@@ -1046,7 +982,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
         </div>
       )}
 
-      {!voiceOnly && tab === "providers" && (
+      {tab === "providers" && (
         <div className="automationPane">
           <div className="providerGrid">
             {PROVIDERS.map((p) => (
@@ -1113,7 +1049,7 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
         </div>
       )}
 
-      {!voiceOnly && tab === "history" && (
+      {tab === "history" && (
         <div className="automationPane">
           <div className="deliveryTable">
             <div className="deliveryHeader">
@@ -1148,14 +1084,9 @@ export default function AutomationSocialAdmin({ voiceOnly = false }: { voiceOnly
           </div>
         </div>
       )}
-      {!voiceOnly && tab === "health" && (
+      {tab === "health" && (
         <div className="automationPane">
           <div className="healthCards">
-            <article>
-              <small>Active temp rooms</small>
-              <b>{data.tempSessions?.length || 0}</b>
-              <span>Join-to-Create sessions currently tracked</span>
-            </article>
             <article>
               <small>Enabled social feeds</small>
               <b>{data.feeds?.filter((f: any) => f.enabled).length || 0}</b>

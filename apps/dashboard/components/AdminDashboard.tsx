@@ -1,12 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { LANGUAGES } from "@bom/shared";
 import BrandingManager from "./BrandingManager";
 import MusicPlatformAdmin from "./MusicPlatformAdmin";
-import AutomationSocialAdmin from "./AutomationSocialAdmin";
 import CommandIcon from "./CommandIcon";
 import HelpTip from "./HelpTip";
 import PlatformAdmin from "./PlatformAdmin";
@@ -61,15 +58,11 @@ function ms(v: any) {
 }
 
 export default function AdminDashboard({ initial, section = "music" }: { initial: any; section?: string }) {
-  const params = useSearchParams();
-  const initialMode = section === "diagnostics" ? "diagnostics" : "basic";
-
-  const [mode, setMode] = useState<"basic" | "advanced" | "diagnostics">(initialMode);
+  const mode = section === "diagnostics" ? "diagnostics" : "basic";
   const [data, setData] = useState(initial),
     [health, setHealth] = useState<any>(null),
     [healthBusy, setHealthBusy] = useState(false);
-  const [notice, setNotice] = useState(""),
-    [search, setSearch] = useState("");
+  const [notice, setNotice] = useState("");
   const [pending, setPending] = useState<any>(null);
   const [rule, setRule] = useState({
     roleId: initial.context?.roles?.[0]?.id ?? "",
@@ -84,8 +77,6 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
   });
   const adminRole = initial.context?.roles?.find((r: any) => r.id === initial.adminRoleId);
   const online = data.workers?.filter((w: any) => !w.offline).length ?? 0;
-  const q = search.trim().toLowerCase();
-  const match = (...words: string[]) => !q || words.join(" ").toLowerCase().includes(q);
 
   async function refresh() {
     const r = await api("/api/internal/admin/summary");
@@ -177,9 +168,7 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
     platform: section === "platform",
     defaults: section === "music",
     permissions: section === "music",
-    membership: false,
     branding: section === "brand-kit",
-    voice: section === "voice",
   };
 
   return (
@@ -356,34 +345,6 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
                 </div>
               </div>
             )}
-            {basicVisible.membership && (
-              <div className="panel adminCard membershipSetupShortcut">
-                <div className="panelHead">
-                  <div>
-                    <span className="cardKicker">MEMBERSHIP & WELCOME</span>
-                    <h3>Onboarding & Role Automation</h3>
-                  </div>
-                  <span>Server setup</span>
-                </div>
-                <p>
-                  Configure the Welcome channel, BOM Control Desk, Leave, Diplomacy, roster membership, Custom
-                  Roles, Guild Prefix rules, and automatic Role Connections in one place.
-                </p>
-                <div className="setupFeatureChips">
-                  <span>Welcome</span>
-                  <span>Control Desk</span>
-                  <span>Leave</span>
-                  <span>Diplomacy</span>
-                  <span>Roster</span>
-                  <span>Custom Roles</span>
-                  <span>Guild Prefix</span>
-                  <span>Role Connections</span>
-                </div>
-                <Link className="goldButton" href="/dashboard/admin/membership">
-                  Open Membership & Welcome
-                </Link>
-              </div>
-            )}
           </section>
           {basicVisible.branding && (
             <>
@@ -396,66 +357,6 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
             </>
           )}
           {section === "music" && <MusicPlatformAdmin />}
-          {basicVisible.voice && (
-            <>
-              <div className="adminSectionAnchor">
-                <span className="eyebrow">VOICE</span>
-                <h3>Temporary Voice Rooms</h3>
-                <p>
-                  Create and edit Join-to-Create rules here, including automatic room numbering such as BOM¹,
-                  BOM² and BOM³.
-                </p>
-              </div>
-              <AutomationSocialAdmin voiceOnly />
-            </>
-          )}
-        </>
-      )}
-
-      {mode === "advanced" && (
-        <>
-          <div className="adminModeIntro">
-            <span className="eyebrow">ADVANCED</span>
-            <h3>Integrations and Automation</h3>
-            <p>
-              Less-frequent controls for the music platform, server automation, social delivery and knowledge
-              management.
-            </p>
-          </div>
-          {match("music platform radio recommendations collaboration achievements") && (
-            <>
-              <div className="adminSectionAnchor">
-                <span className="eyebrow">MUSIC PLATFORM</span>
-                <h3>Advanced Music Behavior</h3>
-                <p>Radio, recommendations, collaboration, achievements and other music features.</p>
-              </div>
-              <MusicPlatformAdmin />
-            </>
-          )}
-          {match("automations social threads reactions join voice feeds") && (
-            <>
-              <div className="adminSectionAnchor">
-                <span className="eyebrow">AUTOMATIONS & SOCIAL</span>
-                <h3>Server Automations and Social Feeds</h3>
-                <p>
-                  Configure Join-to-Create voice, automatic threads and reactions, and social feed delivery.
-                </p>
-              </div>
-              <AutomationSocialAdmin />
-            </>
-          )}
-          {match("wiki knowledge articles corrections") && (
-            <section className="panel adminCard adminKnowledgeShortcut">
-              <div>
-                <span className="cardKicker">WIKI</span>
-                <h3>Wiki Studio</h3>
-                <p>Edit manual articles, review corrections, and maintain the knowledge members see.</p>
-              </div>
-              <Link className="goldButton" href="/dashboard/wiki#knowledge-studio">
-                Open Wiki Studio
-              </Link>
-            </section>
-          )}
         </>
       )}
 

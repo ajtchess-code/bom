@@ -42,14 +42,6 @@ export function registerMusicDiscoveryRoutes(app:FastifyInstance,{guildId,requir
     if(!r.ok)return reply.code(503).send({error:'podcast_directory_unavailable'});
     const data:any=await r.json();return {podcasts:(data.results??[]).slice(0,60).map((p:any)=>({id:Number(p.collectionId??0),title:inRange(p.collectionName,180),author:inRange(p.artistName,150),genres:p.genres??[],country:inRange(p.country,2),artwork:podcastUrl(p.artworkUrl600??p.artworkUrl100),episodeCount:Number(p.trackCount??0)}))};
   });
-  app.get('/v1/music/podcasts/episodes',async(req:any,reply:any)=>{
-    if(!await requireMember(req,reply))return;
-    const id=z.coerce.number().int().positive().parse(req.query?.id);
-    const params=new URLSearchParams({id:String(id),entity:'podcastEpisode',limit:'50'});
-    const r=await fetch(`https://itunes.apple.com/lookup?${params}`,{signal:AbortSignal.timeout(9500)});
-    if(!r.ok)return reply.code(503).send({error:'podcast_directory_unavailable'});
-    const data:any=await r.json();return {episodes:(data.results??[]).filter((p:any)=>p.wrapperType==='podcastEpisode'||p.kind==='podcast-episode').slice(0,50).map((p:any)=>({id:Number(p.trackId),title:inRange(p.trackName,180),date:p.releaseDate??null,durationMs:Number(p.trackTimeMillis??0),artwork:podcastUrl(p.artworkUrl600??p.artworkUrl160),audioUrl:podcastUrl(p.episodeUrl),description:inRange(p.description,700)}))};
-  });
   app.get('/v1/admin/bom-radio',async(req:any,reply:any)=>{if(!await requireAdmin(req,reply))return;const settings=await oneOrNone<any>(`SELECT guild_id,voice_channel_id,stream_url,enabled,updated_at FROM bom_radio_settings WHERE guild_id=$1`,[guildId]);return settings??{voice_channel_id:null,stream_url:null,enabled:false};});
   app.put('/v1/admin/bom-radio',async(req:any,reply:any)=>{
     if(!await requireAdmin(req,reply))return;

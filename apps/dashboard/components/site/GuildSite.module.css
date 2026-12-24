@@ -59,7 +59,6 @@
 .footer nav { display: flex; flex-wrap: wrap; gap: 22px; justify-content: flex-end; }
 .footer small { grid-column: 1 / -1; max-width: 66em; color: #b9c3cf; font-size: 0.98rem; }
 
-.snow { position: absolute; inset: -20% 0 0; pointer-events: none; background-image: radial-gradient(2.4px 2.4px at 12% 18%, #fff 60%, transparent), radial-gradient(1.6px 1.6px at 38% 62%, #fffc 60%, transparent), radial-gradient(3px 3px at 64% 34%, #fffd 60%, transparent), radial-gradient(1.8px 1.8px at 86% 78%, #fffb 60%, transparent), radial-gradient(1.4px 1.4px at 52% 92%, #fffa 60%, transparent); background-size: 340px 340px; animation: fall 22s linear infinite; }
 @keyframes fall { to { background-position: 60px 340px; } }
 
 @media (max-width: 940px) {
@@ -79,4 +78,4 @@
   .footer { grid-template-columns: 1fr; }
   .footer nav { justify-content: flex-start; }
 }
-@media (prefers-reduced-motion: reduce) { .snow { animation: none; } .site { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { .site { scroll-behavior: auto; } }

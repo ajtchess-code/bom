@@ -255,6 +255,8 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
                       <> · requested by {state.requester?.name ?? requesterName(state)}</>
                     )}
                   </>
+                ) : state.status === "ERROR" ? (
+                  queue.length ? "No music bot is free right now. The queue goes on by itself when one is." : "The last song couldn't start. Add it again."
                 ) : (
                   "Add a song below, or use /play in Discord."
                 )}

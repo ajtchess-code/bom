@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Misfit Replay</title><link rel="stylesheet" href="style.css"></head>
+<html lang="en"><head><meta charset="utf-8"><title>Misfit Replay</title><link rel="stylesheet" href="style.css"><script src="look.js"></script></head>
 <body><main>
   <section id="update" class="card note row" role="status" hidden><div class="grow"><b id="newest"></b><span class="hint" id="notes"></span></div><button class="main" data-act="update" id="install"></button></section>
   <section class="card status row">
@@ -22,6 +22,7 @@
     <div class="setting"><div><label for="post" data-t="post"></label><span class="hint" data-t="postHint"></span></div><input type="checkbox" class="switch" id="post"></div>
     <div class="setting"><label for="accent" data-t="accent"></label><input type="color" id="accent"></div>
     <div class="setting"><label for="startWithComputer" data-t="startup"></label><input type="checkbox" class="switch" id="startWithComputer"></div>
+    <div class="setting"><label for="theme" data-t="theme"></label><select id="theme"><option value="dark" data-t="dark"></option><option value="light" data-t="bright"></option><option value="system" data-t="system"></option></select></div>
     <div class="setting"><label for="language" data-t="language"></label><select id="language"></select></div>
     <div class="setting"><div><label for="game" data-t="game"></label><span class="hint" data-t="gameHint"></span></div><input type="text" id="game" maxlength="120" spellcheck="false"></div>
   </section>

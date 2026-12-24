@@ -3,6 +3,7 @@ let last = "saving";
 async function draw() {
   const v = await core.invoke("view");
   pick(v.settings.language);
+  look(v.settings.theme);
   document.querySelector("p").style.borderColor = v.settings.accent;
   document.getElementById("text").textContent = last === "update" ? t("update", v.status.newest?.version) : last === "connected" ? t("connected", v.status.name) : t(last);
 }

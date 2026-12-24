@@ -2,7 +2,6 @@ import CommandHome from "@/components/CommandHome";
 import { internalFetch } from "@/lib/api";
 import Link from "next/link";
 import CommandIcon, { type IconName } from "@/components/CommandIcon";
-import { seasonFor } from "@bom/shared";
 import VoicePresenceCard from "@/components/VoicePresenceCard";
 
 // Jobs that live inside a page, so the sidebar alone doesn't lead to them.
@@ -34,7 +33,6 @@ export default async function DashboardHome() {
   const widget: any = widgetR.ok ? await widgetR.json() : { enabled: false, members: [], voiceChannels: [] };
   const santa: any = santaR.ok ? await santaR.json() : null;
 
-  const christmas = seasonFor(new Date(), process.env.BOM_SEASON) === "christmas";
   const name = me?.displayName ?? "Captain";
   const unread = (experience.notifications ?? []).filter((n: any) => !n.read).slice(0, 4);
   const favorites = (experience.favorites ?? []).filter((x: any) => x.href && x.href !== "/dashboard");
@@ -49,12 +47,12 @@ export default async function DashboardHome() {
       <header className="homeNowHeader">
         <div>
           <h1>
-            {christmas ? "Merry Christmas," : "Welcome aboard,"} <span className="goldPulseText">{name}</span>
+            Welcome aboard, <span className="goldPulseText">{name}</span>
           </h1>
           <p>{me?.rank && me.rank !== "Guest" ? `${me.rank} · ` : ""}Here's what needs you today.</p>
         </div>
         <div className="uiRow">
-          {christmas && (
+          {santa?.event && (
             <Link className="primaryAction" href="/dashboard/secret-santa">
               <CommandIcon name="gift" size={16} /> Secret Santa
             </Link>
@@ -66,12 +64,12 @@ export default async function DashboardHome() {
       </header>
 
       {santa?.event && (
-        <article className="homeCard xmasSpotlight">
-          <div className="xmasSpotlightBody">
+        <article className="homeCard santaCard">
+          <div className="santaCardBody">
             <img
-              className="xmasSpotlightAvatar"
-              src="/branding/christmas/jolly-misfit-avatar.webp"
-              alt="Jolly Misfit"
+              className="santaCardAvatar"
+              src="/branding/defaults/misfit.webp"
+              alt="Misfit"
               width={54}
               height={54}
             />

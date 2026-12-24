@@ -1,5 +1,5 @@
 export type Season = 'christmas' | null;
-/** The seasonal look, on the guild's calendar (US Central): November 27 to January 6. Same start as Jolly Misfit's voice. */
+/** When Secret Santa is in the menu, on the guild's calendar (US Central): November 27 to January 6. */
 export function seasonFor(now: Date = new Date(), override?: string | null): Season {
   const forced = String(override ?? '').trim().toLowerCase();
   if (forced === 'christmas') return 'christmas';

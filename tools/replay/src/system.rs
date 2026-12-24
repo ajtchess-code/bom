@@ -20,18 +20,23 @@ pub fn open(target: &str) {
     #[cfg(target_os = "linux")]
     start(command("xdg-open").arg(target).env_remove("LD_LIBRARY_PATH"));
 }
-/// The tray menu follows the light or dark setting of Windows, like the window. Without this it is always light.
-pub fn dark_menus() {
+/// The tray menu is dark or light like the window. Without this it is always light.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub fn menus(theme: &str) {
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
         let name: Vec<u16> = "uxtheme.dll\0".encode_utf16().collect();
-        let theme = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
-        if theme.is_null() { return; }
-        // Known by number only: 135 sets the mode, where 1 means "as Windows is set".
-        if let Some(mode) = GetProcAddress(theme, 135 as *const u8) {
+        let library = LoadLibraryExW(name.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if library.is_null() { return; }
+        // Known by number only: 135 sets the mode, and 136 makes menus that exist already follow it.
+        if let Some(mode) = GetProcAddress(library, 135 as *const u8) {
             let mode: extern "system" fn(i32) -> i32 = std::mem::transmute(mode);
-            mode(1);
+            mode(match theme { "light" => 3, "system" => 1, _ => 2 });
+        }
+        if let Some(flush) = GetProcAddress(library, 136 as *const u8) {
+            let flush: extern "system" fn() = std::mem::transmute(flush);
+            flush();
         }
     }
 }

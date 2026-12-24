@@ -39,49 +39,58 @@ export function paddleLines(results: RecognitionResult[]): OcrLine[] {
   return rows;
 }
 
-let worker: Worker | undefined;
-let idle: NodeJS.Timeout | undefined;
-let queue = Promise.resolve();
-async function shutdown() {
-  clearTimeout(idle);
-  const old = worker;
-  worker = undefined;
+/** One reader thread with its own queue. The models load with its first picture. */
+type Lane = { worker?: Worker; idle?: NodeJS.Timeout; queue: Promise<void>; waiting: number };
+const lanes: Lane[] = Array.from({ length: POOL_SIZE }, () => ({ queue: Promise.resolve(), waiting: 0 }));
+async function stopLane(lane: Lane) {
+  clearTimeout(lane.idle);
+  const old = lane.worker;
+  lane.worker = undefined;
   await old?.terminate();
 }
-export function terminateLocalOcrWorker() {
-  return queue = queue.then(shutdown);
+export async function terminateLocalOcrWorker() {
+  await Promise.all(lanes.map(lane => lane.queue = lane.queue.then(() => stopLane(lane))));
 }
-export function runOcr(bytes: Buffer, mode: 'line'|'page'|'ru' = 'line') {
-  const job = queue.then(async () => {
-    clearTimeout(idle);
-    const active = worker ??= new Worker(new URL('./paddleWorker.js',import.meta.url), {execArgv:[]});
+function recognize(worker: Worker, bytes: Buffer, mode: OcrMode) {
+  return new Promise<RecognitionResult[]>((resolve, reject) => {
+    const finish = () => {
+      clearTimeout(timeout);
+      worker.off('message', message).off('error', fail).off('exit', exit);
+    };
+    const fail = (err: Error) => { finish(); reject(err); };
+    const exit = (code: number) => fail(Error('Worker exited ' + code));
+    const message = (reply: { error?: string; results: RecognitionResult[] }) => {
+      finish();
+      if (reply.error) reject(Error(reply.error));
+      else resolve(reply.results);
+    };
+    const timeout = setTimeout(() => fail(Error('Recognition timed out')), 120000);
+    worker.once('message', message).once('error', fail).once('exit', exit);
+    worker.postMessage({ bytes, mode });
+  });
+}
+type OcrMode = 'line' | 'page' | 'ru';
+export function runOcr(bytes: Buffer, mode: OcrMode = 'line') {
+  // The shortest queue. The first lane wins a tie, so a single picture loads the models once.
+  const lane = lanes.reduce((best, x) => (x.waiting < best.waiting ? x : best));
+  lane.waiting++;
+  const job = lane.queue.then(async () => {
+    clearTimeout(lane.idle);
     try {
-      const results = await new Promise<RecognitionResult[]>((resolve,reject)=>{
-        const finish = () => {
-          clearTimeout(timeout);
-          active.off('message',message).off('error',fail).off('exit',exit);
-        };
-        const fail = (err: Error) => { finish(); reject(err); };
-        const exit = (code: number) => fail(Error('Worker exited '+code));
-        const message = (reply: {error?:string; results:RecognitionResult[]}) => {
-          finish();
-          if (reply.error) reject(Error(reply.error));
-          else resolve(reply.results);
-        };
-        const timeout = setTimeout(()=>fail(Error('Recognition timed out')),120000);
-        active.once('message',message).once('error',fail).once('exit',exit);
-        active.postMessage({bytes,mode});
-      });
-      const lines = paddleLines(results);
-      idle = setTimeout(()=>void terminateLocalOcrWorker(),120000);
-      idle.unref();
-      return {lines,text:lines.map(l=>l.text).join('\n'),confidence:lines.reduce((s,l)=>s+l.confidence,0)/(lines.length||1)};
-    } catch(err) {
-      await shutdown();
-      throw Error('PaddleOCR failed. Check model access and retry. '+String(err));
+      lane.worker ??= new Worker(new URL('./paddleWorker.js', import.meta.url), { execArgv: [] });
+      const lines = paddleLines(await recognize(lane.worker, bytes, mode));
+      lane.idle = setTimeout(() => void (lane.queue = lane.queue.then(() => stopLane(lane))), 120000);
+      lane.idle.unref();
+      return { lines, text: lines.map(l => l.text).join('\n'), confidence: lines.reduce((s, l) => s + l.confidence, 0) / (lines.length || 1) };
+    } catch (err) {
+      // The extra Cyrillic model can be missing while the main one works, so that thread keeps going.
+      if (mode !== 'ru') await stopLane(lane);
+      throw Error('PaddleOCR failed. Check model access and retry. ' + String(err));
+    } finally {
+      lane.waiting--;
     }
   });
-  queue = job.then(()=>{},()=>{});
+  lane.queue = job.then(() => {}, () => {});
   return job;
 }
 
@@ -280,6 +289,8 @@ export function cleanOcrName(raw: string): string {
   return cleanIgnDisplay(name.replace(/™\s*[=~_]+.*$/u, ''));
 }
 
+/** An XP cell holds one whole number and nothing else. */
+const cellXp = (text: string) => { const digits = text.replace(/[\s.,]/g, ''); return /^\d{3,6}$/.test(digits) ? Number(digits) : null; };
 type RowParse = { name: string; xp: number | null; damage: string | null; damageExact: boolean; kd: string | null };
 
 /** Parse one scoreboard row ("Mendo Gangica 12810 41.7k 3 / 2") from the right-hand side. */
@@ -477,7 +488,13 @@ async function prepareNameRetry(sharp: any, pixels: Buffer, width: number, heigh
   return { marks, render };
 }
 type NameRead = { text: string; confidence: number };
-const readCyrillic = (image: Buffer) => runOcr(image, 'ru');
+// Only an extra opinion on a name. Without its model, the scan goes on with the Latin reading.
+let cyrillicRetryAt = 0;
+const readCyrillic = async (image: Buffer) => Date.now() < cyrillicRetryAt ? null : runOcr(image, 'ru').catch((err) => {
+  cyrillicRetryAt = Date.now() + 10 * 60_000;
+  console.warn('[rankings] Cyrillic names cannot be checked.', String(err).slice(0, 200));
+  return null;
+});
 
 export function reconcileNameReads(
   name: string,
@@ -1168,9 +1185,10 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
           if (check.confidence >= 90 && cleanOcrName(check.text) === firstRead.name) {
             const stats = await runOcr(await preprocessCrop(sharp,maxChannel,width,height,
               {...rowRect,left:col.xpX0,width:x1-col.xpX0},rowScale,'gray_sharp'));
-            const parsed = parseOcrRowText('Check '+stats.text);
-            if (stats.confidence >= 90 && parsed?.xp === firstRead.xp && parsed.damage === firstRead.damage &&
-                parsed.kd === firstRead.kd) {
+            // The line reader drops the wide gaps between columns ("66514.8k0/3"), so compare without spaces.
+            const squeeze = (text: string) => text.replace(/\s+/g, '').toLowerCase();
+            const numbers = rowWords.slice(nameWords.length).map(w => w.text).join('');
+            if (stats.confidence >= 90 && squeeze(stats.text) === squeeze(numbers)) {
               return { name:firstRead.name, xp:firstRead.xp, damage:firstRead.damage, kd:firstRead.kd,
                 highlighted:isRowHighlighted(yellowMask,width,height,x0,x1,yc,rh),
                 evidence:{rect:nameRect,agreement:1,alternatives:[firstRead.name],uncertainDamage:false,uncertainKd:false} };
@@ -1179,9 +1197,12 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         }
       }
 
+      // Reading a whole row at once would run its columns together, so each cell is read by itself.
+      const xpRect = { left: col.xpX0, top: cellTop, width: Math.max(14, dmgLeft - col.xpX0), height: cellH };
       const [
-        rowSharpImg,
-        rowHighImg,
+        nameSharpImg,
+        xpSharpImg,
+        xpHighImg,
         nameNeutralImg,
         nameHighImg,
         dmgGrayImg,
@@ -1191,8 +1212,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         kdHighImg,
         kdOtsuImg,
       ] = await Promise.all([
-        preprocessCrop(sharp, maxChannel, width, height, rowRect, rowScale, 'gray_sharp'),
-        preprocessCrop(sharp, maxChannel, width, height, rowRect, rowScale, 'highpass'),
+        preprocessCrop(sharp, maxChannel, width, height, nameRect, nameScale, 'gray_sharp'),
+        preprocessCrop(sharp, maxChannel, width, height, xpRect, nameScale, 'gray_sharp'),
+        preprocessCrop(sharp, maxChannel, width, height, xpRect, nameScale, 'highpass'),
         preprocessCrop(sharp, neutralChannel, width, height, nameRect, nameScale, 'highpass_soft'),
         preprocessCrop(sharp, maxChannel, width, height, nameRect, nameScale, 'highpass'),
         preprocessCrop(sharp, maxChannel, width, height, dmgRect, dmgScale, 'gray'),
@@ -1204,8 +1226,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       ]);
 
       const [
-        rowSharpOcr,
-        rowHighOcr,
+        nameSharpOcr,
+        xpSharpOcr,
+        xpHighOcr,
         nameNeutralOcr,
         nameHighOcr,
         dmgGrayOcr,
@@ -1215,8 +1238,9 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
         kdHighOcr,
         kdOtsuOcr,
       ] = await Promise.all([
-        runOcr(rowSharpImg),
-        runOcr(rowHighImg),
+        runOcr(nameSharpImg),
+        runOcr(xpSharpImg),
+        runOcr(xpHighImg),
         runOcr(nameNeutralImg),
         runOcr(nameHighImg),
         runOcr(dmgGrayImg),
@@ -1229,8 +1253,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
 
       const rowReads = [
         firstRead,
-        parseOcrRowText(rowSharpOcr.lines.map((l) => l.text).join(' ') || rowSharpOcr.text),
-        parseOcrRowText(rowHighOcr.lines.map((l) => l.text).join(' ') || rowHighOcr.text),
+        parseOcrRowText([nameSharpOcr, xpSharpOcr, dmgGrayOcr, kdGrayOcr].map((x) => x.text).join('  ')),
       ];
       const rowParses = rowReads.filter((c): c is RowParse => Boolean(c));
 
@@ -1354,7 +1377,20 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
       const kd = voteWeighted(kdVotes);
       const damage = voteWeighted(dmgVotesExact) ?? voteWeighted(dmgVotesAny);
 
-      if (!name || NON_PLAYER_ROW.test(name)) return null;
+      if (name && NON_PLAYER_ROW.test(name)) return null;
+      // A row with exact numbers belongs to a player, even if the name is in an alphabet the reader does not know.
+      // Try Cyrillic, and otherwise keep the row under a stand-in name for the review instead of losing the player.
+      if ((name ?? '').replace(/[^\p{L}\p{N}]/gu, '').length < 3 && isInterior && kd != null && dmgVotesExact.length) {
+        const a = await readCyrillic(nameSharpImg), b = a && (await readCyrillic(nameNeutralImg));
+        const agreed = a && b && a.text === b.text && Math.min(a.confidence, b.confidence) >= 60 && /[\u0400-\u04ff]{2}/u.test(a.text);
+        name = agreed ? cleanOcrName(a.text) : `Unreadable ${col.side} ${1 + slots.filter((y) => y < yc && y >= minAnchorY - rh * 0.25).length}`;
+        return {
+          name, xp: firstRead?.xp ?? cellXp(xpSharpOcr.text) ?? cellXp(xpHighOcr.text) ?? 0, damage: voteWeighted(dmgVotesExact)!, kd,
+          highlighted: isRowHighlighted(yellowMask, width, height, x0, x1, yc, rh),
+          evidence: { rect: nameRect, agreement: agreed ? 0.7 : 0, alternatives: [...new Set([name, ...nameVotes.map((v) => v.value ?? '')])].filter(Boolean), uncertainDamage: false, uncertainKd: false },
+        };
+      }
+      if (!name) return null;
       // Every real scoreboard row has a valid K/D column; tooltip overlays ("Damage to enemies: 29293") do not.
       if (kd == null || (damage == null && !isInterior)) return null;
       if (name.replace(/[^\p{L}\p{N}]/gu, '').length < 3 || (rowParses.length === 0 && !nameVotes.length)) {
@@ -1380,7 +1416,7 @@ export async function extractAarScreenshotLocalOcr(bytes: Buffer): Promise<Extra
           uncertainDamage: !damage || dmgVotesAny.filter(v => v.value === damage).length < 2,
           uncertainKd: kdVotes.filter(v => v.value === kd).length < 2,
         },
-        xp: voteWeighted(rowParses.map(r=>({value:r.xp}))) ?? 0,
+        xp: voteWeighted([firstRead?.xp, cellXp(xpSharpOcr.text), cellXp(xpHighOcr.text)].map(value=>({value}))) ?? 0,
         damage: damage ?? '0',
         kd: kd ?? '0 / 0',
         highlighted,

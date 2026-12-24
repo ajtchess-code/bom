@@ -6,7 +6,7 @@ import {isPbRole} from '@bom/shared';
 
 /** Atomic adapter for conversational signup. Existing permission and assignment rules remain authoritative. */
 export function registerMisfitBattleActions(app:any,opts:any){
- const {guildId,requireMember,userId,pbManager,ensure,catalogue}=opts;
+ const {guildId,requireMember,userId,pbManager,ensure}=opts;
  app.post('/v1/wosb/port-battles/:id/assistant-signup',async(req:any,reply:any)=>{
   const access=await requireMember(req,reply);if(!access?.member)return;
   await ensure();const actor=userId(req),b=req.body??{};

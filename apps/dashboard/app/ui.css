@@ -663,54 +663,10 @@ body:before { display: none !important; }
 .ppPlanHead input { flex: 1 1 220px; font-weight: 700; }
 .ppPlanHead button { min-height: 34px; padding: 0 12px; border: 1px solid var(--cc-border); border-radius: 8px; background: var(--cc-surface-2); color: var(--cc-text); cursor: pointer; }
 
-/* ==========================================================================
- * December: string lights, falling snow and the harbour. The colours stay the
- * same as the rest of the year.
- * ======================================================================== */
-html[data-season="christmas"] { --cc-xmas-red: #d93d49; --cc-xmas-red-soft: rgba(217, 61, 73, 0.2); --cc-xmas-pine: #3fa876; --cc-xmas-pine-soft: rgba(63, 168, 118, 0.14); }
-html[data-season="christmas"] .commandTopbar,
-html[data-season="christmas"] .allianceShell > header { border-bottom: 1px solid var(--cc-border) !important; }
-html[data-season="christmas"] .commandTopbar::before,
-html[data-season="christmas"] .commandTopbar::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 30px;
-  pointer-events: none;
-  background: url("/branding/christmas/lights.svg") 0 0 / 240px 30px repeat-x;
-}
-html[data-season="christmas"][data-theme="dark"] .commandTopbar::after {
-  background: url("/branding/christmas/lights-glow-1.svg") 0 0 / 240px 30px repeat-x, url("/branding/christmas/lights-glow-2.svg") 0 0 / 240px 30px repeat-x;
-  animation: xmasGlow 5s ease-in-out infinite;
-}
-html[data-season="christmas"][data-theme="light"] .commandTopbar::after { content: none; }
-@keyframes xmasGlow { 50% { opacity: 0.35; } }
-
-/* A harbor under snow at the foot of the sidebar. */
-@media (min-height: 1021px) {
-  html[data-season="christmas"][data-theme="dark"] .commandDeck:not(.sidebarCollapsed) .commandSidebar {
-    background: url("/branding/christmas/harbor.svg") 50% 100% / 100% auto no-repeat, var(--cc-sidebar) !important;
-    padding-bottom: 150px !important;
-  }
-}
-html[data-season="christmas"] .commandContent { padding-top: 48px !important; }
-
-/* Snow: two sparse layers behind the content. */
 .commandDeck, .allianceShell { isolation: isolate; }
-.xmasSnow { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
-html[data-theme="light"] .xmasSnow { display: none; }
-.xmasSnow i { position: absolute; inset: -420px 0 0; background-size: 420px 420px; animation: xmasFall 30s linear infinite; background-image: radial-gradient(1.6px 1.6px at 18% 22%, color-mix(in srgb, var(--cc-text) 69%, transparent) 60%, transparent), radial-gradient(1.3px 1.3px at 47% 66%, color-mix(in srgb, var(--cc-text) 56.5%, transparent) 60%, transparent), radial-gradient(1.8px 1.8px at 79% 31%, color-mix(in srgb, var(--cc-text) 62.7%, transparent) 60%, transparent), radial-gradient(1.2px 1.2px at 90% 84%, color-mix(in srgb, var(--cc-text) 50.2%, transparent) 60%, transparent); opacity: 0.6; }
-.xmasSnow i + i { background-size: 640px 640px; animation-name: xmasFallNear; animation-duration: 24s; background-image: radial-gradient(3px 3px at 30% 40%, color-mix(in srgb, var(--cc-text) 50.2%, transparent) 60%, transparent), radial-gradient(2.6px 2.6px at 72% 78%, color-mix(in srgb, var(--cc-text) 43.9%, transparent) 60%, transparent); }
-@keyframes xmasFall { to { transform: translate3d(0, 420px, 0); } }
-@keyframes xmasFallNear { from { transform: translate3d(0, -220px, 0); } to { transform: translate3d(0, 420px, 0); } }
-.xmasSnow.calm i { animation: none; }
-.reducedMotion .commandTopbar::after { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .xmasSnow i, .commandTopbar::after { animation: none !important; } }
 
-.seasonBrandTag { display: block; margin-top: 2px; font-size: 0.74rem; font-weight: 500; color: var(--cc-muted); }
-.sidebarCollapsed .seasonBrandTag { display: none; }
+.brandTag { display: block; margin-top: 2px; font-size: 0.74rem; font-weight: 500; color: var(--cc-muted); }
+.sidebarCollapsed .brandTag { display: none; }
 
 /* Sidebar groups */
 .commandNav { overflow-y: auto; scrollbar-width: thin; min-height: 0; }
@@ -740,27 +696,27 @@ html[data-theme="light"] .xmasSnow { display: none; }
 .wmUpload summary { cursor: pointer; font-weight: 600; }
 
 /* Home Secret Santa Spotlight */
-.xmasSpotlight {
-  border-color: color-mix(in srgb, var(--cc-xmas-red, var(--cc-danger)) 45%, var(--cc-accent)) !important;
+.santaCard {
+  border-color: color-mix(in srgb, var(--cc-danger) 45%, var(--cc-accent)) !important;
   background:
-    linear-gradient(135deg, var(--cc-xmas-red-soft, color-mix(in srgb, var(--cc-danger) 14%, transparent)), var(--cc-xmas-pine-soft, color-mix(in srgb, var(--cc-good) 12%, transparent)) 55%, var(--cc-surface)) !important;
+    linear-gradient(135deg, color-mix(in srgb, var(--cc-danger) 14%, transparent), color-mix(in srgb, var(--cc-good) 12%, transparent) 55%, var(--cc-surface)) !important;
 }
 
-.xmasSpotlightBody {
+.santaCardBody {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 14px 18px;
 }
 
-.xmasSpotlightBody > div {
+.santaCardBody > div {
   flex: 1 1 240px;
   min-width: 0;
   display: grid;
   gap: 4px;
 }
 
-.xmasSpotlightAvatar {
+.santaCardAvatar {
   width: 54px;
   height: 54px;
   border-radius: 14px;
@@ -785,9 +741,9 @@ html[data-theme="light"] .xmasSnow { display: none; }
   gap: 18px;
   padding: 20px 22px;
   border-radius: var(--cc-radius-lg);
-  border: 1px solid color-mix(in srgb, var(--cc-xmas-red, var(--cc-danger)) 42%, var(--cc-accent));
+  border: 1px solid color-mix(in srgb, var(--cc-danger) 42%, var(--cc-accent));
   background:
-    linear-gradient(135deg, var(--cc-xmas-red-soft, color-mix(in srgb, var(--cc-danger) 15%, transparent)), var(--cc-xmas-pine-soft, color-mix(in srgb, var(--cc-good) 14%, transparent)) 55%, var(--cc-surface));
+    linear-gradient(135deg, color-mix(in srgb, var(--cc-danger) 15%, transparent), color-mix(in srgb, var(--cc-good) 14%, transparent) 55%, var(--cc-surface));
   position: relative;
   overflow: hidden;
 }
@@ -846,8 +802,8 @@ html[data-theme="light"] .xmasSnow { display: none; }
 }
 
 .ssPill.matched {
-  border-color: color-mix(in srgb, var(--cc-xmas-red, var(--cc-danger)) 60%, var(--cc-border));
-  background: var(--cc-xmas-red-soft, color-mix(in srgb, var(--cc-danger) 16%, transparent));
+  border-color: color-mix(in srgb, var(--cc-danger) 60%, var(--cc-border));
+  background: color-mix(in srgb, var(--cc-danger) 16%, transparent);
   color: var(--cc-text);
 }
 
@@ -1193,7 +1149,8 @@ html[data-theme="light"] .commandNav a:hover { background: var(--cc-surface-3) !
 .adminSectionContent input[type="color"] { width: 64px !important; min-height: 40px !important; height: 40px; padding: 4px !important; }
 .adminSectionContent textarea { box-sizing: border-box; width: 100%; padding: 10px 12px !important; font-size: 0.875rem !important; line-height: 1.5; }
 .adminSectionContent :is(.adminFormGrid, .formGrid, .stackForm, .featureSettingsGrid, .profileFieldGrid) { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)) !important; align-items: start !important; gap: 16px !important; }
-.adminSectionContent :is(.adminFormGrid, .formGrid, .stackForm) > .membershipSettingToggle { align-self: end; }
+/* A switch takes its own row, so the fields around it stay in line. */
+.adminSectionContent :is(.adminFormGrid, .formGrid, .stackForm) > .membershipSettingToggle { grid-column: 1 / -1; }
 .adminForm { display: grid; gap: 16px; max-width: 640px; }
 .adminSectionContent :is(form, .panel, .membershipPanel, .opsCard, .adminForm, .stackForm, .formGrid, fieldset) > :is(.goldButton, .outlineButton, .dangerButton, button:not([class])) { justify-self: start !important; align-self: end; width: auto !important; }
 .adminSectionContent .stackForm > :is(.goldButton, .outlineButton) { grid-column: 1 / -1; }
@@ -1238,3 +1195,29 @@ html[data-theme="light"] .commandNav a:hover { background: var(--cc-surface-3) !
 .commandDeck.sidebarCollapsed .commandNavLabel { height: 1px; margin: 10px 14px; padding: 0; overflow: hidden; background: var(--cc-border); color: transparent; font-size: 0; }
 .commandDeck.sidebarCollapsed .commandBrand .brandWords { display: none !important; }
 .commandDeck.sidebarCollapsed .commandBrand { justify-content: center; padding-inline: 0; }
+
+/* The reload button inside a Discord channel or role field. */
+.commandContent .fieldRefresh { position: absolute; top: 50%; right: 5px; z-index: 2; display: grid; place-items: center; width: 30px !important; min-width: 0 !important; height: 30px !important; min-height: 0 !important; padding: 0 !important; transform: translateY(-50%); border: 0 !important; border-radius: 6px !important; background: transparent !important; color: var(--cc-muted) !important; box-shadow: none !important; cursor: pointer; }
+.commandContent .fieldRefresh:hover:not(:disabled) { background: var(--cc-surface-3) !important; color: var(--cc-text) !important; }
+.commandContent .fieldRefresh:disabled svg { animation: fieldRefresh 0.8s linear infinite; }
+@keyframes fieldRefresh { to { transform: rotate(360deg); } }
+.commandContent .discordOptionsSelect select, .commandContent .roleTagInputWrap input { padding-right: 42px !important; }
+.roleTagList > small { margin-left: 2px; }
+
+/* Admin pages: one text size, checkbox rows without a box, and small empty states. */
+.commandContent input[type="checkbox"]::after { content: none !important; }
+.adminSectionContent .membershipPanel > header p { font-size: 0.875rem !important; }
+.adminSectionContent .toggleLine { display: flex !important; align-items: center; gap: 10px; min-height: 28px; padding: 0 !important; border: 0 !important; background: none !important; color: var(--cc-text) !important; font-size: 0.875rem !important; font-weight: 500 !important; }
+.adminSectionContent .automationTabs { padding: 0 0 12px; }
+.adminSectionContent .automationTabs button { font-size: 0.8125rem !important; }
+.adminSectionContent .checkGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; }
+.adminSectionContent .uiEmpty { min-height: 0; padding: 22px 16px; background: none; }
+.adminSectionContent .ruleList b { font-size: 0.9rem; }
+.adminSectionContent .ruleList small { font-size: 0.8125rem; }
+.adminSectionContent .inlineAdminForm { align-items: start; gap: 12px !important; }
+.adminSectionContent :is(.uiSettingRow b, .memberRankSettings label > b) { font-size: 0.875rem; }
+.adminSectionContent label.uiSettingRow { grid-template-columns: minmax(0, 1fr) auto !important; align-content: center !important; min-height: 60px; }
+.adminSectionContent .welcomeAdminSplit { display: grid; gap: 20px; }
+.adminSectionContent .liveEmbedPreviewPanel { display: grid; gap: 10px; }
+.adminOverviewGroup > h2 { margin-bottom: 12px !important; }
+.adminNav nav > a, .adminNavGroup a { align-content: center; }

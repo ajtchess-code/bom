@@ -974,7 +974,7 @@ html[data-theme="light"]{--bom-info:#276ba8}
 .settingsInlineSearch{min-width:240px;min-height:36px;padding:7px 10px}
 
 /* Single-server platform control center. */
-.platformAdmin{display:grid;gap:14px}.platformAdmin>.panel{margin-top:0!important}.platformModeCard{display:flex;align-items:center;justify-content:space-between;gap:24px;background:linear-gradient(120deg,var(--cc-surface),color-mix(in srgb,var(--cc-accent) 5%,var(--cc-surface-2)))!important}.platformModeCard h3{margin:3px 0 5px}.platformModeCard p{max-width:820px;margin:0;color:var(--cc-muted);font-size:.68rem;line-height:1.5}.platformModeCard code{padding:1px 5px;border-radius:5px;background:var(--cc-field);color:var(--cc-text-soft)}
+.platformAdmin{display:grid;gap:14px}.platformAdmin>.panel{margin-top:0!important}
 .setupChecklist .panelHead>strong{font-size:1.15rem;color:var(--cc-accent-text)}.setupProgress{height:7px;margin:3px 0 13px;border-radius:999px;overflow:hidden;background:var(--cc-field)}.setupProgress span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--cc-accent),var(--cc-accent-hover));transition:width .35s var(--bom-ease)}.checklistRows{display:grid;gap:7px}.checklistRows article{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--cc-border);border-radius:8px;background:var(--cc-surface-2)}.checklistRows article>span{width:24px;height:24px;display:grid;place-items:center;border-radius:7px;font-weight:850;font-size:.65rem}.checklistRows .ready{background:color-mix(in srgb,var(--cc-good) 13%,transparent);color:var(--cc-good)}.checklistRows .todo{background:color-mix(in srgb,var(--cc-warn) 13%,transparent);color:var(--cc-warn)}.checklistRows article>div{display:flex;min-width:0;flex-direction:column}.checklistRows b{font-size:.68rem}.checklistRows small{margin-top:2px;font-size:.57rem}
 .platformOpsGrid{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,.65fr);gap:14px}.platformOpsGrid>.panel{margin:0!important}.jobActions{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}.jobActions button{min-height:34px;padding:6px 10px;border:1px solid var(--cc-border);border-radius:7px;background:var(--cc-surface-2);color:var(--cc-text-soft);font-weight:680;cursor:pointer}.jobActions button:hover{border-color:var(--cc-border-strong);background:var(--cc-surface-3)}.jobRows,.eventRows{display:grid;gap:6px}.jobRows article,.eventRows article{display:grid;grid-template-columns:10px minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--cc-border);border-radius:8px;background:var(--cc-surface-2)}.jobRows article>div,.eventRows article>div{display:flex;min-width:0;flex-direction:column}.jobRows b,.eventRows b{font-size:.66rem}.jobRows small,.eventRows small{margin-top:2px;font-size:.56rem}.jobRows em,.eventRows time{color:var(--cc-muted);font-size:.56rem;font-style:normal}.jobState{width:8px;height:8px;border-radius:50%;background:var(--cc-muted)}.jobState.running{background:var(--bom-info);animation:bomPulse 1.2s ease-in-out infinite}.jobState.completed,.jobState.complete{background:var(--cc-good)}.jobState.failed{background:var(--cc-danger)}.jobState.queued{background:var(--cc-warn)}@keyframes bomPulse{50%{opacity:.35;transform:scale(.75)}}
 .previewSplit{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(260px,.75fr);gap:14px;align-items:start}.validationCard{display:grid;gap:10px;padding:14px;border:1px solid var(--cc-border);border-radius:9px;background:var(--cc-surface-2)}.validationCard p{margin:0;font-size:.69rem;line-height:1.5}.validationCard small{font-size:.58rem}.panelActions{display:flex;justify-content:flex-end;margin-top:12px}
@@ -1001,7 +1001,7 @@ html[data-theme="light"] .discordPreviewShell{box-shadow:0 6px 18px rgba(25,30,3
 
 /* Responsive behavior: preserve hierarchy rather than merely shrinking desktop. */
 @media(max-width:1100px){.platformOpsGrid,.previewSplit{grid-template-columns:1fr}}
-@media(max-width:820px){.dashboardSkeleton{padding:18px 14px 90px}.skeletonGrid{grid-template-columns:1fr}.uiSettingRow{grid-template-columns:1fr;gap:9px}.uiSettingControl{justify-content:flex-start}.settingsInlineSearch{width:100%;min-width:0}.panelHead:has(.settingsInlineSearch){align-items:stretch;flex-direction:column}.platformModeCard{align-items:flex-start;flex-direction:column}.checklistRows article{grid-template-columns:28px minmax(0,1fr)}.checklistRows article>button{grid-column:2;justify-self:start}.uiSaveBar{bottom:78px;flex-wrap:wrap}.uiSaveBar>span{flex-basis:100%}}
+@media(max-width:820px){.dashboardSkeleton{padding:18px 14px 90px}.skeletonGrid{grid-template-columns:1fr}.uiSettingRow{grid-template-columns:1fr;gap:9px}.uiSettingControl{justify-content:flex-start}.settingsInlineSearch{width:100%;min-width:0}.panelHead:has(.settingsInlineSearch){align-items:stretch;flex-direction:column}.checklistRows article{grid-template-columns:28px minmax(0,1fr)}.checklistRows article>button{grid-column:2;justify-self:start}.uiSaveBar{bottom:78px;flex-wrap:wrap}.uiSaveBar>span{flex-basis:100%}}
 @media(max-width:560px){.uiSaveBar .goldButton,.uiSaveBar .outlineButton{flex:1}.discordPreviewShell{padding:10px}.platformOpsGrid{gap:10px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}}
 /* v4 restores contextual breadcrumbs; prior v3 ownership intentionally hid them. */
@@ -1268,11 +1268,9 @@ html[data-theme="light"] :is(.feedbackActionGrid>button,.feedbackListPanel,.wiki
 .membershipToggleSwitch em{font-size:.68rem;font-style:normal;letter-spacing:.04em}
 .discordOptionsSelect{display:flex;position:relative;width:100%;min-width:0;align-items:center}
 .discordOptionsSelect select{width:100%;min-width:0;min-height:39px;appearance:none;padding:8px 39px 8px 10px!important;background:var(--cc-field);color:var(--cc-text);border-radius:8px}
-.discordOptionsReload{position:absolute;right:3px;top:50%;transform:translateY(-50%);height:31px;width:31px;border-radius:6px;border:1px solid var(--cc-border);background:var(--cc-surface-2);color:var(--cc-text-soft);font-size:1.1rem;cursor:pointer;z-index:2}
-.discordOptionsReload:hover{color:var(--cc-accent-text);border-color:var(--cc-accent)}
 .roleTagPicker{display:grid;gap:8px;min-width:0;width:100%}
-.roleTagList{display:flex;gap:5px;flex-wrap:wrap;align-items:center;min-height:36px}
-.roleTagList>small,.roleTagPicker>small{color:var(--cc-text-soft);font-size:.6rem}
+.roleTagList{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+
 .roleTag{display:inline-flex;align-items:center;gap:6px;padding:5px 5px 5px 9px;border-radius:999px;background:color-mix(in srgb,var(--cc-accent) 10%,var(--cc-surface-2));border:1px solid color-mix(in srgb,var(--cc-accent) 35%,var(--cc-border));font-size:.66rem;max-width:100%;word-break:break-word}
 .roleTag button{color:var(--cc-text);background:transparent;border:0;border-radius:50%;cursor:pointer;font-size:1rem;line-height:1}
 .roleTagInputWrap{position:relative}.roleTagInputWrap input{min-height:38px;width:100%}
@@ -1297,8 +1295,6 @@ html[data-theme="light"] :is(.feedbackActionGrid>button,.feedbackListPanel,.wiki
 @media(max-width:680px){.mediaRequestsList article{flex-direction:column;align-items:stretch}}
 
 .roleTagInputWrap input{padding-right:44px!important}
-.roleTagRefresh{position:absolute;top:50%;right:4px;transform:translateY(-50%);width:32px;height:31px;z-index:2;display:grid;place-items:center;border-radius:6px;border:1px solid var(--cc-border);background:var(--cc-surface-2);color:var(--cc-text-soft);cursor:pointer}
-.roleTagRefresh:hover{color:var(--cc-accent-text)}
 
 .mediaRequestPreview{display:block;width:120px;max-width:100%;height:90px;object-fit:contain;background:var(--cc-field);border:1px solid var(--cc-border);border-radius:8px;margin-top:4px}
 .mediaRequestsList audio{max-width:240px;width:100%;height:34px;margin-top:8px}

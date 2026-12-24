@@ -4,14 +4,14 @@ import ClashDivision, { type ClashData } from "./ClashDivision";
 import type { DivisionArt } from "@/lib/siteArt";
 import styles from "./GuildSite.module.css";
 
-type Props = { christmas: boolean; discordUrl: string; memberUrl: string; wikiUrl: string; prepUrl: string; clash: ClashData | null; art: DivisionArt };
+type Props = { discordUrl: string; memberUrl: string; wikiUrl: string; prepUrl: string; clash: ClashData | null; art: DivisionArt };
 
-export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, prepUrl, clash, art }: Props) {
+export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, clash, art }: Props) {
   return (
     <div className={styles.site}>
       <header className={styles.bar}>
         <a className={styles.brand} href="#top" aria-label="Band of Misfits, top of page">
-          <img src={christmas ? "/branding/christmas/crest-small.webp" : "/branding/defaults/crest-small.webp"} alt="" width={44} height={44} />
+          <img src="/branding/defaults/crest-small.webp" alt="" width={44} height={44} />
           <span>Band of Misfits</span>
         </a>
         <nav aria-label="Page">
@@ -24,8 +24,7 @@ export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, p
       </header>
 
       <section className={styles.hero} id="top">
-        <CoastScene className={styles.coast} snow={christmas} label="A night coastline: a pirate flagship at sea, a walled village on the headland, and more ships beyond it" />
-        {christmas && <div className={styles.snow} aria-hidden="true" />}
+        <CoastScene className={styles.coast} label="A night coastline: a pirate flagship at sea, a walled village on the headland, and more ships beyond it" />
         <div className={styles.heroText}>
           <h1>Band of Misfits</h1>
           <p>One crew, two games. We fight port battles in World of Sea Battle and go to war in Clash of Clans.</p>
@@ -57,7 +56,7 @@ export default function GuildSite({ christmas, discordUrl, memberUrl, wikiUrl, p
         <ClashDivision data={clash} art={{ banner: art.clashBanner, bannerTall: art.clashBannerTall, backdrop: art.clashBackdrop }} />
 
         <section className={styles.join} id="join">
-          <img src={christmas ? "/branding/christmas/crest.webp" : "/branding/defaults/crest.webp"} alt="Band of Misfits crest" width={300} height={300} loading="lazy" />
+          <img src="/branding/defaults/crest.webp" alt="Band of Misfits crest" width={300} height={300} loading="lazy" />
           <div>
             <h2>Come aboard</h2>
             <ol>

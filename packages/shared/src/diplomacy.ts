@@ -86,59 +86,101 @@ export function diplomacyOverlaps(data:Diplomacy, a:DiplomacyRelation, b:Diploma
  return overlaps(a.from,a.to,b.from,b.to) || ((!a.directed || !b.directed) && overlaps(a.from,a.to,b.to,b.from));
 }
 
-type Box = { x:number; y:number; width:number; height:number };
-export type DiplomacyNode = Box & { id:string; label:string; detail?:string; color?:string; guild?:DiplomacyGuild };
-export const DIPLOMACY_CHART_WIDTH = 1120;
+/** A guild is a small circle; an alliance is a large one around its guilds. x and y are the center. */
+export type DiplomacyNode = { id:string; label:string; x:number; y:number; r:number; color:string; detail:string; guild?:DiplomacyGuild; faction?:string };
+export type DiplomacyLayout = { width:number; height:number; alliances:DiplomacyNode[]; guilds:DiplomacyNode[]; nodes:Map<string,DiplomacyNode>; independentTop:number|null };
+/** The name of an alliance sits on top of its circle. */
+export function allianceLabel(a:{label:string;x:number;y:number;r:number},width=Infinity){const text=truncate(a.label,34),w=[...text].length*8.4+24;return {text,w,h:26,x:Math.max(w/2+4,Math.min(width-w/2-4,a.x)),y:a.y-a.r};}
+const GUILD_R=30, GAP=8, EDGE=26, TITLE=34;
 
-export function layoutDiplomacy(data:Diplomacy, catalogue:DiplomacyGuild[]) {
- const width = DIPLOMACY_CHART_WIDTH;
- const nodes = new Map<string,DiplomacyNode>();
- const groups: (Box & {label:string})[] = [];
- const guilds = new Map(catalogue.map(guild => [guildReference(guild),guild]));
- data.alliances.forEach((alliance,index) => {
-  const id = 'alliance:' + alliance.id;
-  nodes.set(id,{id,label:alliance.name,detail:`${data.memberships.filter(m => m.allianceId === alliance.id).length} guilds`,
-   color:alliance.color,x:30+(index%4)*272,y:90+Math.floor(index/4)*75,width:244,height:53});
- });
- let top = 100 + Math.ceil(data.alliances.length/4)*75;
- const roster = data.trackedGuilds.map(ref => ({ref,guild:guilds.get(ref)??{tag:ref},faction:diplomacyFaction(ref,guilds.get(ref),data)}))
-  .sort((a,b) => a.guild.tag.localeCompare(b.guild.tag));
- const factions = [...DIPLOMACY_FACTIONS,...(roster.some(g => g.faction === 'Unassigned') ? ['Unassigned'] : [])];
- for(let start=0;start<factions.length;start+=3) {
-  let rowHeight=100;
-  factions.slice(start,start+3).forEach((faction,index) => {
-   const members = roster.filter(g => g.faction === faction);
-   const x = 22+index*365, height = Math.max(100,54+Math.ceil(members.length/2)*81);
-   groups.push({label:faction,x,y:top,width:346,height});
-   rowHeight=Math.max(rowHeight,height);
-   members.forEach(({ref,guild},n) => {
-    const id='guild:'+ref, alliances=diplomacyMemberships(data,ref);
-    nodes.set(id,{id,label:guild.tag,detail:alliances.map(a => a.name).join(' · ')||'Independent',guild,
-     x:x+12+(n%2)*165,y:top+42+Math.floor(n/2)*81,width:156,height:64});
-   });
+/**
+ * Alliances that share guilds overlap, and the shared guilds stand in the overlap. Everything is computed from the
+ * chart alone, so the dashboard and the picture in Discord look the same.
+ */
+export function layoutDiplomacy(data:Diplomacy, catalogue:DiplomacyGuild[], width=1120):DiplomacyLayout {
+ const known=new Map(catalogue.map(guild => [guildReference(guild),guild]));
+ const order=data.alliances.map(a=>a.id),of=new Map<string,Set<string>>(data.trackedGuilds.map(ref=>[ref,new Set(data.memberships.filter(m=>m.guildTag===ref&&order.includes(m.allianceId)).map(m=>m.allianceId))]));
+ const members=(id:string)=>data.trackedGuilds.filter(ref=>of.get(ref)!.has(id));
+ const circles=data.alliances.map((a,i)=>({a,i,x:0,y:0,r:Math.max(66,22+GUILD_R*1.32*Math.sqrt(members(a.id).length)*1.12+GUILD_R*0.35)}));
+ const allied=(m:string,n:string)=>data.relations.some(r=>r.status!=='HOSTILE'&&((r.from==='alliance:'+m&&r.to==='alliance:'+n)||(r.from==='alliance:'+n&&r.to==='alliance:'+m)));
+ type Dot={ref:string;x:number;y:number;own:Set<string>};let dots:Dot[]=[];
+ const inside=width-2*EDGE;
+ // Rooms can be too tight for the guilds in them. Then the circles grow and everything is placed again.
+ for(let attempt=0;attempt<9;attempt++){
+  circles.forEach((c,i)=>{c.r*=attempt?1.09:1;const t=i/Math.max(1,circles.length)*Math.PI*2-Math.PI*0.85;c.x=Math.cos(t)*inside*0.32;c.y=Math.sin(t)*150;});
+  for(let step=0;step<600;step++){
+   for(const c of circles){c.y*=0.988;c.x*=0.998;}
+   for(let i=0;i<circles.length;i++)for(let j=i+1;j<circles.length;j++){
+    const p=circles[i]!,q=circles[j]!,shared=members(p.a.id).filter(ref=>of.get(ref)!.has(q.a.id)).length;
+    const lens=Math.min(2*Math.min(p.r,q.r)*0.92,GUILD_R*2*Math.sqrt(shared)*1.12+18),want=shared?p.r+q.r-lens:p.r+q.r+(allied(p.a.id,q.a.id)?40:52);
+    let dx=q.x-p.x,dy=q.y-p.y;const d=Math.hypot(dx,dy)||1;if(!shared&&d>=want)continue;
+    const move=(want-d)/d*(shared?0.25:0.5);dx*=move;dy*=move;p.x-=dx;p.y-=dy;q.x+=dx;q.y+=dy;
+   }
+   for(const c of circles)c.x=Math.max(c.r-inside/2,Math.min(inside/2-c.r,c.x));
+  }
+  dots=data.trackedGuilds.filter(ref=>of.get(ref)!.size).map((ref,n)=>{
+   const own=circles.filter(c=>of.get(ref)!.has(c.a.id)),t=n*2.39996,spread=own.length>1?6:Math.min(...own.map(c=>c.r))*0.6*Math.sqrt((n%7+1)/7);
+   // Between two circles, the middle of the overlap lies on the line of their centers.
+   const x=own.length===2?mid(own[0]!,own[1]!,'x'):own.reduce((v,c)=>v+c.x,0)/own.length,y=own.length===2?mid(own[0]!,own[1]!,'y'):own.reduce((v,c)=>v+c.y,0)/own.length;
+   return {ref,own:of.get(ref)!,x:x+Math.cos(t)*spread,y:y+Math.sin(t)*spread};
   });
-  top += rowHeight+16;
+  let worst=0;
+  for(let step=0;step<500;step++){
+   worst=0;
+   for(let i=0;i<dots.length;i++)for(let j=i+1;j<dots.length;j++){
+    const p=dots[i]!,q=dots[j]!,want=GUILD_R*2+GAP;let dx=q.x-p.x,dy=q.y-p.y;const d=Math.hypot(dx,dy)||0.01;if(d>=want)continue;
+    worst=Math.max(worst,want-d);const move=(want-d)/d/2;dx*=move;dy*=move;p.x-=dx;p.y-=dy;q.x+=dx;q.y+=dy;
+   }
+   for(const p of dots)for(const c of circles){
+    const dx=p.x-c.x,dy=p.y-c.y,d=Math.hypot(dx,dy)||0.01,member=p.own.has(c.a.id),limit=member?c.r-GUILD_R-8:c.r+GUILD_R+6;
+    if(member?d<=limit:d>=limit)continue;
+    worst=Math.max(worst,Math.abs(d-limit));p.x=c.x+dx/d*limit;p.y=c.y+dy/d*limit;
+   }
+   for(const p of dots)for(const c of circles){
+    const l=allianceLabel({label:c.a.name,x:c.x,y:c.y,r:c.r}),nx=Math.max(l.x-l.w/2,Math.min(l.x+l.w/2,p.x)),ny=Math.max(l.y-13,Math.min(l.y+13,p.y)),dx=p.x-nx,dy=p.y-ny,d=Math.hypot(dx,dy)||0.01;
+    if(d<GUILD_R+3){worst=Math.max(worst,GUILD_R+3-d);const move=(GUILD_R+3-d)/d;p.x+=dx*move;p.y+=dy*move||0.5;}
+   }
+   if(worst<0.5)break;
+  }
+  if(worst<3)break;
  }
- return {width,height:top+14,groups,nodes};
+ const boxes=[...circles.map(c=>({x:c.x,y:c.y,r:c.r})),...dots.map(d=>({x:d.x,y:d.y,r:GUILD_R}))],left=Math.min(0,...boxes.map(b=>b.x-b.r)),right=Math.max(0,...boxes.map(b=>b.x+b.r)),top=Math.min(...boxes.map(b=>b.y-b.r)),bottom=Math.max(...boxes.map(b=>b.y+b.r));
+ const full=Math.max(width,right-left+2*EDGE),ox=full/2-(left+right)/2,oy=boxes.length?EDGE+TITLE/2-top:0,round=(n:number)=>Math.round(n*10)/10;
+ let height=boxes.length?oy+bottom+EDGE:EDGE;
+ const node=(ref:string,x:number,y:number):DiplomacyNode=>{const guild=known.get(ref)??{tag:ref},own=diplomacyMemberships(data,ref);return {id:'guild:'+ref,label:guild.tag,x:round(x),y:round(y),r:GUILD_R,color:own[0]?.color??'#7d8b99',detail:own.map(a=>a.name).join(' · ')||'Independent',guild,faction:diplomacyFaction(ref,guild,data)};};
+ const alliances=circles.map(({a,x,y,r}):DiplomacyNode=>{const n=members(a.id).length;return {id:'alliance:'+a.id,label:a.name,x:round(x+ox),y:round(y+oy),r:round(r),color:/^#[a-f0-9]{6}$/i.test(a.color)?a.color:'#7d8b99',detail:`${n} guild${n===1?'':'s'}`};});
+ const guilds=dots.map(d=>node(d.ref,d.x+ox,d.y+oy)),free=data.trackedGuilds.filter(ref=>!of.get(ref)!.size).sort((a,b)=>a.localeCompare(b));
+ let independentTop:number|null=null;
+ if(free.length){
+  independentTop=height;const cell=GUILD_R*2+GAP+6,per=Math.max(1,Math.floor((full-2*EDGE)/cell));
+  free.forEach((ref,i)=>guilds.push(node(ref,EDGE+cell/2+(i%per)*cell,independentTop!+TITLE+cell/2+Math.floor(i/per)*cell)));
+  height+=TITLE+Math.ceil(free.length/per)*cell+EDGE/2;
+ }
+ return {width:full,height:Math.ceil(height),alliances,guilds,nodes:new Map([...alliances,...guilds].map(n=>[n.id,n])),independentTop};
 }
+type Round={x:number;y:number;r:number};
+/** The middle of the overlap of two circles, on one axis. */
+function mid(p:Round,q:Round,axis:'x'|'y'){const d=Math.hypot(q.x-p.x,q.y-p.y)||1,t=((d-q.r)+p.r)/2/d;return p[axis]+(q[axis]-p[axis])*t;}
 
+/** The alliances whose circle holds this point. A guild that is dropped there belongs to them. */
+export const alliancesAt=(layout:DiplomacyLayout,x:number,y:number)=>layout.alliances.filter(a=>Math.hypot(x-a.x,y-a.y)<=a.r).map(a=>a.id.slice(9));
+
+/** A link runs from edge to edge. Circles that overlap have no space between them, so theirs joins the names on top. */
 export function diplomacyLine(from:DiplomacyNode,to:DiplomacyNode,parallel=false) {
- const dx=to.x+to.width/2-from.x-from.width/2,dy=to.y+to.height/2-from.y-from.height/2;
- const length=Math.hypot(dx,dy)||1;
- const offset=parallel?6:0, ox=-dy/length*offset, oy=dx/length*offset;
- const edge=(node:DiplomacyNode)=>Math.min(node.width/2/Math.abs(dx||0.01),node.height/2/Math.abs(dy||0.01));
- const start=edge(from),end=edge(to);
- return {x1:from.x+from.width/2+dx*start+ox,y1:from.y+from.height/2+dy*start+oy,
-  x2:to.x+to.width/2-dx*end+ox,y2:to.y+to.height/2-dy*end+oy};
+ const d=Math.hypot(to.x-from.x,to.y-from.y)||1,over=d<from.r+to.r+4,lift=(n:DiplomacyNode)=>over&&!n.guild?n.y-n.r:n.y;
+ const ax=from.x,ay=lift(from),bx=to.x,by=lift(to),dx=bx-ax,dy=by-ay,length=Math.hypot(dx,dy)||1,offset=parallel?6:0,ox=-dy/length*offset,oy=dx/length*offset;
+ const start=over?(from.guild?from.r:0):from.r,end=over?(to.guild?to.r:0):to.r;
+ return {x1:ax+dx/length*start+ox,y1:ay+dy/length*start+oy,x2:bx-dx/length*end+ox,y2:by-dy/length*end+oy};
 }
+/** The largest text size at which a tag fits into its circle. */
+export const guildTagSize=(tag:string)=>Math.max(8,Math.min(15,Math.round(52/(Math.max(1,[...tag].length)*0.68)*10)/10));
 
 const xml=(s:unknown)=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]!));
 const truncate=(value:string,max:number)=>value.length>max?value.slice(0,max-1)+'…':value;
 
-/** The Discord attachment uses the dashboard's faction layout and line styles. */
+/** The picture for Discord, with the same circles as the dashboard. */
 export function allianceChartSvg(input:Diplomacy,guilds:DiplomacyGuild[]) {
- const data=normalizeDiplomacy(input),{width,height,groups,nodes}=layoutDiplomacy(data,guilds);
- const panels=groups.map(g=>`<rect x="${g.x}" y="${g.y}" width="${g.width}" height="${g.height}" rx="12" fill="#122733" stroke="#334e5e"/><text x="${g.x+12}" y="${g.y+26}" fill="#dfebf1" font-size="17">${xml(g.label)}</text>`).join('');
+ const data=normalizeDiplomacy(input),chart=layoutDiplomacy(data,guilds),{width,nodes}=chart,TOP=84;
  const markers=Object.entries(DIPLOMACY_STYLES).map(([status,style])=>`<marker id="arrow-${status}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><polygon points="0,0 8,4 0,8" fill="${style.color}"/></marker>`).join('');
  const lines=data.relations.map(r=>{
   const from=nodes.get(r.from),to=nodes.get(r.to),style=DIPLOMACY_STYLES[r.status];
@@ -146,29 +188,13 @@ export function allianceChartSvg(input:Diplomacy,guilds:DiplomacyGuild[]) {
   const {x1,y1,x2,y2}=diplomacyLine(from,to,data.relations.some(other=>other.from===r.to&&other.to===r.from));
   return `<g data-treaty-from="${xml(r.from)}" data-treaty-to="${xml(r.to)}"><title>${xml(from.label)} ${r.directed?'→':'↔'} ${xml(to.label)}: ${r.status} · ${r.directed?'One-way':'Mutual'}</title><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${style.color}" stroke-width="3" stroke-dasharray="${style.dash??'none'}" ${r.directed?`marker-end="url(#arrow-${r.status})"`:''}/></g>`;
  }).join('');
- const cards=[...nodes.values()].map(n=>{
-  const member=n.guild?` data-member="${xml(n.id.slice(6))}"`:'';
-  const inset=n.x+10, border= /^#[a-f0-9]{6}$/i.test(n.color??'')?n.color:'#557485';
-  const caption=n.guild?n.guild.name??n.label:n.detail??'';
-  const allianceLines=n.guild?(n.detail??'').split(' · '):[];
-  const membership=allianceLines.length>1?`${allianceLines.length} alliances`:allianceLines[0]??'';
-  return `<g${member}><title>${xml(n.label)} · ${xml(n.detail)}</title><rect x="${n.x}" y="${n.y}" width="${n.width}" height="${n.height}" rx="8" fill="#0c1824" stroke="${border}"/><text x="${inset}" y="${n.y+19}" fill="#f4f8fb" font-size="14" font-weight="700">${xml(truncate(n.label,n.guild?18:27))}</text><text x="${inset}" y="${n.y+35}" fill="#b9cbd6" font-size="11">${xml(truncate(caption,n.guild?22:32))}</text>${membership?`<text x="${inset}" y="${n.y+51}" fill="#b9cbd6" font-size="11">${xml(truncate(membership,22))}</text>`:''}</g>`;
- }).join('');
- const legend=Object.values(DIPLOMACY_STYLES).filter(s=>s!==DIPLOMACY_STYLES.NAP||data.relations.some(r=>r.status==='NAP')).map((style,i)=>{
+ const circles=chart.alliances.map(a=>`<circle cx="${a.x}" cy="${a.y}" r="${a.r}" fill="${a.color}" fill-opacity="0.16" stroke="${a.color}" stroke-width="2.5"/>`).join('');
+ const names=chart.alliances.map(a=>{const l=allianceLabel(a,width);return `<g><title>${xml(a.label)} · ${xml(a.detail)}</title><rect x="${l.x-l.w/2}" y="${l.y-13}" width="${l.w}" height="26" rx="13" fill="#0d1b26" stroke="${a.color}" stroke-width="2"/><text x="${l.x}" y="${l.y+5}" text-anchor="middle" fill="#f4f8fb" font-size="13.5" font-weight="700">${xml(l.text)}</text></g>`;}).join('');
+ const dots=chart.guilds.map(g=>`<g data-member="${xml(g.id.slice(6))}"><title>${xml(g.guild?.name?`${g.label} · ${g.guild.name}`:g.label)} · ${xml(g.detail)}</title><circle cx="${g.x}" cy="${g.y}" r="${g.r}" fill="#0c1824" stroke="${g.color}" stroke-width="2"/><text x="${g.x}" y="${g.y+5}" text-anchor="middle" fill="#f4f8fb" font-size="${guildTagSize(g.label)}" font-weight="700">${xml(g.label)}</text></g>`).join('');
+ const legend=Object.values(DIPLOMACY_STYLES).filter(s=>data.relations.some(r=>DIPLOMACY_STYLES[r.status]===s)).map((style,i)=>{
   const x=30+i*210;
   return `<line x1="${x}" y1="65" x2="${x+30}" y2="65" stroke="${style.color}" stroke-width="3" stroke-dasharray="${style.dash??'none'}"/><text x="${x+38}" y="69" fill="#dce8ef" font-size="13">${style.label}</text>`;
  }).join('');
- const membershipRows=data.alliances.flatMap(a=>{
-  const members=data.memberships.filter(m=>m.allianceId===a.id).map(m=>nodes.get('guild:'+m.guildTag)?.label??m.guildTag).sort();
-  const rows:string[]=[];
-  for(let i=0;i<members.length;i+=10)rows.push(members.slice(i,i+10).join(' · '));
-  return [{name:a.name,color:a.color,members:rows.shift()??'No members'},...rows.map(row=>({name:'',color:a.color,members:row}))];
- });
- const membershipHeight=membershipRows.length?40+membershipRows.length*21:0;
- const imageHeight=height+membershipHeight;
- const membershipTable=membershipRows.length?`<text x="30" y="${height+5}" fill="#e3edf3" font-size="17" font-weight="700">Alliance membership</text>`+membershipRows.map((row,i)=>{
-  const y=height+30+i*21;
-  return `<text x="30" y="${y}" fill="#e3edf3" font-size="13">${xml(truncate(row.name,45))}</text><text x="405" y="${y}" fill="#b9cbd6" font-size="13">${xml(row.members)}</text>`;
- }).join(''):'';
- return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${imageHeight}" viewBox="0 0 ${width} ${imageHeight}"><defs>${markers}</defs><rect width="100%" height="100%" fill="#0d1b26"/><g font-family="DejaVu Sans, sans-serif"><text x="30" y="38" fill="#f4d49b" font-size="25" font-weight="700">WoSB Guilds &amp; Alliances</text>${legend}${nodes.size?panels:'<text x="30" y="125" fill="#e3f4ff" font-size="20">No guilds or alliances tracked. Add them in the dashboard.</text>'}<g data-external-treaties="true">${lines}</g>${cards}${membershipTable}</g></svg>`;
+ const height=nodes.size?TOP+chart.height:170,free=chart.independentTop===null?'':`<text x="26" y="${chart.independentTop+22}" fill="#b9cbd6" font-size="15" font-weight="700">Independent</text>`;
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><defs>${markers}</defs><rect width="100%" height="100%" fill="#0d1b26"/><g font-family="DejaVu Sans, sans-serif"><text x="30" y="38" fill="#f4d49b" font-size="25" font-weight="700">WoSB Guilds &amp; Alliances</text>${legend}${nodes.size?'':'<text x="30" y="125" fill="#e3f4ff" font-size="20">No guilds or alliances tracked. Add them in the dashboard.</text>'}<g transform="translate(0 ${TOP})">${circles}<g data-external-treaties="true">${lines}</g>${dots}${names}${free}</g></g></svg>`;
 }

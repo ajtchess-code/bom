@@ -32,6 +32,7 @@ import {handleReplayReview} from './replayClips.js';
 import {handleAllianceInteraction} from './alliance.js';
 import {installChangelog} from './changelog.js';
 import {installGuildLinks} from './guildLinks.js';
+import {handleDonation,installDonations} from './donations.js';
 import {installPBInvitations} from './pbInvitations.js';
 import {conversationOwner,registerConversationMatcher,rememberConversationReply} from './conversationRouter.js';
 import {
@@ -40,7 +41,7 @@ import {
 import { randomUUID } from "node:crypto";
 import {startCourier,pickUp} from './courier.js';
 import { many, oneOrNone, db, pool } from "@bom/db";
-import { redis, keys, enqueue, dequeue, dequeueByRequestId, removeQueueAt, replaceQueue, queueItems, getRoomState, publishWorkerCommand, setRoomState, streamTailId } from "@bom/redis";
+import { redis, keys, enqueue, enqueueAll, requeueFirst, dequeue, dequeueByRequestId, removeQueueAt, replaceQueue, queueItems, getRoomState, publishWorkerCommand, setRoomState, streamTailId } from "@bom/redis";
 import {startPreset} from './musicPresets.js';
 import { FILTER_PRESETS, SkipMode, musicPreset, tr, type MusicPermission, type QueueItem, type WorkerEvent } from "@bom/shared";
 import type { RoomRow } from "./types.js";
@@ -85,7 +86,8 @@ installDashboardRoleAudit(client,guildId!);
 installEventTool(client,guildId!);
 installMembership(client,{afterDeskMove:async(channelId:string)=>{const rooms=await many<RoomRow>('SELECT * FROM music_rooms WHERE guild_id=$1 AND text_channel_id=$2',[guildId,channelId]);for(const room of rooms)await refreshPanel(room,true);}});
 installCommunity(client);
-installGuildLinks(client);
+installGuildLinks(client,guildId);
+installDonations(client,guildId,pbDashboardUrl);
 installPBInvitations(client,async(interaction,battleId)=>pbOpenForm(interaction,battleId));
 
 installRecruitment(client);
@@ -574,7 +576,6 @@ async function ensureVoiceRoom(voiceChannelId:string):Promise<RoomRow>{
   const guild=client.guilds.cache.get(guildId!);const channel=guild?.channels.cache.get(voiceChannelId)??await guild?.channels.fetch(voiceChannelId).catch(()=>null);
   if(!channel?.isVoiceBased())throw new Error("Join a Discord voice channel before using music.");
   await cacheVoiceChannel(channel);
-  const settings=await oneOrNone<{autoplay_default:boolean}>(`SELECT autoplay_default FROM guild_settings WHERE guild_id=$1`,[guildId]);
   const id=randomUUID();
   try{
     await db.query(`INSERT INTO music_rooms(id,guild_id,name,text_channel_id,voice_channel_id,autoplay,delete_requests,default_filter,enabled) VALUES($1,$2,$3,$4,$5,$6,TRUE,'flat',TRUE)`,[id,guildId,String(channel.name??"Voice session").slice(0,80),voiceChannelId,voiceChannelId,false]);
@@ -624,7 +625,7 @@ async function submit(room:RoomRow, query:string, requesterId:string, traceId?:s
     // A recovered queue may still have pending requests even though its worker is idle.
     // Drain those first instead of silently skipping them when a new request arrives.
     if((await queueItems(room.id)).length){await enqueue(item);await checkpointRoom(guildId!,room.id);await playNext(room.id);}
-    else{await redis.del(keys.roomSessionHistory(room.id));diag("music-queue","starting request immediately",{traceId:trace,requestId:item.requestId,roomId:room.id});await startItem(room,item);}
+    else{diag("music-queue","starting request immediately",{traceId:trace,requestId:item.requestId,roomId:room.id});await startItem(room,item);}
   }else{
     await enqueue(item);await checkpointRoom(guildId!,room.id);
     diag("music-queue","queued behind active playback",{traceId:trace,requestId:item.requestId,roomId:room.id,workerId:state.workerId});
@@ -644,6 +645,13 @@ async function playPreset(room:RoomRow,presetId:string,userId:string,surface:Que
   const count=await startPreset({state:getRoomState,replaceQueue,playNext:id=>playNext(id),skip:(workerId,roomId,expectedRequestId)=>publishWorkerCommand(workerId,{type:"SKIP",roomId,guildId:guildId!,expectedRequestId}),forgetSkipTarget:async id=>{await redis.del(`music:room:${id}:skip-to`);}},preset,room,guildId!,userId,surface);
   await checkpointRoom(guildId!,room.id);await audit(guildId!,userId,"music.preset",{roomId:room.id,preset:preset.id,replaced:queued.length});await refreshPanel(room);
   return `**${preset.label}** is on: ${count} songs in ${room.name}${queued.length?`, replacing ${queued.length} queued`:""}.`;
+}
+/** Songs that wait while no music bot is free. */
+async function waitingQueue(roomId:string){return (await queueItems(roomId)).length>0;}
+/** Stops the music and empties the queue. The worker's STOPPED event does the rest, unless no worker has the room. */
+async function stopRoom(room:RoomRow,workerId?:string){
+  if(workerId)return void await publishWorkerCommand(workerId,{type:"STOP",roomId:room.id,guildId:guildId!});
+  await redis.del(keys.roomQueue(room.id));await setRoomState(room.id,{status:"IDLE",updatedAt:Date.now()});await checkpointRoom(guildId!,room.id);await refreshPanel(room);
 }
 async function startItem(room:RoomRow,item:QueueItem){
   await musicTrace(room.id,'PLAY_REQUESTED',{requestId:item.requestId,origin:item.source});
@@ -669,7 +677,7 @@ async function playNext(roomId:string,preferredRequestId?:string){
     }
   }
   const next=(preferredRequestId?await dequeueByRequestId(roomId,preferredRequestId):null)??await dequeue(roomId);
-  if(next){await checkpointRoom(guildId!,roomId);try{await startItem(room,next);}catch(err:any){await enqueue(next);await checkpointRoom(guildId!,roomId);await setRoomState(roomId,{status:"ERROR",error:err?.message??"No worker is available",updatedAt:Date.now()});await refreshPanel(room);}return;}
+  if(next){await checkpointRoom(guildId!,roomId);try{await startItem(room,next);}catch(err:any){await requeueFirst(next);await checkpointRoom(guildId!,roomId);await setRoomState(roomId,{status:"ERROR",error:err?.message??"No worker is available",updatedAt:Date.now()});await refreshPanel(room);}return;}
   // An exhausted user queue is terminal. Only the dedicated station above
   // may restart itself; legacy autoplay/radio settings must not refill it.
   const old=await getRoomState(roomId);
@@ -857,6 +865,11 @@ async function handleMusicCommand(interaction:any){
     return void await ephem(interaction,{...publicRoomPanel(room,state,q.length,null,"en-US",{next:q[0],upNext:q.slice(0,3)}),flags:MessageFlags.Ephemeral|MessageFlags.IsComponentsV2});
   }
   if(sub==="queue")return void await ephem(interaction,queuePanel(room,await queueItems(room.id)));
+  if(sub==="stop"&&(state.workerId||await waitingQueue(room.id))){
+    if(!await canControlRoom(room,uid))return void await ephem(interaction,simpleEphemeral("Not allowed","Only a DJ can do that while others are listening."));
+    await stopRoom(room,state.workerId);
+    return void await ephem(interaction,simpleEphemeral("Music","Stopped and cleared the queue."));
+  }
   if(!state.workerId)return void await ephem(interaction,simpleEphemeral("Music","Nothing is playing in your voice channel."));
   if(sub==="skip")return void await ephem(interaction,simpleEphemeral("Skip",await requestSkip(room,state,uid)));
   if(!await canControlRoom(room,uid))return void await ephem(interaction,simpleEphemeral("Not allowed","Only a DJ can do that while others are listening."));
@@ -864,10 +877,6 @@ async function handleMusicCommand(interaction:any){
     const resume=state.status==="PAUSED";
     await publishWorkerCommand(state.workerId,{type:resume?"RESUME":"PAUSE",roomId:room.id,guildId:guildId!});
     return void await ephem(interaction,simpleEphemeral("Music",resume?"Resumed.":"Paused."));
-  }
-  if(sub==="stop"){
-    await publishWorkerCommand(state.workerId,{type:"STOP",roomId:room.id,guildId:guildId!});
-    return void await ephem(interaction,simpleEphemeral("Music","Stopped and cleared the queue."));
   }
   if(sub==="volume"){
     const level=Math.max(0,Math.min(100,Number(interaction.options.getInteger("level",true))));
@@ -955,7 +964,7 @@ client.on("clientReady",async()=>{
     const pending=await queueItems(room.id);
     if(!pending.length){const snapshot=await oneOrNone<any>(`SELECT queue_json FROM queue_snapshots WHERE room_id=$1`,[room.id]).catch(()=>null);
       let queued:any[]=snapshot?.queue_json??[];if(typeof queued==='string')try{queued=JSON.parse(queued);}catch{queued=[];}
-      if(Array.isArray(queued)&&queued.length){for(const item of queued.filter((q:any)=>q?.requestId&&q?.query).slice(0,100))await enqueue(item).catch(()=>{});}}
+      if(Array.isArray(queued))await enqueueAll(room.id,queued.filter((q:any)=>q?.requestId&&q?.query)).catch(()=>{});}
     await redis.del(keys.votes(room.id),`music:room:${room.id}:lyrics`,`music:room:${room.id}:metadata`).catch(()=>{});
     if(state.workerId){
       await publishWorkerCommand(state.workerId,{type:"LEAVE",roomId:room.id,guildId:guildId!}).catch(()=>{});
@@ -1111,9 +1120,10 @@ client.on("interactionCreate",async interaction=>{
     const dmSafeFlags=(extra=0)=>interaction.guildId?(MessageFlags.Ephemeral|extra):extra;
     if(interaction.isButton()&&/^pb:(auto|all):/.test(interaction.customId)){const [,action,id]=interaction.customId.split(':');let focus=id;if(action==='all'){const list=await wosbApi('/port-battles',interaction.user.id).catch(()=>[]);focus=(Array.isArray(list)?list:[]).filter((b:any)=>b.status==='OPEN').sort((a:any,b:any)=>String(a.starts_at??'').localeCompare(String(b.starts_at??'')))[0]?.id;if(!focus)return void await interaction.reply({content:'There are no open port battles right now.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})});}return void await pbOpenForm(interaction,focus!);}
     if(interaction.isRepliable()&&'customId' in interaction&&String((interaction as any).customId).startsWith('pbprefs'))return void await interaction.reply({content:'Saved ships per rate are gone. You now choose your roles each time you sign up: press **Sign up** on a battle.',...(interaction.guildId?{flags:MessageFlags.Ephemeral}:{})}).catch(()=>{});
-    const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:'));
+    const allowDm=!interaction.guildId&&(cid.startsWith('pb:')||cid.startsWith('ss:')||cid.startsWith('donate:'));
     if(interaction.guildId!==guildId&&!allowDm)return;
     if(interaction.isStringSelectMenu()&&cid.startsWith('courier:claim:'))return void await pickUp(interaction,wosbApi,pbDashboardUrl());
+    if(await handleDonation(interaction,client,guildId,pbDashboardUrl()))return;
     if(await handleAllianceInteraction(interaction))return;
     if(await handleReplayReview(interaction,redis as any,pbDashboardUrl()))return;
     if(await handleEventDonationRequests(interaction))return;
@@ -1249,9 +1259,9 @@ client.on("interactionCreate",async interaction=>{
       await publishWorkerCommand(state.workerId,{type:state.status==="PAUSED"?"RESUME":"PAUSE",roomId,guildId:guildId!}); return;
     }
     if(action==="stop"){
-      if(!state.workerId)return void await ephem(interaction,simpleEphemeral("Music","Nothing is playing."));
+      if(!state.workerId&&!await waitingQueue(roomId))return void await ephem(interaction,simpleEphemeral("Music","Nothing is playing."));
       if(!await canControlRoom(room,interaction.user.id))return void await ephem(interaction,simpleEphemeral("Not allowed","Only a DJ can stop the music while others are listening."));
-      await publishWorkerCommand(state.workerId,{type:"STOP",roomId,guildId:guildId!});
+      await stopRoom(room,state.workerId);
       return void await ephem(interaction,simpleEphemeral("Music","Stopped and cleared the queue."));
     }
     if(action==="skip"&&state.workerId){const result=await requestSkip(room,state,interaction.user.id);return void await ephem(interaction,simpleEphemeral(tr(locale,"voteSkip"),result));}
@@ -1293,12 +1303,17 @@ async function controllerCommandLoop(){
         diag("music-action","controller received action",{traceId,streamId:id,type:c.type,roomId:c.roomId??null,requesterId:c.requesterId??null,query:c.type==="QUEUE"?safeQuery(c.query):undefined});
         const room=await roomById(String(c.roomId)); if(!room){diagWarn("music-action","room/session not found",{traceId,roomId:c.roomId??null,type:c.type});continue;}
         if(c.type==="REFRESH_ROOM"){await refreshPanel(room);continue;}
-        if(c.type==="QUEUE"&&typeof c.query==="string")await submit(room,c.query,String(c.requesterId??"dashboard"),traceId,{origin:"USER",surface:"DASHBOARD"});
+        if(c.type==="QUEUE"&&typeof c.query==="string")await submit(room,c.query,String(c.requesterId??"dashboard"),traceId,{origin:"USER",surface:"DASHBOARD"}).catch(async(err:any)=>{
+          // Nobody waits for an answer here, so the room itself says why nothing plays.
+          diagWarn("music-action","request could not start",{traceId,roomId:room.id,error:err?.message??String(err)});
+          if((await getRoomState(room.id)).workerId)return;
+          await setRoomState(room.id,{status:"ERROR",error:err?.message??"The song could not start",updatedAt:Date.now()});await refreshPanel(room);
+        });
         else if(c.type==="PRESET"){const result=await playPreset(room,String(c.preset),String(c.requesterId??""),"DASHBOARD");diag("music-action","playlist preset",{traceId,roomId:room.id,preset:c.preset,result});}
         else if(c.type==="QUEUE_CLEAR"){await redis.del(keys.roomQueue(room.id));await checkpointRoom(guildId!,room.id);await audit(guildId!,String(c.requesterId??"system"),"queue.clear",{roomId:room.id});await refreshPanel(room);}
         else if(c.type==="QUEUE_REMOVE"&&Number.isInteger(c.index)){const removed=await removeQueueAt(room.id,c.index);if(removed){await checkpointRoom(guildId!,room.id);await audit(guildId!,String(c.requesterId??"system"),"queue.remove",{roomId:room.id,index:c.index,requestId:removed.requestId});await refreshPanel(room);}}
         else {
-          const state=await getRoomState(room.id); if(!state.workerId){diagWarn("music-action","control ignored because room has no active worker",{traceId,type:c.type,roomId:room.id,status:state.status});continue;}
+          const state=await getRoomState(room.id); if(c.type==="STOP"){await stopRoom(room,state.workerId);continue;}if(!state.workerId){diagWarn("music-action","control ignored because room has no active worker",{traceId,type:c.type,roomId:room.id,status:state.status});continue;}
           if(c.type==="VOTE_SKIP"){await requestSkip(room,state,String(c.requesterId??""));continue;}
           if(c.type==="SKIP_TO"){
             if(!state.requestId||state.requestId!==c.currentRequestId||!(await queueItems(room.id)).some((item:any)=>item.requestId===c.requestId)){diagWarn("music-action","skip-to ignored because playback or queue changed",{roomId:room.id});continue;}
@@ -1308,7 +1323,6 @@ async function controllerCommandLoop(){
           if(c.type==="PAUSE")await publishWorkerCommand(state.workerId,{type:"PAUSE",roomId:room.id,guildId:guildId!});
           if(c.type==="RESUME")await publishWorkerCommand(state.workerId,{type:"RESUME",roomId:room.id,guildId:guildId!});
           if(c.type==="SKIP")await publishWorkerCommand(state.workerId,{type:"SKIP",roomId:room.id,guildId:guildId!});
-          if(c.type==="STOP")await publishWorkerCommand(state.workerId,{type:"STOP",roomId:room.id,guildId:guildId!});
           if(c.type==="SEEK"&&Number.isFinite(c.positionMs))await publishWorkerCommand(state.workerId,{type:"SEEK",roomId:room.id,guildId:guildId!,positionMs:Number(c.positionMs)});
           if(c.type==="FILTER"&&typeof c.preset==="string"){await publishWorkerCommand(state.workerId,{type:"FILTER",roomId:room.id,guildId:guildId!,preset:c.preset});await db.query(`INSERT INTO room_music_settings(room_id,saved_filter) VALUES($1,$2) ON CONFLICT (room_id) DO UPDATE SET saved_filter=EXCLUDED.saved_filter`,[room.id,c.preset]);}
           if(c.type==="VOLUME"&&Number.isFinite(c.volume))await publishWorkerCommand(state.workerId,{type:"VOLUME",roomId:room.id,guildId:guildId!,volume:Number(c.volume)});
@@ -1354,7 +1368,7 @@ async function recoverFailedRoom(roomId:string,workerId:string,reason:string){
         return;
       }
       const next=await dequeue(roomId);
-      if(next){try{await startItem(room,next);}catch(err:any){await enqueue(next);await setRoomState(roomId,{...state,status:"ERROR",workerId:undefined,error:`${reason}; retry waiting: ${err?.message??"no worker available"}`,updatedAt:Date.now()});await refreshPanel(room);}}
+      if(next){try{await startItem(room,next);}catch(err:any){await requeueFirst(next);await setRoomState(roomId,{...state,status:"ERROR",workerId:undefined,error:`${reason}; retry waiting: ${err?.message??"no worker available"}`,updatedAt:Date.now()});await refreshPanel(room);}}
       else if(state.origin==='AUTOPLAY'&&state.track&&state.requestId&&await redis.set(`music:autoplay:retry-once:${state.requestId}`,'1','EX',3600,'NX')){
         diagWarn('autoplay','worker error, trying another recommendation',{roomId,requestId:state.requestId});
         await playNext(roomId);
@@ -1373,7 +1387,7 @@ async function workerHealthSweep(){
         if(state.status==="ERROR"){
           const retryLock=`music:room:${room.id}:retry-lock`;
           if(await redis.set(retryLock,"1","EX",8,"NX")){
-            const next=await dequeue(room.id);if(next){try{await startItem(room,next);}catch{await enqueue(next);}}
+            const next=await dequeue(room.id);if(next){try{await startItem(room,next);}catch{await requeueFirst(next);}}
           }
         }
         continue;
@@ -1382,7 +1396,8 @@ async function workerHealthSweep(){
       const [heartbeat,lease,mapped,quarantine]=await Promise.all([redis.get(keys.workerHeartbeat(state.workerId)),redis.get(keys.workerLease(state.workerId)),redis.get(keys.roomWorker(room.id)),redis.get(`music:worker:${state.workerId}:quarantine`)]);
       let hb:any=null;try{hb=heartbeat?JSON.parse(heartbeat):null;}catch{}const healthScore=hb?Math.max(0,100-Math.min(35,Number(hb.lavalinkPingMs??0)/20)-Math.min(25,Number(hb.eventLoopLagMs??0)/4)-Math.min(30,Number(hb.recentFailures??0)*7)):0;void recordWorkerHealth(guildId!,state.workerId,hb,Math.round(healthScore),quarantine);
       const ownershipBroken=!heartbeat||lease!==room.id||mapped!==state.workerId;
-      const playerSilent=(state.status==="PLAYING"||state.status==="PAUSED")&&age>75_000;
+      // A paused player may send no updates, and that is fine. A dead worker is caught by its heartbeat.
+      const playerSilent=state.status==="PLAYING"&&age>75_000;
       if((ownershipBroken&&age>20_000)||playerSilent)await recoverFailedRoom(room.id,state.workerId,playerSilent?"Worker stopped reporting player updates":"Worker heartbeat or room lease expired");
     }
   }catch(err){console.warn("worker health sweep failed",err);}
@@ -1440,7 +1455,6 @@ async function onWorkerEvent(e:WorkerEvent){
     }
     const historyId=await beginHistory(e);
     await setRoomState(e.roomId,{status:"PLAYING",workerId:e.workerId,track:e.track,position:0,requesterId:e.requesterId,requestId:e.requestId,historyId,origin:e.origin,surface:e.surface,originalQuery:e.originalQuery,updatedAt:Date.now()});
-    await redis.rpush(keys.roomSessionHistory(e.roomId),JSON.stringify({title:e.track.title,author:e.track.author}));
     await redis.del(keys.votes(e.roomId),`music:room:${e.roomId}:lyrics`,`music:room:${e.roomId}:metadata`);
     const room=await roomById(e.roomId); if(room){await snapshotListeners(room,historyId);await postTrackAnnouncement(room,e.track,e.requesterId);if(room.default_filter&&room.default_filter!=="flat")await publishWorkerCommand(e.workerId,{type:"FILTER",roomId:e.roomId,guildId:guildId!,preset:room.default_filter});}
     if(e.origin==='AUTOPLAY'||e.origin==='RADIO')await redis.set(`music:room:${e.roomId}:autoplay-diagnostics`,JSON.stringify({status:'PLAYING',at:new Date().toISOString(),track:`${e.track.author} — ${e.track.title}`.slice(0,160)}),'EX',86400).catch(()=>{});
@@ -1479,7 +1493,7 @@ async function onWorkerEvent(e:WorkerEvent){
     if(ending.historyId)await endListening(ending.historyId);
     if(ending.historyId)await db.query(`UPDATE track_history SET ended_at=CURRENT_TIMESTAMP,end_reason=$2 WHERE id=$1 AND ended_at IS NULL`,[ending.historyId,e.reason??"FINISHED"]);
     await redis.del(keys.votes(e.roomId));
-    if((e.reason??"").toUpperCase()==="STOPPED"){ const room=await roomById(e.roomId); await redis.del(keys.roomQueue(e.roomId)); await setRoomState(e.roomId,{status:"IDLE",updatedAt:Date.now()}); await releaseWorker(e.roomId,e.workerId); if(room)await refreshPanel(room); }
+    if((e.reason??"").toUpperCase()==="STOPPED"){ const room=await roomById(e.roomId); await redis.del(keys.roomQueue(e.roomId)); await setRoomState(e.roomId,{status:"IDLE",updatedAt:Date.now()}); await checkpointRoom(guildId!,e.roomId).catch(()=>{}); await releaseWorker(e.roomId,e.workerId); if(room)await refreshPanel(room); }
     else {const key=`music:room:${e.roomId}:skip-to`,raw=await redis.get(key);let target:string|undefined;if(raw){await redis.del(key);try{const pending=JSON.parse(raw);if(e.reason==='SKIPPED'&&pending.current===e.requestId)target=pending.target;}catch{}}await playNext(e.roomId,target);}
   } else if(e.type==="LYRICS"){
     const s=await getRoomState(e.roomId);if(s.workerId&&s.workerId!==e.workerId)return;
@@ -1496,13 +1510,23 @@ async function onWorkerEvent(e:WorkerEvent){
 
 
 
-function cronFieldMatch(field:string,value:number){if(field==="*")return true;return field.split(",").some(part=>{if(part.includes("/")){const [base,stepRaw]=part.split("/"),step=Math.max(1,Number(stepRaw)||1);return (base==="*"||Number(base)<=value)&&value%step===0;}if(part.includes("-")){const [a,b]=part.split("-").map(Number);return value>=a&&value<=b;}return Number(part)===value;});}
+/** One cron field: *, 5, 1-5, 1,3,5, and steps such as every 15 as * /15, 10-30/5 and 5/20. `first` is the lowest value of the field. */
+function cronFieldMatch(field:string,value:number,first=0){
+  return field.split(",").some(part=>{
+    const [range,stepRaw]=part.split("/"),step=Math.max(1,Number(stepRaw)||1);
+    const [from,to]=range==="*"?[first,Infinity]:range!.includes("-")?range!.split("-").map(Number):[Number(range),stepRaw?Infinity:Number(range)];
+    return value>=from!&&value<=to!&&(value-from!)%step===0;
+  });
+}
 function cronMatches(expr:string,timezone:string,date=new Date()){
   const parts=expr.trim().split(/\s+/);if(parts.length!==5)return false;
   const values=new Intl.DateTimeFormat("en-US",{timeZone:timezone||"UTC",minute:"2-digit",hour:"2-digit",day:"2-digit",month:"2-digit",weekday:"short",hour12:false}).formatToParts(date);
   const get=(t:string)=>values.find(x=>x.type===t)?.value??"0";const dowMap:any={Sun:0,Mon:1,Tue:2,Wed:3,Thu:4,Fri:5,Sat:6};
   const minute=Number(get("minute")),hour=Number(get("hour"))%24,day=Number(get("day")),month=Number(get("month")),dow=dowMap[get("weekday")]??0;
-  return cronFieldMatch(parts[0],minute)&&cronFieldMatch(parts[1],hour)&&cronFieldMatch(parts[2],day)&&cronFieldMatch(parts[3],month)&&cronFieldMatch(parts[4],dow);
+  // Sunday is 0 or 7. When both a day of the month and a weekday are given, either one is enough.
+  const onDay=cronFieldMatch(parts[2]!,day,1),onWeekday=cronFieldMatch(parts[4]!,dow)||dow===0&&cronFieldMatch(parts[4]!,7);
+  const dayOk=parts[2]!.startsWith("*")||parts[4]!.startsWith("*")?onDay&&onWeekday:onDay||onWeekday;
+  return cronFieldMatch(parts[0]!,minute)&&cronFieldMatch(parts[1]!,hour)&&cronFieldMatch(parts[3]!,month,1)&&dayOk;
 }
 
 let bomRadioSweeping=false;
@@ -1525,9 +1549,18 @@ async function dedicatedBomRadioSweep(){
     try{const refreshed=await roomByVoice(String(conf.voice_channel_id));if(refreshed)await submit(refreshed,String(conf.stream_url),'BOM Radio',`radio:${randomUUID()}`,{origin:'RADIO',surface:'SYSTEM'});}catch(err){console.warn('[bom-radio] could not start station',err);}
   }catch(err){console.warn('[bom-radio] maintenance failed',err);}finally{bomRadioSweeping=false;}
 }
+async function startScheduledRadio(schedule:any){
+  const lock=`music:schedule:${schedule.id}:${new Date().toISOString().slice(0,16)}`;if(!await redis.set(lock,"1","EX",120,"NX"))return;
+  const room=await ensureVoiceRoom(schedule.voice_channel_id);
+  await db.query(`INSERT INTO room_music_settings(room_id,autoplay_profile,mood) VALUES($1,$2,$3) ON CONFLICT (room_id) DO UPDATE SET autoplay_profile=EXCLUDED.autoplay_profile,mood=EXCLUDED.mood`,[room.id,schedule.profile,schedule.mood??null]);
+  const recent=await oneOrNone<any>(`SELECT title,author FROM track_history WHERE guild_id=$1 ORDER BY RANDOM() LIMIT 1`,[guildId]);await musicTrace(room.id,'RECOMMENDATION',{profile:schedule.profile});
+  const q=await smartRecommendation(guildId!,schedule.profile,schedule.mood,recent??undefined,[]);if(q)await submit(room,q,"BOM Radio",`schedule:${schedule.id}:${randomUUID()}`,{origin:"SCHEDULE",surface:"SYSTEM"});
+  await db.query(`UPDATE scheduled_radio SET last_started_at=CURRENT_TIMESTAMP WHERE id=$1`,[schedule.id]);await audit(guildId!,schedule.created_by??"system","radio.schedule.start",{scheduleId:schedule.id,roomId:room.id});
+}
 async function scheduledRadioSweep(){
-  try{const rows=await many<any>(`SELECT * FROM scheduled_radio WHERE guild_id=$1 AND enabled=TRUE`,[guildId]);for(const schedule of rows){if(!schedule.voice_channel_id||!cronMatches(schedule.cron_expr,schedule.timezone,new Date()))continue;const lock=`music:schedule:${schedule.id}:${new Date().toISOString().slice(0,16)}`;if(!await redis.set(lock,"1","EX",120,"NX"))continue;const room=await ensureVoiceRoom(schedule.voice_channel_id);await db.query(`INSERT INTO room_music_settings(room_id,autoplay_profile,mood) VALUES($1,$2,$3) ON CONFLICT (room_id) DO UPDATE SET autoplay_profile=EXCLUDED.autoplay_profile,mood=EXCLUDED.mood`,[room.id,schedule.profile,schedule.mood??null]);const recent=await oneOrNone<any>(`SELECT title,author FROM track_history WHERE guild_id=$1 ORDER BY RANDOM() LIMIT 1`,[guildId]);await musicTrace(room.id,'RECOMMENDATION',{profile:schedule.profile});
-    const q=await smartRecommendation(guildId!,schedule.profile,schedule.mood,recent??undefined,[]);if(q)await submit(room,q,"BOM Radio",`schedule:${schedule.id}:${randomUUID()}`,{origin:"SCHEDULE",surface:"SYSTEM"});await db.query(`UPDATE scheduled_radio SET last_started_at=CURRENT_TIMESTAMP WHERE id=$1`,[schedule.id]);await audit(guildId!,schedule.created_by??"system","radio.schedule.start",{scheduleId:schedule.id,roomId:room.id});}}catch(err){console.warn("scheduled radio sweep failed",err);}
+  const rows=await many<any>(`SELECT * FROM scheduled_radio WHERE guild_id=$1 AND enabled=TRUE`,[guildId]).catch(err=>{console.warn("scheduled radio sweep failed",err);return [];});
+  // One schedule that cannot start, such as for a deleted channel, must not hold up the others.
+  for(const schedule of rows)try{if(schedule.voice_channel_id&&cronMatches(schedule.cron_expr,schedule.timezone,new Date()))await startScheduledRadio(schedule);}catch(err){console.warn("scheduled radio could not start",{scheduleId:schedule.id,error:err});}
 }
 
 startAutomationEngine(client,guildId!);

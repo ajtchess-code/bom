@@ -114,8 +114,7 @@ export function registerWinterEventRoutes(
          FROM winter_event_donations
          WHERE guild_id=$1 AND voided_at IS NULL
          GROUP BY user_id
-         ORDER BY total_shot DESC, MAX(created_at) ASC
-         LIMIT 100`,
+         ORDER BY total_shot DESC, MAX(created_at) ASC`,
         [guildId],
       ),
       many<any>(
@@ -171,7 +170,7 @@ export function registerWinterEventRoutes(
         donorCount: Number(totalsRow?.donor_count ?? 0),
         depositCount: Number(totalsRow?.deposit_count ?? 0),
       },
-      leaderboard,
+      leaderboard: leaderboard.slice(0, 100),
       fortTotals: fortRows.map((r: any) => ({
         portName: String(r.port_name),
         heavyShot: Number(r.heavy_shot ?? 0),

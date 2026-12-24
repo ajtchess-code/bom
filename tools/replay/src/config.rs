@@ -17,13 +17,14 @@ pub struct Settings {
     pub folder: PathBuf,
     pub game: String, // extra program name or window title, for unusual installs
     pub language: String,
+    pub theme: String, // "dark", "light" or "system"
 }
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             minutes: 20, limit_gb: 50, quality: "standard".into(), hotkey: crate::keys::DEFAULT.to_vec(), share: true, post: true,
             accent: "#5865f2".into(), start_with_computer: false, paused: false, folder: default_folder(), game: String::new(),
-            language: String::new(),
+            language: String::new(), theme: "dark".into(),
         }
     }
 }
@@ -33,6 +34,7 @@ impl Settings {
         self.minutes = self.minutes.clamp(1, 30);
         self.limit_gb = self.limit_gb.clamp(5, 2000);
         if !["light", "standard", "high"].contains(&self.quality.as_str()) { self.quality = "standard".into(); }
+        if !["dark", "light", "system"].contains(&self.theme.as_str()) { self.theme = "dark".into(); }
         let a = self.accent.as_bytes();
         if a.len() != 7 || a[0] != b'#' || !a[1..].iter().all(u8::is_ascii_hexdigit) { self.accent = "#5865f2".into(); }
         if !self.folder.is_absolute() { self.folder = default_folder(); }
@@ -105,10 +107,11 @@ mod tests {
     use super::*;
     #[test]
     fn settings_from_a_file_are_kept_within_limits() {
-        let s: Settings = serde_json::from_str(r#"{"minutes":900,"limitGb":0,"quality":"8k","accent":"red;","folder":"relative","unknown":1}"#).unwrap();
+        let s: Settings = serde_json::from_str(r#"{"minutes":900,"limitGb":0,"quality":"8k","accent":"red;","folder":"relative","theme":"pink","unknown":1}"#).unwrap();
         let s = s.tidy();
         assert_eq!((s.minutes, s.limit_gb, s.quality.as_str(), s.accent.as_str()), (30, 5, "standard", "#5865f2"));
         assert!(s.folder.is_absolute() && s.share);
+        assert_eq!((s.theme.as_str(), Settings::default().theme.as_str()), ("dark", "dark"));
     }
     #[test]
     fn random_text_uses_only_the_alphabet() {

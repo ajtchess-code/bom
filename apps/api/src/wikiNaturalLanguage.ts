@@ -110,7 +110,6 @@ export async function setPreferredLanguage(guildId:string,actorId:string,languag
 }
 
 export function explicitLanguageRequest(text:string):WikiLanguage|null{
-  const s=text.toLowerCase();
   if(/(?:answer|reply|respond|speak|language).{0,20}(?:korean|한국어)|(?:한국어).{0,20}(?:답변|대답)/iu.test(text))return 'ko';
   if(/(?:answer|reply|respond|speak|language).{0,20}(?:russian|русск)|(?:по[- ]?русски|русский)/iu.test(text))return 'ru';
   if(/(?:answer|reply|respond|speak|language).{0,20}(?:spanish|español)|(?:en español|español por favor)/iu.test(text))return 'es';
@@ -190,13 +189,6 @@ export async function translateWikiAnswer(text:string,language:WikiLanguage){
 export async function listDiscountPresets(guildId:string,all=false):Promise<DiscountPreset[]>{
   await ensureNaturalLanguageTables(guildId);
   return many<any>(`SELECT preset_no,label,description,modifiers,active FROM wiki_discount_presets WHERE guild_id=$1 ${all?'':'AND active=TRUE'} ORDER BY preset_no`,[guildId]).then(xs=>xs.map(x=>({...x,modifiers:obj(x.modifiers)})));
-}
-export async function updateDiscountPreset(guildId:string,presetNo:number,body:any,actorId:string){
-  await ensureNaturalLanguageTables(guildId);const n=Math.max(1,Math.min(8,Math.trunc(presetNo)));const existing=await oneOrNone<any>(`SELECT * FROM wiki_discount_presets WHERE guild_id=$1 AND preset_no=$2`,[guildId,n]);
-  const label=String(body?.label??existing?.label??`Preset ${n}`).slice(0,100),description=body?.description===null?null:String(body?.description??existing?.description??'').slice(0,500),active=body?.active===undefined?Boolean(existing?.active):Boolean(body.active),modifiers=body?.modifiers??obj(existing?.modifiers);
-  await db.query(`INSERT INTO wiki_discount_presets(guild_id,preset_no,label,description,modifiers,active,updated_at,updated_by) VALUES($1,$2,$3,$4,$5::jsonb,$6,CURRENT_TIMESTAMP,$7)
-    ON CONFLICT(guild_id,preset_no) DO UPDATE SET label=EXCLUDED.label,description=EXCLUDED.description,modifiers=EXCLUDED.modifiers,active=EXCLUDED.active,updated_at=CURRENT_TIMESTAMP,updated_by=EXCLUDED.updated_by`,[guildId,n,label,description,JSON.stringify(modifiers??{}),active,actorId]);
-  return oneOrNone<any>(`SELECT preset_no,label,description,modifiers,active,updated_at,updated_by FROM wiki_discount_presets WHERE guild_id=$1 AND preset_no=$2`,[guildId,n]);
 }
 
 export function isContextReset(text:string){return /^(?:reset|start over|clear(?: my)? (?:context|assumptions)|forget (?:the )?(?:current|last) (?:calculation|question)|new question)\s*[.!]?$/i.test(text.trim());}

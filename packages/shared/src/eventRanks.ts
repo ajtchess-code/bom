@@ -9,4 +9,3 @@ export const HALLOWEEN_RANK_STYLES=[
  {rank:8,name:'Ghostwater Sapphire',primary:'#79BFFA',secondary:'#6544AA'},
  {rank:9,name:'Phantom Steel',primary:'#C3CDD8',secondary:'#5C6A82'}
 ];
-export function eventRankPlan(board:string,rows:{user_id:string;completed_count?:number;total?:number|string}[]){return rows.filter(r=>board==='PROGRESS'?Number(r.completed_count)>0:Number(r.total)>0).slice(0,9).map((r,n)=>({userId:r.user_id,rank:n+1}));}

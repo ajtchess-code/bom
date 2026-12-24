@@ -18,7 +18,7 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "diplomacy",
     title: "Guilds & Alliances",
-    description: "Faction placement, alliance memberships, and diplomacy links",
+    description: "Which guilds are in which alliance, and how they stand to each other",
     group: "Members & community",
     keywords: ["diplomacy", "guilds", "alliances", "factions", "relationships", "chart"],
   },
@@ -46,6 +46,20 @@ export const ADMIN_SECTION_LIST: Section[] = [
     description: "Add or remove alliance guilds, nickname prefixes and connected roles",
     group: "Members & community",
     keywords: ["onboarding", "alliance", "guild", "add guild", "remove guild", "kick", "prefix", "nickname", "tag", "role connections", "connected roles", "audit"],
+  },
+  {
+    key: "rules",
+    title: "Server Rules",
+    description: "Everyone sees the short version of a rule. The full rule folds out when someone clicks it",
+    group: "Members & community",
+    keywords: ["rules", "server rules", "guild rules", "conduct"],
+  },
+  {
+    key: "donations",
+    title: "Donations",
+    description: "Hosting days left, donors and PayPal, as shown in the links panel in Discord",
+    group: "Members & community",
+    keywords: ["donation", "donate", "donor", "paypal", "hosting", "host", "money", "links panel"],
   },
   {
     key: "roles",
@@ -88,10 +102,10 @@ export const ADMIN_SECTION_LIST: Section[] = [
   },
   {
     key: "ask-rules",
-    title: "Ask & Rules",
-    description: "Ask channel, assistance, corrections and server rules",
+    title: "Ask",
+    description: "Ask channel, assistance, corrections and trade rules",
     group: "Bot features",
-    keywords: ["ask channel", "rules", "trade rules", "corrections", "assistant"],
+    keywords: ["ask channel", "trade rules", "corrections", "assistant"],
   },
   {
     key: "banter",
@@ -117,7 +131,7 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "automations",
     title: "Automations & Social",
-    description: "Voice rooms, threads, reactions and social feeds",
+    description: "Threads and reactions in channels, and social feeds",
     group: "Bot features",
     keywords: [
       "join to create",

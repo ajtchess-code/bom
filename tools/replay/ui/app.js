@@ -16,6 +16,7 @@ async function draw() {
   v = next;
   const { status: s, settings: set } = v, before = language;
   pick(set.language);
+  look(set.theme);
   if (before !== language || !drawn) words();
   const problem = s.game && s.error && !(s.recording && s.buffered > 0);
   const state = set.paused ? "paused" : problem ? "problem" : s.recording ? (s.buffered > 0 ? "recording" : "starting") : s.error === "missing-recorder" ? "problem" : "waiting";
@@ -48,7 +49,7 @@ async function draw() {
 
   const key = JSON.stringify([v.clips, s.uploads, language, sure, copied]);
   if (key !== drawn) { drawn = key; clips(); }
-  for (const id of ["minutes", "quality", "share", "post", "accent", "startWithComputer", "game"]) show($(id), set[id]);
+  for (const id of ["minutes", "quality", "theme", "share", "post", "accent", "startWithComputer", "game"]) show($(id), set[id]);
   if (document.activeElement !== $("limitGb") || !$("limitGb").dataset.moving) $("limitGb").value = toSlider(set.limitGb);
   $("post").disabled = !set.share;
   $("language").value = language;
@@ -99,7 +100,7 @@ for (const id of ["minutes", "limitGb"]) {
   $(id).oninput = () => { $(id).dataset.moving = 1; outputs(); };
   $(id).onchange = () => { delete $(id).dataset.moving; void set({ [id]: id === "minutes" ? Number($(id).value) : toGb($(id).value) }); $(id).blur(); };
 }
-for (const id of ["quality", "accent", "language", "game"]) $(id).onchange = () => { const value = $(id).value; $(id).blur(); void set({ [id]: value }); };
+for (const id of ["quality", "theme", "accent", "language", "game"]) $(id).onchange = () => { const value = $(id).value; $(id).blur(); void set({ [id]: value }); };
 for (const id of ["share", "post", "startWithComputer"]) $(id).onchange = () => set({ [id]: $(id).checked });
 event.listen("changed", draw);
 event.listen("message", draw);

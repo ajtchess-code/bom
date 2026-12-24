@@ -6,7 +6,6 @@ import {
   hasAllowedSecretSantaRole,
   solveSecretSantaMatching,
 } from "../../apps/api/dist/secretSantaMatch.js";
-import { seasonalVoice } from "../../apps/controller/dist/banterKnowledge.js";
 import { parseMusicMessageRequest } from "../../apps/controller/dist/musicMessageParser.js";
 import { resolveSmart } from "../../apps/worker/dist/resolver.js";
 
@@ -53,13 +52,6 @@ test("solveSecretSantaMatching produces valid derangements respecting exclusions
     ),
     null,
   );
-});
-
-test("seasonalVoice turns on the Christmas voice from November 27", () => {
-  const nov27 = seasonalVoice(new Date("2026-11-27T12:00:00Z"));
-  const dec25 = seasonalVoice(new Date("2026-12-25T12:00:00Z"));
-  assert.match(nov27, /Christmas season/i);
-  assert.match(dec25, /Christmas season/i);
 });
 
 test("parseMusicMessageRequest handles plain song and playlist requests in bots channel without commands", () => {

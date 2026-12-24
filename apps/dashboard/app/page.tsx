@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { seasonFor } from "@bom/shared";
 import GuildSite from "@/components/site/GuildSite";
 import LoginPage from "@/components/site/LoginPage";
 import { configuredPublicHosts, requestHost } from "@/lib/publicHost";
@@ -31,7 +30,6 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** The main domain shows the guild site; the dashboard's own host shows member sign-in. */
 export default async function Home({ searchParams }: { searchParams: Promise<{ auth?: string }> }) {
-  const christmas = seasonFor(new Date(), process.env.BOM_SEASON) === "christmas";
   const dash = (process.env.PUBLIC_DASHBOARD_URL ?? "").trim().replace(/\/$/, "");
   const { rootHosts } = configuredPublicHosts();
   if (await onMainDomain()) {
@@ -40,7 +38,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
       .catch(() => null)) as ClashData | null;
     return (
       <GuildSite
-        christmas={christmas}
         discordUrl={publicSettings().discordUrl}
         memberUrl={dash || "/dashboard"}
         wikiUrl="/wiki"
@@ -52,6 +49,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ a
   }
   const [session, params] = await Promise.all([getSession(), searchParams]);
   return (
-    <LoginPage christmas={christmas} signedIn={Boolean(session)} problem={String(params.auth ?? "")} siteUrl={rootHosts[0] ? `https://${rootHosts[0]}` : "/"} wikiUrl="/wiki" />
+    <LoginPage signedIn={Boolean(session)} problem={String(params.auth ?? "")} siteUrl={rootHosts[0] ? `https://${rootHosts[0]}` : "/"} wikiUrl="/wiki" />
   );
 }

@@ -1,5 +1,5 @@
 import {randomUUID} from "node:crypto";
-import {readFile,readdir} from "node:fs/promises";
+import {readFile} from "node:fs/promises";
 import {dirname,join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {db,many,oneOrNone,pool} from "@bom/db";

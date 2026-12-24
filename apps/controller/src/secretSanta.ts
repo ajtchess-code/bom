@@ -396,7 +396,7 @@ async function sendGiftReminders(client: Client, eventId: string) {
   for (const r of rows) {
     const sections = [
       `## 🎅 Secret Santa Reminder — ${r.title}`,
-      `Friendly reminder from Jolly Misfit: you haven't marked your gift for **${r.display_name}** as sent yet!`,
+      `Friendly reminder from Misfit: you haven't marked your gift for **${r.display_name}** as sent yet!`,
       r.gift_deadline_at ? `⏰ **Gift Deadline:** ${fmtDiscordTs(r.gift_deadline_at)}` : "",
       `Click **Mark Gift Sent** once you've delivered it, or check their wishlist on the Dashboard.`,
     ].filter(Boolean);
@@ -443,7 +443,7 @@ async function postRevealAnnouncement(client: Client, eventId: string) {
     const header = i === 0 ? `## 🎄 ${event.title} — The Big Reveal!` : `### 🎄 ${event.title} (continued)`;
     await channel.send({
       flags: MessageFlags.IsComponentsV2,
-      components: v2Card(0x1f7a4c, [header, chunks[i], i === chunks.length - 1 ? "-# Merry Christmas from Band of Misfits & Jolly Misfit!" : ""].filter(Boolean)),
+      components: v2Card(0x1f7a4c, [header, chunks[i], i === chunks.length - 1 ? "-# Merry Christmas from Band of Misfits & Misfit!" : ""].filter(Boolean)),
       allowedMentions: { parse: [] },
     }).catch(() => {});
   }
@@ -629,7 +629,7 @@ export async function handleSecretSantaInteraction(interaction: any, client: Cli
       } else if (sub === "draw") {
         const res = await apiCall(`/admin/events/${event.id}/match`, interaction.user.id, { method: "POST" });
         await editInteractionReply(interaction, {
-          components: v2Card(0x1f7a4c, [`### 🎅 Matches drawn for ${res.matched} participants!`, "Jolly Misfit is delivering match DMs now. Anyone with closed DMs can click **View My Match & Wishlist** on the channel card or open the Dashboard."]),
+          components: v2Card(0x1f7a4c, [`### 🎅 Matches drawn for ${res.matched} participants!`, "Misfit is delivering match DMs now. Anyone with closed DMs can click **View My Match & Wishlist** on the channel card or open the Dashboard."]),
         });
       } else if (sub === "remind") {
         const res = await sendGiftReminders(client, event.id);

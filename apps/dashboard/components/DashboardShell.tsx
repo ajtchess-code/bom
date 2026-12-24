@@ -4,7 +4,6 @@ import DashboardAccessibility from "./DashboardAccessibility";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import ChristmasDecor from "./ChristmasDecor";
 import CommandIcon from "./CommandIcon";
 import { adminSectionTitle } from "./AdminNavigation";
 import {
@@ -162,7 +161,6 @@ export default function DashboardShell({
     [noticeOpen, setNoticeOpen] = useState(false),
     [accountOpen, setAccountOpen] = useState(false),
     [settingsOpen, setSettingsOpen] = useState(false),
-    [quickCreateOpen, setQuickCreateOpen] = useState(false),
     [pageDirty, setPageDirty] = useState(false);
   const [experience, setExperience] = useState<Experience>(EMPTY),
     [search, setSearch] = useState(""),
@@ -171,13 +169,9 @@ export default function DashboardShell({
     [toasts, setToasts] = useState<Toast[]>([]),
     [inspector, setInspector] = useState<any>(null),
     [online, setOnline] = useState(true),
-    [lastSync, setLastSync] = useState<number | null>(null),
-    [noticeFilter, setNoticeFilter] = useState<"all" | "unread">("all"),
-    [noticeCategory, setNoticeCategory] = useState<"all" | "feedback" | "battles">("all");
+    [lastSync, setLastSync] = useState<number | null>(null);
   const [theme, setTheme] = useState<"dark" | "light">("dark"),
     [platform, setPlatform] = useState<any>({ featureFlags: {} }),
-    [notificationPrefs, setNotificationPrefs] = useState<any>(null),
-    [whatsNewOpen, setWhatsNewOpen] = useState(false),
     [memberMe, setMemberMe] = useState<any>(null),
     [actionUsage, setActionUsage] = useState<any[]>([]);
   const [searchNotice, setSearchNotice] = useState("");
@@ -204,7 +198,7 @@ export default function DashboardShell({
     else out.push({ label: s.group, sections: [s] });
     return out;
   }, []);
-  const crest = season === "christmas" ? "/branding/christmas/crest-small.webp" : "/branding/defaults/crest-small.webp";
+  const crest = "/branding/defaults/crest-small.webp";
   // Flat list of every link the viewer can open (search palette, breadcrumbs, mobile dock).
   const nav: NavItem[] = sections.flatMap((s) =>
     s.tabs.map((t) => ({
@@ -448,7 +442,6 @@ export default function DashboardShell({
         setNoticeOpen(false);
         setAccountOpen(false);
         setSettingsOpen(false);
-        setQuickCreateOpen(false);
         setMobileMenuOpen(false);
         setInspector(null);
       }
@@ -677,12 +670,8 @@ export default function DashboardShell({
   const paletteResults =
     search.trim().length >= 2 ? [...actionResults, ...staticResults, ...searchResults].slice(0, 28) : [];
   const snoozes = prefs.notificationSnoozes ?? {};
-  const noticeCategoryOf = (n: any) =>
-    n.kind === "battle" ? "battles" : "feedback";
   const shownNotifications = experience.notifications
-    .filter((n: any) => Number(snoozes[n.key] ?? 0) <= Date.now())
-    .filter((n: any) => noticeFilter === "all" || !n.read)
-    .filter((n: any) => noticeCategory === "all" || noticeCategoryOf(n) === noticeCategory);
+    .filter((n: any) => Number(snoozes[n.key] ?? 0) <= Date.now());
   const unreadShown = shownNotifications.filter((n: any) => !n.read).length;
   async function chooseTheme(next: "dark" | "light") {
     setTheme(next);
@@ -698,7 +687,6 @@ export default function DashboardShell({
 
   return (
     <div className={shellClass} data-theme={theme}>
-      {season === "christmas" && <ChristmasDecor calm={Boolean(prefs.reducedMotion)} />}
       <aside className="sidebar commandSidebar">
         <Link
           href="/dashboard"
@@ -710,7 +698,7 @@ export default function DashboardShell({
           </span>
           <span className="brandWords">
             <b>Band of Misfits</b>
-            <small className="seasonBrandTag">{season === "christmas" ? "Christmas at sea" : "Member portal"}</small>
+            <small className="brandTag">Member portal</small>
           </span>
         </Link>
         <nav className="commandNav" aria-label="Primary navigation">
@@ -1329,7 +1317,7 @@ export default function DashboardShell({
                 </span>
                 <span>
                   <b>Band of Misfits</b>
-                  <small className="seasonBrandTag">{season === "christmas" ? "Christmas at sea" : "Member portal"}</small>
+                  <small className="brandTag">Member portal</small>
                 </span>
               </div>
               <button

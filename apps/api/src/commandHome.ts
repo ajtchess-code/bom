@@ -1,13 +1,6 @@
-import {db,many} from '@bom/db';
+import {many} from '@bom/db';
 import {hasDashboardAdminAccess,discordAccess} from './authz.js';
 export function registerCommandHome(app:any,{guildId,requireMember,userId}:any){
- app.get('/v1/notification-delivery',async(req:any,reply:any)=>{
-  if(!(await requireMember(req,reply))?.member)return;const admin=await hasDashboardAdminAccess(userId(req)),all=admin&&req.query?.scope==='all';
-  const [history,pending]=await Promise.all([
-   many<any>(`SELECT * FROM dm_delivery_history WHERE guild_id=$1 AND ($3::boolean OR user_id=$2) ORDER BY created_at DESC LIMIT 200`,[guildId,userId(req),all]),
-   many<any>(`SELECT id,user_id,status,error,updated_at FROM pb_invitations WHERE guild_id=$1 AND ($3::boolean OR user_id=$2) AND status IN ('QUEUED','SENDING','FAILED') ORDER BY updated_at DESC LIMIT 100`,[guildId,userId(req),all])
-  ]);return {admin,history,pending};
- });
  app.get('/v1/command-home' ,async(req:any,reply:any)=>{
   if(!(await requireMember(req,reply))?.member)return;
   const uid=userId(req),admin=await hasDashboardAdminAccess(uid),access=await discordAccess(uid);

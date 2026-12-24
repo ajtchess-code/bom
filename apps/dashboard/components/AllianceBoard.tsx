@@ -1,84 +1,98 @@
 "use client";
-
+// The chart: alliances are circles, and guilds that belong to several alliances stand where the circles overlap.
 import { useId, useMemo, useRef, useState } from "react";
-import {
-  DIPLOMACY_STYLES, diplomacyLine, diplomacyMemberships, diplomacyScope, layoutDiplomacy,
-  type Diplomacy, type DiplomacyGuild, type DiplomacyRelation,
-} from "@bom/shared";
-import styles from "./AllianceBoard.module.css";
+import { DIPLOMACY_STYLES, allianceLabel, alliancesAt, diplomacyLine, diplomacyMemberships, guildTagSize, layoutDiplomacy, type Diplomacy, type DiplomacyGuild, type DiplomacyNode } from "@bom/shared";
+import s from "./AllianceBoard.module.css";
 
 type Props = {
   data: Diplomacy;
   guilds: DiplomacyGuild[];
-  revealGuildLinks?: boolean;
-  onPick?: (id: string) => void;
-  onEditLink?: (relation: DiplomacyRelation) => void;
+  selected: string;
+  onSelect: (id: string) => void;
+  /** With this, guilds can be dragged. It gets the alliances of the place where the guild was dropped. */
+  onMove?: (ref: string, allianceIds: string[]) => void;
 };
 
-export default function AllianceBoard({data, guilds, onPick, onEditLink, revealGuildLinks = false}: Props) {
-  const [selected, setSelected] = useState("");
-  const [query, setQuery] = useState("");
-  const [guildLinks, setGuildLinks] = useState(revealGuildLinks);
-  const marker = useId();
-  const buttons = useRef(new Map<string,HTMLButtonElement>());
-  const {width,height,groups,nodes} = useMemo(() => layoutDiplomacy(data,guilds), [data,guilds]);
-  const focus = nodes.get(selected);
-  const memberships = focus?.guild ? diplomacyMemberships(data,focus.id.slice(6)) : [];
-  const selectedEndpoints = new Set(focus ? [focus.id,...memberships.map(a => "alliance:"+a.id)] : []);
-  const relevant = data.relations.filter(r => selectedEndpoints.has(r.from) || selectedEndpoints.has(r.to));
-  const links = focus ? relevant : data.relations.filter(r => guildLinks || diplomacyScope(r) !== "Guild agreement");
-  const highlighted = new Set([...selectedEndpoints,...links.flatMap(r => [r.from,r.to])]);
-  if (focus && !focus.guild) {
-    data.memberships.filter(m => "alliance:"+m.allianceId === focus.id).forEach(m => highlighted.add("guild:"+m.guildTag));
-  }
-  const label = (id: string) => nodes.get(id)?.label ?? id;
-  const q = query.trim().toLowerCase();
-  const results = q ? [...nodes.values()].filter(n => [n.label,n.guild?.name,...(n.guild?.aliases??[])].some(s => s?.toLowerCase().includes(q))) : [];
-  const statuses = Object.entries(DIPLOMACY_STYLES).filter(([key]) => key !== "NAP" || data.relations.some(r => r.status === key));
+export default function AllianceBoard({ data, guilds, selected, onSelect, onMove }: Props) {
+  const chart = useMemo(() => layoutDiplomacy(data, guilds, onMove ? 860 : 1120), [data, guilds, Boolean(onMove)]), marker = useId(), svg = useRef<SVGSVGElement>(null);
+  const [drag, setDrag] = useState<{ id: string; x: number; y: number; moved: boolean } | null>(null);
+  const focus = chart.nodes.get(selected);
+  const near = useMemo(() => {
+    if (!focus) return null;
+    const ids = new Set([focus.id]), ref = focus.id.slice(focus.id.indexOf(":") + 1);
+    if (focus.guild) diplomacyMemberships(data, ref).forEach((a) => ids.add("alliance:" + a.id));
+    else data.memberships.filter((m) => m.allianceId === ref).forEach((m) => ids.add("guild:" + m.guildTag));
+    data.relations.filter((r) => r.from === focus.id || r.to === focus.id).forEach((r) => ids.add(r.from).add(r.to));
+    return ids;
+  }, [data, focus]);
+  const point = (e: React.PointerEvent) => {
+    const m = svg.current!.getScreenCTM()!.inverse(), p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
+    return { x: p.x, y: p.y };
+  };
+  const target = drag?.moved ? new Set(alliancesAt(chart, drag.x, drag.y).map((id) => "alliance:" + id)) : null;
+  const moving = drag?.moved ? chart.nodes.get(drag.id) : null;
+  const pick = (n: DiplomacyNode) => onSelect(selected === n.id ? "" : n.id);
+  const button = (n: DiplomacyNode) => ({
+    role: "button", tabIndex: 0, "aria-pressed": selected === n.id, "aria-label": [n.label, n.guild?.name, n.detail].filter(Boolean).join(", "),
+    onKeyDown: (e: React.KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(n); } },
+  });
+  const statuses = Object.entries(DIPLOMACY_STYLES).filter(([key]) => data.relations.some((r) => r.status === key));
 
-  return <section aria-label="Diplomacy chart" className={styles.board}>
-    <div className={styles.controls}>
-      <label>Find a guild or alliance <input type="search" value={query} onChange={e => setQuery(e.target.value)} /></label>
-      <label><input type="checkbox" checked={guildLinks} onChange={e => setGuildLinks(e.target.checked)} /> Show guild links</label>
-      {focus && <button type="button" onClick={() => setSelected("")}>Clear selection</button>}
-    </div>
-    {q && <div className={styles.results} aria-label="Search results">
-      {results.length ? results.map(n => <button key={n.id} type="button" onClick={() => { setSelected(n.id); setQuery(""); buttons.current.get(n.id)?.focus(); }}>{n.label}{n.guild?.name ? " · "+n.guild.name : ""}</button>) : <span>No matching guilds or alliances.</span>}
-    </div>}
-    <ul className={styles.legend} aria-label="Relationship line styles">
-      {statuses.map(([status,style]) => <li key={status}>
-        <svg width="32" height="12" aria-hidden="true"><line x1="1" y1="6" x2="31" y2="6" stroke={style.color} strokeWidth="3" strokeDasharray={style.dash} /></svg>
-        {style.label}
-      </li>)}
-    </ul>
-    {nodes.size === 0 && <p>No guilds or alliances have been added to the chart.</p>}
-    <div className={styles.viewport} tabIndex={0} aria-label="Scrollable faction chart">
-      <div className={styles.canvas} style={{width,height}}>
-        {groups.map(g => <div className={styles.faction} key={g.label} style={{left:g.x,top:g.y,width:g.width,height:g.height}}>{g.label}</div>)}
-        <svg className={styles.lines} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-          <defs>{statuses.map(([status,style]) => <marker key={status} id={marker+status} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><polygon points="0,0 8,4 0,8" fill={style.color} /></marker>)}</defs>
-          {links.map(r => {
-            const from = nodes.get(r.from), to = nodes.get(r.to), style = DIPLOMACY_STYLES[r.status];
-            if (!from || !to || !style) return null;
-            return <line key={JSON.stringify([r.from,r.to])} {...diplomacyLine(from,to,links.some(other => other.from === r.to && other.to === r.from))} stroke={style.color} strokeWidth={3} strokeDasharray={style.dash} className={onEditLink ? styles.editableLine : undefined} onClick={onEditLink ? () => onEditLink(r) : undefined} markerEnd={r.directed ? `url(#${marker+r.status})` : undefined} />;
-          })}
-        </svg>
-        {[...nodes.values()].map(n => <button type="button" key={n.id} ref={element => {if(element) buttons.current.set(n.id,element); else buttons.current.delete(n.id);}} className={styles.node} aria-pressed={selected === n.id} data-muted={!!focus&&!highlighted.has(n.id)} title={[n.label,n.guild?.name,n.detail].filter(Boolean).join(" · ")} style={{left:n.x,top:n.y,width:n.width,height:n.height,borderColor:n.color}} onClick={() => {setSelected(selected === n.id ? "" : n.id);onPick?.(n.id);}}>
-          <strong>{n.label}</strong>
-          {n.guild?.name && <span>{n.guild.name}</span>}
-          <small>{n.detail}</small>
-        </button>)}
-      </div>
-    </div>
-    {focus && <section className={styles.details} aria-label="Selected relationships">
-      <h2>{focus.label}{focus.guild?.name ? " · "+focus.guild.name : ""}</h2>
-      {focus.guild ? <p>{memberships.map(a=>a.name).join(" · ") || "Independent"}</p> :
-        <p>{data.memberships.filter(m => "alliance:"+m.allianceId === focus.id).map(m => label("guild:"+m.guildTag)).join(" · ") || "No member guilds"}</p>}
-      {relevant.length ? <ul>{relevant.map(r => <li key={JSON.stringify([r.from,r.to])}>
-        <strong>{label(r.from)} {r.directed ? "→" : "↔"} {label(r.to)}</strong>
-        <span style={{color:DIPLOMACY_STYLES[r.status]?.color}}>{DIPLOMACY_STYLES[r.status]?.label} · {diplomacyScope(r)}</span>
-        {onEditLink && <button type="button" onClick={() => onEditLink(r)}>Edit link</button>}
-      </li>)}</ul> : <p>No relationships recorded.</p>}
-    </section>}
-  </section>;
+  return (
+    <section aria-label="Alliance chart" className={s.board}>
+      {!chart.nodes.size && <p className={s.none}>No guilds or alliances are on the chart yet.</p>}
+      {chart.nodes.size > 0 && (
+        <div className={s.viewport}>
+          <svg ref={svg} viewBox={`0 0 ${chart.width} ${chart.height}`} className={s.chart} data-drag={drag?.moved || undefined}>
+            <defs>
+              {statuses.map(([key, style]) => <marker key={key} id={marker + key} markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><polygon points="0,0 8,4 0,8" fill={style.color} /></marker>)}
+            </defs>
+            <rect width={chart.width} height={chart.height} fill="transparent" onClick={() => onSelect("")} />
+            {chart.alliances.map((a) => (
+              <circle key={a.id} cx={a.x} cy={a.y} r={a.r} className={s.alliance} data-on={selected === a.id || target?.has(a.id) || undefined} data-off={(target ? !target.has(a.id) : near && !near.has(a.id)) || undefined} style={{ fill: a.color, stroke: a.color }} onClick={() => pick(a)} />
+            ))}
+            <g className={s.lines}>
+              {data.relations.map((r) => {
+                const from = chart.nodes.get(r.from), to = chart.nodes.get(r.to), style = DIPLOMACY_STYLES[r.status];
+                if (!from || !to || !style) return null;
+                const mine = !focus || r.from === focus.id || r.to === focus.id;
+                return <line key={r.from + r.to} {...diplomacyLine(from, to, data.relations.some((o) => o.from === r.to && o.to === r.from))} stroke={style.color} strokeDasharray={style.dash} data-off={!mine || undefined} markerEnd={r.directed ? `url(#${marker + r.status})` : undefined}><title>{`${from.label} ${r.directed ? "→" : "↔"} ${to.label}: ${style.label}`}</title></line>;
+              })}
+            </g>
+            {chart.guilds.map((g) => {
+              return (
+                <g key={g.id} {...button(g)} className={s.guild} data-on={selected === g.id || undefined} data-off={(near && !near.has(g.id)) || (drag?.moved && drag.id === g.id) || undefined} data-move={onMove ? true : undefined} transform={`translate(${g.x} ${g.y})`}
+                  onPointerDown={(e) => { if (!onMove || e.button) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag({ id: g.id, x: g.x, y: g.y, moved: false }); }}
+                  onPointerMove={(e) => { if (drag?.id !== g.id) return; const p = point(e); if (drag.moved || Math.hypot(p.x - g.x, p.y - g.y) > 34) setDrag({ id: g.id, ...p, moved: true }); }}
+                  onPointerUp={() => { if (drag?.id !== g.id) return; if (drag.moved) onMove!(g.id.slice(6), alliancesAt(chart, drag.x, drag.y)); else pick(g); setDrag(null); }}
+                  onPointerCancel={() => setDrag(null)}
+                  onClick={onMove ? undefined : () => pick(g)}>
+                  <title>{[g.label, g.guild?.name, g.faction, g.detail].filter(Boolean).join(" · ")}</title>
+                  <circle r={g.r} style={{ stroke: g.color }} />
+                  <text y="5" fontSize={guildTagSize(g.label)}>{g.label}</text>
+                </g>
+              );
+            })}
+            {chart.alliances.map((a) => {
+              const l = allianceLabel(a, chart.width);
+              return (
+                <g key={a.id} {...button(a)} className={s.name} data-on={selected === a.id || undefined} data-off={(near && !near.has(a.id)) || undefined} onClick={() => pick(a)}>
+                  <title>{`${a.label} · ${a.detail}`}</title>
+                  <rect x={l.x - l.w / 2} y={l.y - 13} width={l.w} height={26} rx={13} style={{ stroke: a.color }} />
+                  <text x={l.x} y={l.y + 5} fontSize="13.5">{l.text}</text>
+                </g>
+              );
+            })}
+            {moving && drag && <g className={s.guild} transform={`translate(${drag.x} ${drag.y})`} pointerEvents="none"><circle r={moving.r} style={{ stroke: moving.color }} /><text y="5" fontSize={guildTagSize(moving.label)}>{moving.label}</text></g>}
+            {chart.independentTop !== null && <text x="26" y={chart.independentTop + 22} className={s.free}>Independent</text>}
+          </svg>
+        </div>
+      )}
+      {statuses.length > 0 && (
+        <ul className={s.legend} aria-label="Lines">
+          {statuses.map(([key, style]) => <li key={key}><svg width="32" height="10" aria-hidden="true"><line x1="1" y1="5" x2="31" y2="5" stroke={style.color} strokeWidth="3" strokeDasharray={style.dash} /></svg>{style.label}</li>)}
+        </ul>
+      )}
+    </section>
+  );
 }

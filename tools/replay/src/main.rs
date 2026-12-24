@@ -55,20 +55,33 @@ fn toast(h: &AppHandle, message: &str) -> tauri::Result<()> {
     std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(stay)); if TURN.load(Ordering::SeqCst) == turn { let _ = window.hide(); } });
     Ok(())
 }
+/// Title bars and menus follow the chosen look. The pages do it themselves, in look.js.
+fn look(h: &AppHandle) {
+    let theme = h.state::<Arc<App>>().settings.lock().unwrap().theme.clone();
+    system::menus(&theme);
+    h.set_theme(match theme.as_str() { "light" => Some(tauri::Theme::Light), "system" => None, _ => Some(tauri::Theme::Dark) });
+}
 fn window(h: &AppHandle, shown: bool) {
     if let Some(w) = h.get_webview_window("main") {
         if shown { let _ = w.show(); let _ = w.unminimize(); let _ = w.set_focus(); }
         return;
     }
+    look(h);
+    let ground = if h.state::<Arc<App>>().settings.lock().unwrap().theme == "light" { tauri::window::Color(0xff, 0xff, 0xff, 255) } else { tauri::window::Color(0x31, 0x33, 0x38, 255) };
     let _ = WebviewWindowBuilder::new(h, "main", WebviewUrl::App("index.html".into())).title("Misfit Replay").inner_size(760.0, 760.0).min_inner_size(520.0, 480.0)
-        .background_color(tauri::window::Color(0x31, 0x33, 0x38, 255)).visible(shown).build();
+        .background_color(ground).visible(shown).build();
 }
 
 type Shared<'a> = State<'a, Arc<App>>;
 #[tauri::command]
 fn view(app: Shared) -> Value { app.view() }
 #[tauri::command]
-fn change(app: Shared, values: Value) -> Result<(), String> { change_settings(&app, values) }
+fn change(app: Shared, handle: AppHandle, values: Value) -> Result<(), String> {
+    let theme = values.get("theme").is_some();
+    change_settings(&app, values)?;
+    if theme { look(&handle); }
+    Ok(())
+}
 fn change_settings(app: &App, values: Value) -> Result<(), String> {
     let old = app.settings.lock().unwrap().clone();
     let mut all = serde_json::to_value(&old).map_err(|e| e.to_string())?;
@@ -122,7 +135,6 @@ fn labels(items: State<Items>, texts: Vec<String>) { for (item, text) in items.0
 fn main() {
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.iter().any(|w| w == "--headless") { return headless(); }
-    system::dark_menus();
     let handle = Arc::new(OnceLock::new());
     let app = match App::new(Box::new(Desktop(handle.clone()))) { Ok(a) => a, Err(e) => { eprintln!("Misfit Replay cannot use its folder: {e}"); std::process::exit(1) } };
     let (first, hidden) = (app.clone(), words.iter().any(|w| w == "--hidden"));

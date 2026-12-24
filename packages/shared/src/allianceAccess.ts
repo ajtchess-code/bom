@@ -3,7 +3,7 @@ export const ALLIANCE={template:'1576383159367372891',member:'154622185210250050
 /** Default-deny API and page surface for a dashboard alliance-role account. */
 export function allianceDashboardPath(path:string){return ['/dashboard/alliance','/dashboard/rankings','/dashboard/courier','/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
 export function allianceApiAllowed(path:string,method:string){
- if(path==='/v1/alliance/self')return method==='GET'||method==='POST';
+ if(path==='/v1/alliance/self')return method==='GET'||method==='POST';if(/^\/v1\/alliance\/self\/\d{15,22}\/(?:invite|logo)$/.test(path))return method==='PUT';
  if(method==='GET'&&(path==='/v1/wosb/rankings'||/^\/v1\/wosb\/rankings\/player\/[^/]+$/.test(path)))return true;
  if(path==='/v1/wosb/courier')return method==='GET'||method==='POST';
  if(path==='/v1/wosb/courier/catalogue')return method==='GET';
@@ -40,7 +40,6 @@ export function allianceSchedulerApiAllowed(path:string,method:string){
  if(method==='POST')return ['/cancel','/reschedule','/guests','/manager-signup','/undo-last-assignment','/result'].includes(action);
  return method==='PUT'&&(/^\/assignments\/[a-f0-9-]{36}$/i.test(action)||/^\/attendance\/\d{15,22}$/.test(action));
 }
-export function allianceOnlyRole(roles:string[],cfg:any,admin=false){const members=[cfg?.member_role_id,cfg?.bom2_member_role_id,cfg?.afk_role_id,cfg?.bom2_afk_role_id,...(cfg?.leave_member_role_ids??[])].filter(Boolean);return !admin&&Boolean(cfg?.alliance_role_id&&roles.includes(cfg.alliance_role_id))&&!members.some(id=>roles.includes(id));}
 export function dashboardRoleScope(roles:string[],cfg:any,admin=false):'MEMBER'|'ALLIANCE'|'GUEST'{
  if(admin)return 'MEMBER';
  const memberRoles=[cfg?.member_role_id,cfg?.bom2_member_role_id,cfg?.afk_role_id,cfg?.bom2_afk_role_id,...(Array.isArray(cfg?.leave_member_role_ids)?cfg.leave_member_role_ids:[]),...(Array.isArray(cfg?.officer_role_ids)?cfg.officer_role_ids:[])].filter(Boolean);

@@ -86,10 +86,10 @@ export default function GuildRules({ api, meta: adminMeta, toast, refresh, refre
           <article className="membershipPanel prefixAuditPanel">
             <header>
               <span className="eyebrow">ADMIRALTY AUDIT</span>
-              <h2>Guild Prefix & Role Connections Audit</h2>
+              <h2>Check Prefixes and Roles</h2>
               <p>
-                Scan every Discord member for duplicate/mismatched prefixes and missing linked roles. Nothing
-                changes until you approve an individual correction.
+                Finds members with a wrong or double prefix, and members without a linked role. Nothing changes
+                until you approve it.
               </p>
             </header>
             <button className="goldButton" type="button" disabled={auditing} onClick={() => void runAudit()}>
@@ -145,8 +145,8 @@ export default function GuildRules({ api, meta: adminMeta, toast, refresh, refre
               <span className="eyebrow">GUILD PREFIX</span>
               <h2>Nickname Prefix Rules</h2>
               <p>
-                Highest matching Discord role wins when a member has multiple configured prefixes. Existing
-                members are reconciled when a rule changes.
+                The bot puts the prefix in front of the nickname of everyone with the role. If someone has more
+                than one of these roles, the highest role counts.
               </p>
             </header>
             <div className="inlineAdminForm">
@@ -188,8 +188,8 @@ export default function GuildRules({ api, meta: adminMeta, toast, refresh, refre
               <span className="eyebrow">ROLE CONNECTIONS</span>
               <h2>Connected Roles</h2>
               <p>
-                Receiving the source role grants up to five linked roles. Just like the Python bot, removing
-                the source role does not remove roles already granted.
+                Whoever gets the first role also gets the linked roles, up to five. They keep the linked roles
+                when the first role is taken away.
               </p>
             </header>
             <div className="inlineAdminForm connectionForm">
@@ -199,7 +199,7 @@ export default function GuildRules({ api, meta: adminMeta, toast, refresh, refre
                 value={sourceRole}
                 onChange={(e: any) => setSourceRole(e.target.value)}
               >
-                <option value="">Source role</option>
+                <option value="">When someone gets…</option>
                 {discord.roles.map((r: any) => (
                   <option value={r.id} key={r.id}>
                     {r.name}

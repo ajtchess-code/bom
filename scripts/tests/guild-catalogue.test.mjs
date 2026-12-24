@@ -26,7 +26,7 @@ test('migration preserves permissions, custom guilds, uncertain names; reruns sa
 
 test('alliance signup choices and faction labels use catalogue defaults',()=>{
  const choices=portBattleSignupGuildTags(defaults);
- for(const tag of ['BOM','FAT','CCE','TNC','DED','PAL'])assert.ok(choices.includes(tag),tag);
+ for(const tag of ['BOM','FAT','KKG','TNC','DED','PAL'])assert.ok(choices.includes(tag),tag);
  // Migration 139 ended the DPS alliance.
  assert.ok(!choices.includes('DPS'));
  assert.ok(!choices.includes('W.G'));
