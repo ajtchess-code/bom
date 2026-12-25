@@ -1,4 +1,4 @@
-import {registerAllianceRoutes} from './alliance.js';
+import {registerAllianceRoutes,selfServiceGuilds,selfServiceGuild} from './alliance.js';
 import {registerDonations} from './donations.js';
 import {registerRosterRoutes} from './roster.js';
 import {registerReplayPostRoutes} from './replayPosts.js';
@@ -161,7 +161,7 @@ registerSecretSantaRoutes(app,{guildId,requireAdmin,userId});
 registerWinterEventRoutes(app,{guildId,requireMember,requireAdmin,userId,ports:PB_PORTS});
 registerFeatureRoutes(app,{guildId,requireMember,requireAdmin,requirePermission,userId});
 registerDonations(app,{guildId,requireAdmin,userId});
-registerAllianceRoutes(app,{guildId,requireMember,requireAdmin,userId,isAdmin:hasDashboardAdminAccess});
+registerAllianceRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerRosterRoutes(app,{guildId,requireMember});
 registerReplayPostRoutes(app,{requireMember,userId});
 registerMusicDiscoveryRoutes(app,{guildId,requireMember,requireAdmin,userId});
@@ -175,7 +175,7 @@ registerWikiPortalRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerGameWiki(app,{requireMember,requireAdmin});
 registerWikiExtras(app,{guildId,requireMember,requireAdmin,userId});
 registerRoleAssignRoutes(app,{guildId,requireAdmin,userId});
-const wosbWorkspace=registerWosbWorkspaceRoutes(app,{guildId,requireMember,requireAdmin,userId});
+const wosbWorkspace=registerWosbWorkspaceRoutes(app,{guildId,requireMember,requireAdmin,userId,selfServiceGuild});
 const clash=registerClashRoutes(app);
 registerPbResetRoutes(app,{guildId,requireAdmin,userId});
 await bootstrapFeedbackCenter(guildId);
@@ -289,10 +289,11 @@ app.setErrorHandler((error:any,req:any,reply)=>{
 app.get("/v1/access",async(req:any,reply)=>{
   const access=await requireMember(req,reply);if(!access)return;
   if(access.guestOnly)return {access,guestOnly:true,capabilities:{},dashboardAdmin:false};
-  if(access.allianceOnly)return {access,allianceOnly:true,allianceScheduler:Boolean(access.allianceScheduler),capabilities:{},dashboardAdmin:false};
-  if(access.pbOnly)return {access,pbOnly:true,alliedPB:access.alliedPB,capabilities:{},dashboardAdmin:false};
+  const allianceSelf=(await selfServiceGuilds(guildId,access.roles??[])).length>0;
+  if(access.allianceOnly)return {access,allianceSelf,allianceOnly:true,allianceScheduler:Boolean(access.allianceScheduler),capabilities:{},dashboardAdmin:false};
+  if(access.pbOnly)return {access,allianceSelf,pbOnly:true,alliedPB:access.alliedPB,capabilities:{},dashboardAdmin:false};
   const uid=userId(req);const capabilities:Record<string,boolean>={};for(const permission of MusicPermission.options)capabilities[permission]=await hasMusicPermission(uid,permission);
-  return {access,capabilities,dashboardAdmin:await hasDashboardAdminAccess(uid),dashboardAdminRoleId:dashboardAdminRole()};
+  return {access,allianceSelf,capabilities,dashboardAdmin:await hasDashboardAdminAccess(uid),dashboardAdminRoleId:dashboardAdminRole()};
 });
 
 app.get("/v1/music/context",async(req:any,reply)=>{if(!await requireAdmin(req,reply))return;return discordContext();});

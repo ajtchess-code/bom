@@ -151,3 +151,33 @@ test("each allied server sees the schedule from its own guild, and a rename repl
     assert.equal(d.messages.size, 1);
   } finally { await app.close(); await pg.close(); }
 });
+
+test("My Guild webhook access follows the selected role independently of PB permissions", async () => {
+  const {pg,api}=await setup(),d=discord(),app=Fastify();
+  let tag="FAT",admin=false;
+  api.registerAllianceWebhooks(app,{
+    guildId:"g",requireMember:async()=>({member:true}),userId:()=>"leader",
+    isOfficer:async()=>admin,allyTags:async()=>[],alliedTags:async()=>["FAT","DED"],
+    selfServiceGuild:async(g,u,id)=>id===ID&&tag?{tag}:null,
+    alliedGuilds:async()=>[],catalogue:async()=>({saved:[]}),artDir,dashboard:"https://bom.test",fetcher:d.fetch
+  });
+  const base="/v1/alliance/self/"+ID+"/webhooks";
+  const call=(method,path="",payload)=>app.inject({method,url:base+path,payload});
+  try {
+    assert.equal((await app.inject("/v1/wosb/alliance-webhooks")).statusCode,403);
+    assert.equal((await call("POST","",{tag:"DED",url:URL_})).statusCode,400);
+    const added=await call("POST","",{tag:"FAT",url:URL_});
+    assert.equal(added.statusCode,200,added.body);
+    const row="/"+added.json().id;
+    assert.ok(!(await call("GET")).body.includes(TOKEN));
+    tag="DED";admin=true;
+    assert.equal((await call("GET")).json().connections.length,0);
+    assert.equal((await call("POST",row+"/sync")).statusCode,404);
+    assert.equal((await call("DELETE",row)).statusCode,404);
+    tag=null;
+    assert.equal((await call("GET")).statusCode,403);
+    tag="FAT";
+    assert.equal((await call("POST",row+"/sync")).statusCode,200);
+    assert.equal((await call("DELETE",row)).statusCode,200);
+  } finally {await app.close();await pg.close();}
+});

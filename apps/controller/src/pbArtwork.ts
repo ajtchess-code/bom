@@ -22,10 +22,26 @@ async function pruneArtworkCache(dir:string){
  try{for(const name of await readdir(dir)){if(!/^[a-f0-9]{64}\.png$|\.tmp$/.test(name))continue;const file=join(dir,name);const info=await stat(file).catch(()=>null);if(info&&Date.now()-info.mtimeMs>(name.endsWith('.tmp')?3_600_000:artRetentionMs))await unlink(file).catch(()=>{});}}
  catch(error:any){if(error?.code!=='ENOENT')console.warn('[pb-artwork] cache prune failed:',String(error?.message??error));}
 }
-export async function ensureBattleArtwork(b:any,guilds:any[],base:string):Promise<string|null>{
+const captions:Record<string,string[]>={
+ ko:['%s 항구전','공격 측','방어 측'],
+ ru:['БОЙ ЗА ПОРТ %s','АТАКУЮЩИЕ','ЗАЩИТНИКИ'],
+ es:['BATALLA POR %s','ATACANTES','DEFENSORES'],
+ zh:['%s港口战','进攻方','防守方'],
+ en:['BATTLE OF %s','ATTACKERS','DEFENDERS']
+};
+export async function ensureBattleArtwork(b:any,guilds:any[],base:string,lang='en'):Promise<string|null>{
  if(!/^https?:\/\//.test(base))return null;
  const defaults=await readFile(join(process.cwd(),'data/pb/guild-defaults.json'),'utf8').then(JSON.parse).catch(()=>undefined);
- const records=battleArtworkRecords(b,guilds,defaults),key=battleArtworkKey(b,records);const url=`${base.replace(/\/$/,'')}/pb-art/${key}.png`;
+ const copy=captions[lang]??captions.en;
+ let port=String(b.port_name??'Unknown Port');
+ if(copy!==captions.en){
+  const {names}=await import(new URL('../../../tools/misfit/local/glossary.mjs',import.meta.url).href);
+  port=names(port,'en',lang).find((n:any)=>n.raw===port)?.name||port;
+ }
+ const title=copy[0].replace('%s',()=>port.toUpperCase());
+ const records=battleArtworkRecords(b,guilds,defaults);
+ // Keep the canonical English key used by the dashboard and schedule webhooks.
+ const key=battleArtworkKey(b,copy===captions.en?records:[...records,lang,title,copy]);const url=`${base.replace(/\/$/,'')}/pb-art/${key}.png`;
  if(pending.has(key))return pending.get(key)!;
  const task=(async()=>{
  const cacheDir=join(process.cwd(),'data/pb-art'),out=join(cacheDir,key+'.png');void pruneArtworkCache(cacheDir);try{await access(out);const now=new Date();await utimes(out,now,now).catch(()=>{});return url;}catch{}
@@ -46,7 +62,7 @@ export async function ensureBattleArtwork(b:any,guilds:any[],base:string):Promis
  parts.push({input:Buffer.from('<svg width="2048" height="800"><defs><linearGradient id="seam"><stop offset="0" stop-color="#05080d" stop-opacity="0"/><stop offset=".5" stop-color="#05080d" stop-opacity=".85"/><stop offset="1" stop-color="#05080d" stop-opacity="0"/></linearGradient><linearGradient id="edgeL"><stop stop-color="#05080d" stop-opacity=".95"/><stop offset=".55" stop-color="#05080d" stop-opacity=".6"/><stop offset="1" stop-color="#05080d" stop-opacity="0"/></linearGradient><linearGradient id="edgeR"><stop stop-color="#05080d" stop-opacity="0"/><stop offset=".45" stop-color="#05080d" stop-opacity=".6"/><stop offset="1" stop-color="#05080d" stop-opacity=".95"/></linearGradient></defs><rect x="904" y="140" width="240" height="660" fill="url(#seam)"/><rect width="230" height="800" fill="url(#edgeL)"/><rect x="1818" width="230" height="800" fill="url(#edgeR)"/><path d="M1024 140V800" stroke="#d3ac60" stroke-width="3"/><circle cx="1024" cy="420" r="96" fill="#0b1520" stroke="#e1be76" stroke-width="5"/><circle cx="1024" cy="420" r="86" fill="none" stroke="#826633" stroke-width="1.5"/></svg>')});
  async function label(value:any,cx:number,y:number,width:number,height:number,palette=palettes.bom,maxWidth=width,beneath?:(ink:{width:number,height:number})=>void){
  const text=String(value??'').trim().slice(0,160)||'?';
- const raw=await sharp({text:{text:`<span foreground="white">${safe(text)}</span>`,font:/[\u3000-\u9fff]/.test(text)?'Droid Sans Fallback':'DejaVu Serif Bold',fontfile:join(assets,/[\u3000-\u9fff]/.test(text)?'cjk.ttf':'title.ttf'),width,height,align:'centre',rgba:true}}).png().toBuffer({resolveWithObject:true});
+ const raw=await sharp({text:{text:`<span foreground="white">${safe(text)}</span>`,font:/[\u3000-\u9fff\uac00-\ud7af]/.test(text)?'Droid Sans Fallback':'DejaVu Serif Bold',fontfile:join(assets,/[\u3000-\u9fff\uac00-\ud7af]/.test(text)?'cjk.ttf':'title.ttf'),width,height,align:'centre',rgba:true}}).png().toBuffer({resolveWithObject:true});
  // Pango text canvases include asymmetric transparent padding. Trim to the
  // actual painted glyph bounds before centering each heading or guild tag.
  let ink=await sharp(raw.data).trim({background:'#00000000',threshold:1}).png().toBuffer({resolveWithObject:true});
@@ -63,7 +79,7 @@ export async function ensureBattleArtwork(b:any,guilds:any[],base:string):Promis
  /** A gold rule centred on cx, broken around a label of the given width. */
  const rule=(cx:number,y:number,reach:number,gap:number)=>{const a=cx-reach,b=cx-gap/2,c=cx+gap/2,d=cx+reach,diamond=(x:number)=>`<path d="M${x} ${y-7}L${x+7} ${y}L${x} ${y+7}L${x-7} ${y}Z" fill="#e1be76"/>`;parts.push({input:Buffer.from(`<svg width="${w}" height="${h}">${gap>0?`<path d="M${a} ${y}H${b}M${c} ${y}H${d}" stroke="#d3ac60" stroke-width="3"/>${diamond(b-10)}${diamond(c+10)}`:`<path d="M${a} ${y}H${d}" stroke="#d3ac60" stroke-width="3"/>${diamond(cx)}`}${diamond(a)}${diamond(d)}</svg>`)});};
  // The title sits on a smoked-glass plaque sized to it, so the art behind still shows through.
- await label('BATTLE OF '+String(b.port_name??'Unknown Port').toUpperCase(),1024,82,1080,64,palettes.bom,860,({width:tw})=>{
+ await label(title,1024,82,1080,64,palettes.bom,860,({width:tw})=>{
   const pw=Math.max(620,tw+170),x=1024-pw/2,y=26,ph=112,c=16,r=x+pw,bt=y+ph,m=y+ph/2;
   const shape=(i:number)=>`M${x+c+i} ${y+i}H${r-c-i}L${r-i} ${y+c+i}V${bt-c-i}L${r-c-i} ${bt-i}H${x+c+i}L${x+i} ${bt-c-i}V${y+c+i}Z`;
   const diamond=(cx:number)=>`<path d="M${cx} ${m-9}L${cx+9} ${m}L${cx} ${m+9}L${cx-9} ${m}Z" fill="#e1be76"/>`;
@@ -73,7 +89,7 @@ export async function ensureBattleArtwork(b:any,guilds:any[],base:string):Promis
  // Each side: role on a broken rule, the guild tag, BOM's full name, and a closing rule, all centred on the crest.
  for(let i=0;i<2;i++){
   const r=records[i],cx=i*half+half/2,reach=300,name=bannerName(r);
-  const role=await label(i===0?'ATTACKERS':'DEFENDERS',cx,548,560,24,cream);rule(cx,548,reach,role.width+56);
+  const role=await label(copy[i+1],cx,548,560,24,cream);rule(cx,548,reach,role.width+56);
   await label(r.tag,cx,636,570,104,palettes[isBOM(r.tag)?'bom':artworkFaction(r.faction)],reach*2);
   if(name)await label(name,cx,716,700,28,cream,reach*2);
   rule(cx,name?762:740,reach,0);

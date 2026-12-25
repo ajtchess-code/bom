@@ -3,7 +3,7 @@ import { getSession } from "@/lib/session";
 import { internalFetch } from "@/lib/api";
 import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
-import { ALLIANCE, seasonFor } from "@bom/shared";
+import { seasonFor } from "@bom/shared";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const season = seasonFor(new Date(), process.env.BOM_SEASON);
@@ -12,8 +12,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const accessResponse = await internalFetch("/v1/access");
   if (accessResponse.status === 401 || accessResponse.status === 403) redirect("/?auth=member");
   const access = accessResponse.ok ? await accessResponse.json() : { dashboardAdmin: false };
-  // Alliance Self-Service: leaders and officers for their own guild, admins for every guild.
-  const leader = Boolean(access.dashboardAdmin || [ALLIANCE.leader, ALLIANCE.officer].some((r) => access.access?.roles?.includes(r)));
+  const leader = Boolean(access.allianceSelf);
   if (access.guestOnly)
     return (
       <div className="pbAlliedShell">

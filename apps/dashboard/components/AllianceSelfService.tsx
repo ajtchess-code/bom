@@ -1,11 +1,12 @@
 "use client";
 // Alliance leaders and officers keep their guild's Discord invite and logo up to date. Leaders also give the alliance roles.
 import { useRef, useState } from "react";
+import AllianceWebhooks from "./port-battles/AllianceWebhooks";
 import s from "./Onboarding.module.css";
 
 type Person = { id: string; name: string; username: string; avatar: string | null; leader: boolean; officer: boolean };
 type Data = { me: string; guilds: Guild[] };
-type Guild = { roleId: string; prefix: string; members: Person[]; leads: boolean; helps: boolean; invite: string; inviteName: string | null; logo: string | null };
+type Guild = { tag: string; roleId: string; prefix: string; members: Person[]; leads: boolean; helps: boolean; invite: string; inviteName: string | null; logo: string | null };
 
 const readFile = (file: File) => new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(String(r.result)); r.onerror = () => fail(new Error("The file could not be read.")); r.readAsDataURL(file); });
 
@@ -65,12 +66,12 @@ function Profile({ guild, onChange }: { guild: Guild; onChange: (next: Partial<G
 
 export default function AllianceSelfService({ initial, problem }: { initial: Data | null; problem: string }) {
   const [data, setData] = useState(initial), [q, setQ] = useState(""), [busy, setBusy] = useState(""), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
-  async function give(p: Person, role: "leader" | "officer") {
+  async function give(roleId: string, p: Person, role: "leader" | "officer") {
     if (role === "leader" && !confirm(`Make ${p.name} an Alliance Leader? They will be able to do everything on this page.`)) return;
     setBusy(p.id + role);
     setNote(null);
     try {
-      const r = await fetch("/api/internal/alliance/self", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ userId: p.id, role }) });
+      const r = await fetch("/api/internal/alliance/self", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ roleId, userId: p.id, role }) });
       const b = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(b.message ?? "That did not work. Try again.");
       setData((d) => d && { ...d, guilds: d.guilds.map((g) => ({ ...g, members: g.members.map((m) => (m.id === p.id ? { ...m, [role]: true } : m)) })) });
@@ -86,7 +87,7 @@ export default function AllianceSelfService({ initial, problem }: { initial: Dat
     <div className={s.page}>
       <header>
         <h1>Alliance Self-Service</h1>
-        <p className={s.quiet}>Your guild's logo and Discord server, and who leads it in the alliance.</p>
+        <p className={s.quiet}>Manage your guild’s logo, Discord invite and port battle schedule webhook.</p>
       </header>
       {problem && <p role="alert">{problem}</p>}
       {note && <p role={note.ok ? "status" : "alert"} className={note.ok ? s.good : s.problem}>{note.text}</p>}
@@ -96,6 +97,7 @@ export default function AllianceSelfService({ initial, problem }: { initial: Dat
         return (
           <section className={s.panel} key={g.roleId}>
             <h2>{g.prefix}</h2>
+            <AllianceWebhooks tags={[g.tag]} roleId={g.roleId} />
             {g.helps && <Profile guild={g} onChange={(next) => setData((d) => d && { ...d, guilds: d.guilds.map((x) => (x.roleId === g.roleId ? { ...x, ...next } : x)) })} />}
             {g.leads && <><h3>Leaders and Officers</h3><ul className={s.list}>
               {shown.map((m) => (
@@ -103,8 +105,8 @@ export default function AllianceSelfService({ initial, problem }: { initial: Dat
                   {m.avatar ? <img src={m.avatar} alt="" width={32} height={32} /> : <i className={s.letter}>{m.name.slice(0, 1)}</i>}
                   <span><b>{m.name}{m.id === data.me ? " (you)" : ""}</b><small>@{m.username}</small></span>
                   <div className={s.actions}>
-                    {m.leader ? <em className={s.tag}>Alliance Leader</em> : <button className="outlineButton" disabled={Boolean(busy)} onClick={() => void give(m, "leader")}>Make Leader</button>}
-                    {m.officer ? <em className={s.tag}>Alliance Officer</em> : <button className="outlineButton" disabled={Boolean(busy)} onClick={() => void give(m, "officer")}>Make Officer</button>}
+                    {m.leader ? <em className={s.tag}>Alliance Leader</em> : <button className="outlineButton" disabled={Boolean(busy)} onClick={() => void give(g.roleId, m, "leader")}>Make Leader</button>}
+                    {m.officer ? <em className={s.tag}>Alliance Officer</em> : <button className="outlineButton" disabled={Boolean(busy)} onClick={() => void give(g.roleId, m, "officer")}>Make Officer</button>}
                   </div>
                 </li>
               ))}

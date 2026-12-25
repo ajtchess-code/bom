@@ -1,6 +1,7 @@
 // Only display strings are translated. IDs, API values, timestamps and names stay canonical.
 export const languages=['ko','ru','es','zh'];
 const rows=`
+Port Battle Officers|항구전 장교|Офицеры портовых боёв|Oficiales de batallas portuarias|港口战军官
 Port Battle Schedule|항구전 일정|Расписание боёв за порты|Calendario de batallas portuarias|港口战日程
 Schedule a Port Battle|항구전 예약|Назначить бой за порт|Programar batalla portuaria|安排港口战
 Active Port Battle Signups|진행 중인 항구전 신청|Запись на бои за порты|Inscripciones abiertas|正在报名的港口战
@@ -115,6 +116,9 @@ export function translate(s,lang){
 const fields=new Set(['content','label','description','title','placeholder','footer','text']);
 export function localize(value,lang,field='content',parent={}){
  if(typeof value==='string'){
+  if(field==='url'&&languages.includes(lang)){
+   return value.replace(/(\/wosb\/pb\/pb-(?:signups|schedule|officers)-banner)\.png(?=\?|$)/,`$1.${lang}.webp`);
+  }
   if(field==='custom_id'&&/^pb(?:ops)?:/.test(value)){
    const id=lang+'|'+value;if(id.length>100)throw Error('PB control ID too long');return id;
   }
@@ -137,4 +141,5 @@ export function route(i){
   const original=i[name].bind(i);
   i[name]=(value,...rest)=>original(localize(value,m[1]),...rest);
  }
+ return m[1];
 }

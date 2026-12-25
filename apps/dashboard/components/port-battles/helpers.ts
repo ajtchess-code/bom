@@ -1,9 +1,9 @@
 // Shared helpers for the Port Battles dashboard.
 export const base = "/api/internal/wosb";
-export async function api(path: string, init: RequestInit = {}) {
+export async function api(path: string, init: RequestInit = {}, root = base) {
   const h = new Headers(init.headers);
   if (init.body && !h.has("content-type")) h.set("content-type", "application/json");
-  const r = await fetch(`${base}${path}`, {
+  const r = await fetch(`${root}${path}`, {
     ...init,
     headers: h,
     cache: "no-store",

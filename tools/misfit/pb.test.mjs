@@ -26,3 +26,27 @@ test('one thread and four translated messages reused after roster refresh',async
  const opts={message,payload,key:'signup:1',redis:db,upsert};
  await sync(opts);await sync(opts);assert.equal(m.size,4);assert.equal(threads,1);
 });
+
+test('translated media uses the shipped banner for each language and keeps unrelated links',async()=>{
+ const {access}=await import('node:fs/promises');
+ for(const kind of ['signups','schedule','officers']){
+  const base='https://bom.test/wosb/pb/pb-'+kind+'-banner',url=base+'.png?v=crest';
+  const original={items:[{media:{url}}],thumbnail:{url:'https://bom.test/logo.png'}};
+  for(const lang of languages){
+   const copy=localize(original,lang);
+   const asset=copy.items[0].media.url;
+   assert.equal(asset,base+'.'+lang+'.webp?v=crest');
+   await access(new URL('../../apps/dashboard/public'+new URL(asset).pathname,import.meta.url));
+   assert.deepEqual(copy.thumbnail,original.thumbnail);
+  }
+  assert.deepEqual(localize(original,'en'),original);
+ }
+});
+
+test('each thread receives its own rendered battle artwork',async()=>{
+ const url='https://bom.test/pb-art/abc.png',sent=new Map();
+ const message={id:'1',channelId:'2',client:{user:{id:'3'}},thread:{isThread:()=>true,parentId:'2'}};
+ await sync({message,payload:{items:[{media:{url}}]},redis:new Map(),artwork:{url,render:async lang=>url+'?'+lang},
+  upsert:async(_,id,body,key)=>{sent.set(key,body.items[0].media.url);return {id:key};}});
+ for(const lang of languages)assert.equal(sent.get('translation:1:'+lang),url+'?'+lang);
+});
