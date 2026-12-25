@@ -91,9 +91,9 @@ test('an application in Korean: Korean for the applicant, English for recruiters
   assert.match(sent.text, /전송되었습니다/);
   const id = /ch\d+/.exec(sent.text)[0], ticket = s.channels.get(id), rule = ticket.permissionOverwrites.find((o) => o.id === Panels.VOUCH_ROLE);
   assert.ok(rule.allow.includes(D.PermissionFlagsBits.ViewChannel) && rule.deny.includes(D.PermissionFlagsBits.SendMessages) && rule.deny.includes(D.PermissionFlagsBits.SendMessagesInThreads));
-  const [answers, mine, staff, ping] = s.posts;
+  const [ping, answers, mine, staff] = s.posts;
   assert.match(says(answers.body), /\[en\] 재미/); assert.match(says(mine.body), /신청 철회|내 가입 신청/); assert.match(says(staff.body), /Recruiters/);
-  assert.deepEqual(ping.body.allowedMentions, { parse: [], roles: ['rec'] });
+  assert.match(ping.body.content, /^<@&rec>/); assert.deepEqual(ping.body.allowedMentions, { parse: [], roles: ['rec'] });
   const at = { channelId: id };
   // Recruiter controls
   assert.match((await s.press(kai, button(staff.body, 'Accept into BOM'), at)).text, /Only recruiters/);
@@ -156,4 +156,41 @@ test('a message stays when it needs no translation, or cannot get one', async ()
 test('messages keep their order', async () => {
   const r = await relay(); await Promise.all(['하나', '둘', '셋'].map((t) => r.run(r.message(t))));
   assert.deepEqual(r.log.filter((x) => x[0] === 'delete').map((x) => x[1]), ['하나', '둘', '셋']);
+});
+
+test('screenshot tickets ping on submission and translate both ways after a foreign message in an English form',async()=>{
+  await db.query(`UPDATE recruitment_settings SET screenshot_required=true,recruiter_role_ids='["rec","rec","g"]' WHERE guild_id='g'`);
+  const s=server(),user=s.person('new'),rec=s.person('recruiter',['rec']);
+  // Give this mock server a distinct channel id in the shared test database.
+  s.channels.set('unrelated',{});
+  const saved=await s.press(user,'recruitment:part1:en',{fields:{captain:'New',timezone:'UTC',why:'To play'}});
+  const next=await s.press(user,saved.replies[0].components[0].toJSON().components[0].custom_id);
+  await s.press(user,next.modal.custom_id,{fields:{pb:'a lot',activity:'daily'}});
+  const ping=s.posts[0],channel=s.channels.get(ping.channel);
+  assert.match(ping.body.content,/^<@&rec> .*Waiting/);
+  assert.deepEqual(ping.body.allowedMentions,{parse:[],roles:['rec']});
+  const send=(who,content,attachments=[])=>s.onMessage({id:'pic',guildId:'g',guild:s.guild,channel,channelId:channel.id,author:{id:who.id},member:who,content,attachments});
+  await send(user,'안녕하세요');
+  await send(rec,'Hi');
+  await send(user,'',[{name:'hours.png',url:'https://images.test/1'}]);
+  const app=await oneOrNone("SELECT * FROM recruitment_applications WHERE user_id='new'");
+  assert.equal(app.language,'en');
+  assert.equal(app.screening.translationLanguage,'ko');
+  assert.equal(app.waiting_on,'RECRUITER');
+  assert.equal(app.hours_attachment_url,'https://images.test/1');
+  assert.equal(s.posts.filter(p=>p.body.allowedMentions?.roles?.length).length,1);
+  const events=await many("SELECT metadata->>'to' AS lang FROM recruitment_application_events WHERE application_id=$1 AND event_type='message.translated' ORDER BY id",[app.id]);
+  assert.deepEqual(events.map(e=>e.lang),['en','ko']);
+});
+
+test('webhook permission failure produces a non-pinging reply and keeps the original and its files',async()=>{
+  const r=await relay(),m=r.message('Hola @everyone',{id:'source'}),posts=[];
+  m.channel.fetchWebhooks=async()=>{throw Object.assign(new Error('Forbidden'),{code:50013});};
+  m.channel.send=async body=>{posts.push(body);return {id:'reply'};};
+  const copy=await r.run(m);
+  assert.equal(copy.id,'reply');
+  assert.equal(posts[0].reply.messageReference,'source');
+  assert.match(posts[0].content,/en: Hola @everyone/);
+  assert.deepEqual(posts[0].allowedMentions,{parse:[],repliedUser:false});
+  assert.deepEqual(r.log.map(entry=>entry[0]),['ask','saved']);
 });

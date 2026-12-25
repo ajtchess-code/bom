@@ -38,9 +38,9 @@ export function applicantPanel(app:any){
 }
 /** For recruiters and for members who can vouch, in English. */
 export function recruiterPanel(app:any,responses:{id:string;name:string;category:string}[]){
-  const lang=asLang(app.language),open=OPEN.includes(app.status),earlier=Number(app.screening?.previousApplicationCount??0),made=Date.parse(app.screening?.discordAccountCreatedAt??'');
+  const lang=asLang(app.language==='en'?app.screening?.translationLanguage:app.language),open=OPEN.includes(app.status),earlier=Number(app.screening?.previousApplicationCount??0),made=Date.parse(app.screening?.discordAccountCreatedAt??'');
   const facts=[`Recruiter: ${app.assigned_recruiter_id?`<@${app.assigned_recruiter_id}>`:'nobody yet'}`,...(earlier?[`Applied before: ${earlier} ${earlier===1?'time':'times'}`]:[]),...(Number.isFinite(made)?[`Discord account made <t:${Math.floor(made/1000)}:R>`]:[]),
-    ...(lang==='en'?[]:[`Speaks ${languageName(lang)}. Write in English: your messages here are replaced by a translation, and theirs reach you in English.`])];
+    ...(lang==='en'?[]:[`Speaks ${languageName(lang)}. Write in English: your messages are translated for the applicant and theirs reach you in English.`])];
   if(!open)return panel([box(colour(app.status),text(`## Recruiters\nThis application was ${String(app.status).toLowerCase()}${app.decision_by?` by <@${app.decision_by}>`:''}.`))]);
   const menus=[];
   for(let i=0;i<responses.length&&i<75;i+=25)menus.push(row({type:3,custom_id:`recruitment:response:${app.id}:${i}`,placeholder:i?`More canned responses (${i+1} to ${Math.min(i+25,responses.length)})`:'Send a canned response',options:responses.slice(i,i+25).map(r=>({label:String(r.name).slice(0,100),value:String(r.id)}))}));

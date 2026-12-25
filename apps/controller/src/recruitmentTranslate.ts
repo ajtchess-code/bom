@@ -2,19 +2,23 @@
 import type {Lang} from './recruitmentText.js';
 
 const tools=()=>import(new URL('../../../tools/misfit/channel-threads.mjs',import.meta.url).href) as Promise<{translateText:(text:string,lang:string,ask:(part:string,lang:string)=>Promise<string>)=>Promise<string>;chunks:(text:string,limit?:number)=>string[]}>;
-async function ask(text:string,lang:string){
+async function ask(text:string,lang:string,source?:Lang){
   if(!process.env.MISFIT_LOCAL_TOKEN)throw new Error('Local translation is not set up');
   for(let attempt=0;;attempt++){
-    const r=await fetch(`http://127.0.0.1:${Number(process.env.MISFIT_LOCAL_PORT)}/text`,{method:'POST',redirect:'error',body:text,headers:{Authorization:`Bearer ${process.env.MISFIT_LOCAL_TOKEN}`,'X-Languages':lang,'Content-Type':'text/plain; charset=utf-8'},signal:AbortSignal.timeout(20_000)}).catch(()=>null);
-    if(r?.ok)return String((await r.json() as any)[lang]??'');
+    const r=await fetch(`http://127.0.0.1:${Number(process.env.MISFIT_LOCAL_PORT)}/text`,{method:'POST',redirect:'error',body:text,headers:{Authorization:`Bearer ${process.env.MISFIT_LOCAL_TOKEN}`,'X-Languages':lang,...(source?{'X-Source-Language':source}:{}),'Content-Type':'text/plain; charset=utf-8'},signal:AbortSignal.timeout(20_000)}).catch(()=>null);
+    if(r?.ok){
+      const result=String((await r.json() as any)[lang]??'');
+      if(result.trim())return result;
+      throw new Error('Local translation returned no text');
+    }
     if(attempt>=3)throw new Error('Local translation is offline');
     await new Promise(done=>setTimeout(done,1000*2**attempt));
   }
 }
 /** The text in another language, or null when it could not be translated. */
-export async function translated(text:string,lang:Lang){
+export async function translated(text:string,lang:Lang,source?:Lang){
   if(!text.trim())return text;
-  try{return await (await tools()).translateText(text,lang,ask);}catch(e:any){console.warn('[recruitment] not translated:',e.message??e);return null;}
+  try{return await (await tools()).translateText(text,lang,(part,target)=>ask(part,target,source));}catch(e:any){console.warn('[recruitment] not translated:',e.message??e);return null;}
 }
 
 const hooks=new Map<string,any>();
@@ -36,26 +40,51 @@ const nameFor=(member:any,user:any)=>(String(member?.displayName??user.globalNam
 const lines=new Map<string,Promise<any>>();
 /**
  * Puts a translation in the place of a message, under the name and picture of its writer.
- * Returns the new message, or null when the message was left alone: it is already in that language,
+ * Returns the new message, or null when it is already in that language,
  * has no words, or could not be translated. The original is only deleted after its translation is there.
  */
-export function replaceWithTranslation(message:any,lang:Lang,saved:(original:string,copy:any)=>Promise<void>):Promise<any>{
+export function replaceWithTranslation(message:any,lang:Lang,saved:(original:string,copy:any)=>Promise<void>,source?:Lang):Promise<any>{
   const run=async()=>{
     const text=String(message.content??'');if(!text.trim())return null;
-    const next=await translated(text,lang);if(!next||same(next,text))return null;
-    const files=await filesOf(message);if(!files)return null;
-    const hook=await hookOf(message.channel),parts=(await tools()).chunks(next);
-    const answered=message.reference?.messageId?await message.channel.messages.fetch(message.reference.messageId).catch(()=>null):null;
-    if(answered)parts[0]=`-# ↩ [${String(answered.member?.displayName??answered.author.username).replace(/[[\]()]/g,'')}](${answered.url})\n${parts[0]}`.slice(0,2000);
+    const next=await translated(text,lang,source);if(!next||same(next,text))return null;
+    const {chunks}=await tools();
+    const allowedMentions={parse:[],repliedUser:false};
+    // A bot reply does not require Manage Webhooks, re-uploading files, or deleting the source.
+    const reply=async()=>{
+      const parts=chunks(next,1900);
+      let posted:any;
+      for(const [i,content] of parts.entries()){
+        posted=await message.channel.send({content:i?content:`**Translation · ${lang.toUpperCase()}**\n${content}`,
+          ...(i?{}:{reply:{messageReference:message.id,failIfNotExists:true}}),allowedMentions});
+      }
+      await saved(text,posted);
+      return posted;
+    };
     let copy:any=null;
-    for(const [i,content] of parts.entries()){
-      const body={content,username:nameFor(message.member,message.author),avatarURL:message.member?.displayAvatarURL?.({extension:'png',size:128})??message.author.displayAvatarURL({extension:'png',size:128}),files:i===parts.length-1?files:[],allowedMentions:{parse:[]}};
-      copy=await hook.send(body).catch(async(e:any)=>{
-        // Somebody deleted the webhook. Make a new one, once.
-        if(Number(e.code)!==10015)throw e;hooks.delete(message.channel.id);return (await hookOf(message.channel)).send(body);
-      });
+    try{
+      const files=await filesOf(message);
+      if(!files)return reply();
+      let hook=await hookOf(message.channel);
+      const answered=message.reference?.messageId?await message.channel.messages.fetch(message.reference.messageId).catch(()=>null):null;
+      const prefix=answered?`-# ↩ [${String(answered.member?.displayName??answered.author.username).replace(/[[\]()]/g,'')}](${answered.url})\n`:'';
+      const parts=chunks(prefix+next);
+      for(const [i,content] of parts.entries()){
+        const body={content,username:nameFor(message.member,message.author),avatarURL:message.member?.displayAvatarURL?.({extension:'png',size:128})??message.author.displayAvatarURL({extension:'png',size:128}),files:i===parts.length-1?files:[],allowedMentions:{parse:[]}};
+        try{copy=await hook.send(body);}
+        catch(e:any){
+          if(Number(e.code)!==10015)throw e;
+          hooks.delete(message.channel.id);
+          hook=await hookOf(message.channel);
+          copy=await hook.send(body);
+        }
+      }
+    }catch(e:any){
+      if(copy||!message.channel.send)throw e;
+      console.warn('[recruitment] Using an in-channel translation reply',message.channelId,e.code);
+      return reply();
     }
-    await saved(text,copy).catch(e=>console.warn('[recruitment] original text was not saved',e.message??e));
+    // Keep the source if the audit write failed.
+    await saved(text,copy);
     await message.delete().catch((e:any)=>{if(Number(e.code)!==10008)console.warn('[recruitment] original message could not be deleted',e.message??e);});
     return copy;
   };
