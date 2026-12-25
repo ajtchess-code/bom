@@ -2,12 +2,12 @@ import {languages,localize,route} from './pb-language.mjs';
 export {route};
 const cache=new Map(),queue=new Map();
 let running=false;
-export function mirror(message,payload,key,upsert,redis){
+export function mirror(message,payload,key,upsert,redis,artwork){
  if(!message?.id||!key||process.env.PB_LANGUAGE_THREADS!=='1')return message;
  const hash=JSON.stringify(payload);
  const current=cache.get(message.id);
  if(!queue.has(message.id)&&current?.hash===hash&&current.until>Date.now())return message;
- queue.set(message.id,{message,payload,key,upsert,redis,hash});
+ queue.set(message.id,{message,payload,key,upsert,redis,artwork,hash});
  if(!running)void drain();
  return message;
 }
@@ -21,7 +21,7 @@ async function drain(){
  }
  running=false;
 }
-export async function sync({message,payload,key,upsert,redis}){
+export async function sync({message,payload,key,upsert,redis,artwork}){
  let thread=message.thread;
  if(!thread){
   try{thread=await message.client.channels.fetch(message.id,{force:true});}
@@ -39,6 +39,10 @@ export async function sync({message,payload,key,upsert,redis}){
   let translated=localize(payload,lang);
   // Discord thread IDs equal the ID of their parent message.
   const body=JSON.stringify(translated),links=new Map();
+  if(artwork?.url&&body.includes(artwork.url)){
+   const url=await artwork.render(lang);
+   if(url)links.set(artwork.url,url);
+  }
   for(const [url,guild,source] of body.matchAll(/https:\/\/discord.com\/channels\/(\d+)\/\d+\/(\d+)/g)){
    const target=await redis.get('pb:translation:'+source+':'+lang);
    if(target)links.set(url,'https://discord.com/channels/'+guild+'/'+source+'/'+target);

@@ -323,7 +323,7 @@ const PB_ART_VERSION='crest-2026-12';
 function pbStaticArt(kind:'signup'|'schedule'|'officers'='signup'){const base=pbDashboardUrl();if(!base)return null;const file=kind==='schedule'?'pb-schedule-banner.png':kind==='officers'?'pb-officers-banner.png':'pb-signups-banner.png';return `${base}/wosb/pb/${file}?v=${PB_ART_VERSION}`;}
 async function pbTextChannel(id:string|null){if(!id)return null;const ch=await client.channels.fetch(id).catch(()=>null);return ch?.isTextBased()&&'messages' in ch?ch as any:null;}
 const pbFetchMessage=fetchPBMessage;
-async function pbUpsertMessage(channel:any,messageId:string|null,payload:any,key?:string){return pbLanguages.mirror(await upsertPBMessage(channel,messageId,payload,key,client.user?.id),payload,key,upsertPBMessage,redis);}
+async function pbUpsertMessage(channel:any,messageId:string|null,payload:any,key?:string,artwork?:{url:string|null;render:(lang:string)=>Promise<string|null>}){return pbLanguages.mirror(await upsertPBMessage(channel,messageId,payload,key,client.user?.id),payload,key,upsertPBMessage,redis,artwork);}
 async function pbSurfaceMessage(channel:any,id:string|null,payload:any,opts:any={}){const message=await originalPbSurface(channel,id,payload,opts);return pbLanguages.mirror(message,payload,opts.label,upsertPBMessage,redis);}
 async function originalPbSurface(channel:any,messageId:string|null,payload:any,{pin=false,bottom=false,label='BOM Port Battle panel'}={}){let existing=await pbFetchMessage(channel,messageId);if(existing&&bottom&&existing.pinned)await existing.unpin('Soft-sticky navigation').catch(()=>{});if(existing&&bottom){const newer=await channel.messages.fetch({after:String(existing.id),limit:25}).catch(()=>null);const shouldMove=newer?.some?.((m:any)=>!m.system&&String(m.id)!==String(existing.id));if(shouldMove){if(existing.pinned)await existing.unpin(`Repositioning ${label}`).catch(()=>{});try{await existing.delete();existing=null;}catch(err:any){if(Number(err?.code)===10008)existing=null;else throw err;}}}if(existing){try{if(!samePBPanel(existing,payload))await existing.edit(payload.flags===32768?{...payload,content:null,embeds:[]}:payload);if(existing.pinned)await existing.unpin('BOM panels use bottom placement').catch(()=>{});return existing;}catch(err:any){if(Number(err?.code)!==10008)throw err;existing=null;}}const msg=await channel.send(payload);return msg;}
 async function pbDeleteSurface(channel:any,messageId:string|null){
@@ -461,7 +461,7 @@ let pbResyncRequested=false;
 function pbLegacyOptions(page=0){const base=pbDashboardUrl();return {base,guildId:guildId!,page,thumbnail:base?`${base}/wosb/pb/bom-logo.png?v=${PB_ART_VERSION}`:null};}
 function pbSignupRows(b:any){if(b.status!=='OPEN')return [];return [pbRow(pbButton('Sign up',`pb:form:${b.id}`,3)),pbRow(pbButton('Running Late',`pb:late:${b.id}`),pbButton('Standby',`pb:waitlist:${b.id}`),pbButton('Tensioning (not in PB)',`pb:tension:${b.id}`)),pbRow(pbButton('I can no longer attend',`pb:leave:${b.id}`,4),pbButton('View My Signup',`pb:mine:${b.id}`))];}
 async function pbManagerAllowed(i:any){if(hasDashboardAdmin(i))return true;const cfg=await pbSettings();const roles=Array.isArray(i.member?.roles)?i.member.roles:[...(i.member?.roles?.cache?.keys?.()??[])];return Boolean(cfg?.manager_role_id&&roles.includes(String(cfg.manager_role_id)));}
-async function pbPanelForUser(kind:string,id:string,page:number,uid:string){const o=pbLegacyOptions(page);if(['signup','roster'].includes(kind)){const detail=await wosbApi(`/port-battles/${id}`,uid),cfg=await pbSettings(),guilds=typeof cfg?.guild_catalog==='string'?JSON.parse(cfg.guild_catalog):cfg?.guild_catalog??[];const art=await ensureBattleArtwork(detail.battle,guilds,o.base);detail.signups=await pbLiveNames(detail.signups??[]);return kind==='signup'?signupPanel(detail.battle,detail.signups,{...o,banner:art,rows:pbSignupRows(detail.battle)}):rosterPanel(detail.battle,detail.signups,{...o,banner:art});}const all=await wosbApi('/port-battles',uid),active=(Array.isArray(all)?all:[]).filter((b:any)=>['OPEN','CLOSED'].includes(b.status));return kind==='schedule'?schedulePanel(active,{...o,banner:pbStaticArt('schedule')}):indexPanel(active,{...o,banner:kind==='index'?pbStaticArt('signup'):null},kind==='rosterindex'?'roster':'signup');}
+async function pbPanelForUser(kind:string,id:string,page:number,uid:string,lang?:string){const o=pbLegacyOptions(page);if(['signup','roster'].includes(kind)){const detail=await wosbApi(`/port-battles/${id}`,uid),cfg=await pbSettings(),guilds=typeof cfg?.guild_catalog==='string'?JSON.parse(cfg.guild_catalog):cfg?.guild_catalog??[];const art=await ensureBattleArtwork(detail.battle,guilds,o.base,lang);detail.signups=await pbLiveNames(detail.signups??[]);return kind==='signup'?signupPanel(detail.battle,detail.signups,{...o,banner:art,rows:pbSignupRows(detail.battle)}):rosterPanel(detail.battle,detail.signups,{...o,banner:art});}const all=await wosbApi('/port-battles',uid),active=(Array.isArray(all)?all:[]).filter((b:any)=>['OPEN','CLOSED'].includes(b.status));return kind==='schedule'?schedulePanel(active,{...o,banner:pbStaticArt('schedule')}):indexPanel(active,{...o,banner:kind==='index'?pbStaticArt('signup'):null},kind==='rosterindex'?'roster':'signup');}
 // Display current guild identity and membership rather than stale signup snapshots.
 const pbMemberLookupAt=new Map<string,number>();
 async function pbLiveNames(signups:any[]){
@@ -483,9 +483,11 @@ async function syncPortBattleDiscordInner(force=false){
  if(settings.signup_landing_message_id){await pbDeleteSurface(signupChannel,settings.signup_landing_message_id);await db.query('UPDATE pb_discord_settings SET signup_landing_message_id=NULL WHERE guild_id=$1',[guildId]);}
  const active:any[]=[],guilds=typeof settings.guild_catalog==='string'?JSON.parse(settings.guild_catalog):settings.guild_catalog??[],o={...pbLegacyOptions(),guilds,dutyEmojis:await ensurePBEmojis(client,guildId!,settings)};
  for(const b of battles){try{const stillLive=await oneOrNone<any>(`SELECT status FROM pb_battles WHERE guild_id=$1 AND id=$2`,[guildId,b.id]);if(!['OPEN','CLOSED'].includes(String(stillLive?.status)))continue;const signups=await pbLiveNames(await many<any>('SELECT * FROM pb_signups WHERE battle_id=$1 ORDER BY created_at',[b.id]));const art=await ensureBattleArtwork(b,guilds,o.base);
-  const sm=await pbUpsertMessage(signupChannel,b.discord_signup_message_id,signupPanel(b,signups,{...o,banner:art,rows:pbSignupRows(b)}),`signup:${b.id}`);
+  // Render translated art in the background thread queue so the main signup never waits on it.
+  const artwork={url:art,render:(lang:string)=>ensureBattleArtwork(b,guilds,o.base,lang)};
+  const sm=await pbUpsertMessage(signupChannel,b.discord_signup_message_id,signupPanel(b,signups,{...o,banner:art,rows:pbSignupRows(b)}),`signup:${b.id}`,artwork);
   await db.query('UPDATE pb_battles SET discord_signup_channel_id=$2,discord_signup_message_id=$3 WHERE id=$1',[b.id,signupChannel.id,sm.id]);
-  const rm=await pbUpsertMessage(rosterChannel,b.discord_roster_message_id,rosterPanel(b,signups,{...o,banner:art}),`roster:${b.id}`);
+  const rm=await pbUpsertMessage(rosterChannel,b.discord_roster_message_id,rosterPanel(b,signups,{...o,banner:art}),`roster:${b.id}`,artwork);
   await db.query(`UPDATE pb_battles SET discord_channel_id=$2,discord_signup_channel_id=$2,discord_signup_message_id=$3,discord_roster_channel_id=$4,discord_roster_message_id=$5,last_discord_sync_at=CURRENT_TIMESTAMP WHERE id=$1`,[b.id,signupChannel.id,sm.id,rosterChannel.id,rm.id]);Object.assign(b,{discord_signup_message_id:sm.id,discord_signup_channel_id:signupChannel.id,discord_roster_message_id:rm.id,discord_roster_channel_id:rosterChannel.id,confirmed_count:signups.filter(s=>s.confirmed_ship).length});
   }catch(error){console.warn('[port-battle] battle panel refresh failed',{battleId:b.id,port:b.port_name,error:discordErrorSummary(error)});}
   if(['OPEN','CLOSED'].includes(b.status))active.push(b);
@@ -1097,7 +1099,7 @@ client.on("voiceStateUpdate",async(oldState,newState)=>{
 });
 
 client.on("interactionCreate",async interaction=>{
-  pbLanguages.route(interaction);
+  const pbLang=pbLanguages.route(interaction);
   try{
     if(interaction.isMessageContextMenuCommand()&&interaction.commandName==="Translate"){
       await interaction.deferReply({flags:MessageFlags.Ephemeral});
@@ -1150,7 +1152,7 @@ client.on("interactionCreate",async interaction=>{
         return void await ephem(interaction,simpleEphemeral("Music Administration",`Open the dashboard administration page to manage permissions, defaults and integrations.\n${process.env.PUBLIC_DASHBOARD_URL?`${process.env.PUBLIC_DASHBOARD_URL}/dashboard/admin`:"Dashboard URL is not configured."}`));
       }
     }
-    if(await handleLegacyPBControls(interaction,{guildId:guildId!,base:pbDashboardUrl(),api:wosbApi,manager:pbManagerAllowed,refresh:async()=>{if(await redis.set(`pb:panel-refresh:${guildId}`,'1','EX',10,'NX')==='OK')await syncPortBattleDiscord(true);},panel:pbPanelForUser,officerRole:async()=>String((await pbSettings())?.manager_role_id??'')||null}))return;
+    if(await handleLegacyPBControls(interaction,{guildId:guildId!,base:pbDashboardUrl(),api:wosbApi,manager:pbManagerAllowed,refresh:async()=>{if(await redis.set(`pb:panel-refresh:${guildId}`,'1','EX',10,'NX')==='OK')await syncPortBattleDiscord(true);},panel:(kind,id,page,uid)=>pbPanelForUser(kind,id,page,uid,pbLang),officerRole:async()=>String((await pbSettings())?.manager_role_id??'')||null}))return;
     if(await handleFeedbackInteraction(interaction))return;
     if(await handleMembershipInteraction(interaction))return;
     if(await handleRecruitmentInteraction(interaction))return;
