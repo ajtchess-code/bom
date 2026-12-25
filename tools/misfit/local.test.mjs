@@ -92,3 +92,26 @@ test('live speech overtakes typed messages, including one already being translat
  assert.deepEqual(order,['one','voice en,ko','two','three']);
  for(const hint of ['de','en,de','en,'])assert.equal((await post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':hint})).status,400);
 });
+
+test('application text works before voice is ready and uses the ticket hint for short greetings',async t=>{
+ const {ticketDetector}=await import('./local/engine.mjs');
+ const {render}=await import('./local/battle.mjs');
+ const state={stage:'speech',text:async(line,lang,cancelled,pause,source)=>{
+  const detect=ticketDetector(word=>word==='Hello'?'es':null,source);
+  const translate=async(_,options)=>[{translation_text:options.src_lang+' to '+options.tgt_lang}];
+  return {[lang]:await render(line,lang,translate,detect,cancelled,undefined,pause)};
+ }};
+ const server=service('ticket-key',state);
+ server.listen(0,'127.0.0.1');await once(server,'listening');
+ t.after(()=>server.close());
+ const post=(source,target,body,path='text')=>fetch('http://127.0.0.1:'+server.address().port+'/'+path,{
+  method:'POST',body,headers:{Authorization:'Bearer ticket-key','X-Source-Language':source,'X-Languages':target}
+ });
+ assert.deepEqual(await (await post('en','es','Hello')).json(),{es:'en to es'});
+ assert.deepEqual(await (await post('es','en','Hola')).json(),{en:'es to en'});
+ assert.deepEqual(await (await post('en','ko','Hi')).json(),{ko:'en to ko'});
+ assert.equal((await post('invalid','es','Hi')).status,400);
+ assert.equal((await post('en','ko','Hi','phrase')).status,503);
+ state.stage='failed';
+ assert.deepEqual(await (await post('ko','en','안녕')).json(),{en:'ko to en'});
+});

@@ -75,7 +75,19 @@ export function callout(line,src){
   .replace(/\bheavy shot\b/gi,'Heavy Shot');
 }
 
-export async function createEngine(progress){
+// The Latin detector cannot reliably distinguish one-word greetings.
+// Script detection in sourceOf still handles Korean, Chinese and Russian.
+export function ticketDetector(detect,source){
+ if(!source)return detect;
+ return (line,options)=>{
+  const guess=detect(line,options);
+  if(source==='es'||source==='en')
+   return line.trim().split(/\s+/).length<=3?source:guess||source;
+  return guess||'en';
+ };
+}
+
+export async function createEngine(progress,textReady=()=>{}){
  progress('installing');
  const {library,runtime}=await dependencies();
  const threads=threadCount();
@@ -84,9 +96,39 @@ export async function createEngine(progress){
  env.cacheDir=join(process.cwd(),'data','misfit-models');
  const options=modelOptions(runtime,threads);
  const {detect}=await import('tinyld');
+ const GiB=1024**3,free=()=>process.availableMemory?.()??Infinity;
+ const attempt=async(name,load)=>{
+  try{const model=await load();console.info('[misfit-local]',name,'ready');return model;}
+  catch(error){console.warn('[misfit-local]',name,'unavailable.',String(error.message).slice(0,160));return null;}
+ };
+ progress('translation');
+ const direct=new Map();
+ // The eight pairs are about 1.1 GB of weights. Do not begin a set the host could
+ // not finish, since it would then need the multilingual model as well.
+ const fast=process.env.MISFIT_TRANSLATION_MODEL!=='multilingual'&&free()>4.5*GiB;
+ const korean=process.env.MISFIT_KOREAN_MODEL!=='multilingual'&&process.env.MISFIT_TRANSLATION_MODEL!=='multilingual';
+ let general;
+ // Share one load between callers, and let a failed download be tried again.
+ const loadGeneral=()=>general??=pipeline('translation','Xenova/m2m100_418M',options).catch(error=>{general=undefined;throw error;});
+ // Without the pairs, reserve room for the model that covers everything first.
+ if(!fast)await loadGeneral();
+ if(korean&&(fast||free()>1.5*GiB)){
+  const run=await attempt('English to Korean OPUS-MT',()=>koreanModel(library,options));
+  if(run)direct.set('en-ko',run);
+ }
+ if(fast)for(const pair of pairs){
+  const run=await attempt(pair.src+' to '+pair.tgt+' OPUS-MT',()=>bilingual(library,options,pair));
+  if(run)direct.set(pair.src+'-'+pair.tgt,run);
+ }
+ if(fast&&direct.size<pairs.length+1)await loadGeneral();
+ const translate=router(direct,async(text,opts)=>(await loadGeneral())(text,opts));
+ // Text tickets can translate while Whisper loads, and if voice setup fails.
+ const text=async (line,lang,cancelled,pause,source)=>({
+  [lang]:await render(line,lang,translate,ticketDetector(detect,source),cancelled,undefined,pause)
+ });
+ textReady(text);
  progress('speech');
- const chosen=whisperSize(process.env),GiB=1024**3,free=()=>process.availableMemory?.()??Infinity;
-
+ const chosen=whisperSize(process.env);
  const loadSpeech=async size=>{
   if(size==='medium')await prepareMedium(env.cacheDir);
   return pipeline('automatic-speech-recognition','Xenova/whisper-'+size,options);
@@ -141,10 +183,6 @@ export async function createEngine(progress){
  }
  const recognize=speech.run;
  console.info('[misfit-local] Speech model: Whisper',speech.size);
- const attempt=async(name,load)=>{
-  try{const model=await load();console.info('[misfit-local]',name,'ready');return model;}
-  catch(error){console.warn('[misfit-local]',name,'unavailable.',String(error.message).slice(0,160));return null;}
- };
  let vad=await attempt('Silero VAD',()=>silero(runtime,env.cacheDir));
  let english=null;
  // Moonshine works only as long as the phrase is, so English stays quick. Small and Medium are better than it.
@@ -152,27 +190,6 @@ export async function createEngine(progress){
  if((wish==='moonshine'||small&&wish!=='whisper')&&free()>1.25*GiB){
   english=await attempt('English Moonshine',()=>englishModel(library,options));
  }
- progress('translation');
- const direct=new Map();
- // The eight pairs are about 1.1 GB of weights. Do not begin a set the host could
- // not finish, since it would then need the multilingual model as well.
- const fast=process.env.MISFIT_TRANSLATION_MODEL!=='multilingual'&&free()>2.9*GiB;
- const korean=process.env.MISFIT_KOREAN_MODEL!=='multilingual'&&process.env.MISFIT_TRANSLATION_MODEL!=='multilingual';
- let general;
- // Share one load between callers, and let a failed download be tried again.
- const loadGeneral=()=>general??=pipeline('translation','Xenova/m2m100_418M',options).catch(error=>{general=undefined;throw error;});
- // Without the pairs, reserve room for the model that covers everything first.
- if(!fast)await loadGeneral();
- if(korean&&(fast||free()>1.5*GiB)){
-  const run=await attempt('English to Korean OPUS-MT',()=>koreanModel(library,options));
-  if(run)direct.set('en-ko',run);
- }
- if(fast)for(const pair of pairs){
-  const run=await attempt(pair.src+' to '+pair.tgt+' OPUS-MT',()=>bilingual(library,options,pair));
-  if(run)direct.set(pair.src+'-'+pair.tgt,run);
- }
- if(fast&&direct.size<pairs.length+1)await loadGeneral();
- const translate=router(direct,async(text,opts)=>(await loadGeneral())(text,opts));
  async function transcribe(audio,spoken){
   if(spoken==='en'&&english){
    try{
@@ -214,6 +231,5 @@ export async function createEngine(progress){
   const check=await translate('Turn left.',{src_lang:'en',tgt_lang:lang,max_new_tokens:20});
   if(!check[0]?.translation_text)throw Error('Translation self-test failed');
  }
- const text=async (line,lang,cancelled,pause)=>({[lang]:await render(line,lang,translate,detect,cancelled,undefined,pause)});
  return Object.assign(infer,{text,runtime});
 }

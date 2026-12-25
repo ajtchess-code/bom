@@ -27,8 +27,42 @@ export const recruitmentCommands=[
 function json<T=any>(v:any,fallback:T):T{try{return typeof v==='string'?JSON.parse(v):v??fallback;}catch{return fallback;}}
 function safeName(v:string){return v.normalize('NFKD').replace(/[^a-zA-Z0-9 -]/g,'').trim().replace(/\s+/g,'-').toLowerCase().slice(0,60)||'applicant';}
 async function settings(){await db.query(`INSERT INTO recruitment_settings(guild_id) VALUES($1) ON CONFLICT DO NOTHING`,[guildId]);return oneOrNone<any>(`SELECT * FROM recruitment_settings WHERE guild_id=$1`,[guildId]);}
-const recruiterRoles=(guild:any,s:any):any[]=>json<string[]>(s?.recruiter_role_ids,[]).map(id=>guild.roles.cache.get(String(id))).filter(Boolean);
-function recruiter(member:any,s:any){if(!member)return false;if(member.permissions?.has?.(P.ManageGuild))return true;const ids=new Set(json<string[]>(s?.recruiter_role_ids,[]).map(String));return member.roles?.cache?.some?.((r:any)=>ids.has(String(r.id)))??false;}
+function recruiterIds(s:any){
+  return [...new Set(json<string[]>(s?.recruiter_role_ids,[]).map(id=>String(id).trim().replace(/^<@&(\d+)>$/,'$1')).filter(id=>id&&id!==guildId))];
+}
+const recruiterRoles=(guild:any,s:any):any[]=>recruiterIds(s).map(id=>guild.roles.cache.get(id)).filter(Boolean);
+function recruiter(member:any,s:any){
+  if(!member)return false;
+  if(member.permissions?.has?.(P.ManageGuild))return true;
+  const ids=new Set(recruiterIds(s));
+  return member.roles?.cache?.some?.((r:any)=>ids.has(String(r.id)))??false;
+}
+async function pingRecruiters(ch:any,roles:any[],reason:string){
+  const ids=roles.map(r=>String(r.id));
+  if(!ids.length){console.warn('[recruitment] No recruiter roles found for ticket',ch.id);return false;}
+  // Keep the actual mention in ordinary message content, independent of panel rendering.
+  const blocked=roles.some(r=>r.mentionable===false)&&ch.permissionsFor?.(ch.guild?.members.me)?.has(P.MentionEveryone)===false;
+  if(blocked)console.warn('[recruitment] Restricted recruiter role needs Mention Everyone permission in ticket',ch.id);
+  const content=ids.map(id=>`<@&${id}>`).join(' ')+' · '+reason;
+  await ch.send({content,allowedMentions:{parse:[],roles:ids}});
+  return !blocked;
+}
+
+// A captain may have clicked the English application button by mistake.
+// Remember a clear language signal for replies without changing the form language.
+function replyLanguage(app:any):Lang{
+  return asLang(app.language)==='en'?asLang(app.screening?.translationLanguage):asLang(app.language);
+}
+async function learnLanguage(app:any,text:string){
+  if(replyLanguage(app)!=='en')return;
+  const clean=text.replace(/https?:\/\/\S+|<[^>]+>|`[^`]*`/gu,' ');
+  const lang=/\p{Script=Hangul}{2}/u.test(clean)?'ko':/\p{Script=Cyrillic}{3}/u.test(clean)?'ru':
+    /\p{Script=Han}{2}/u.test(clean)?'zh':/[¿¡]|\b(?:hola|gracias|quiero|tengo|español|buenas|puedo|necesito)\b/i.test(clean)?'es':null;
+  if(!lang)return;
+  const row=await oneOrNone<any>(`UPDATE recruitment_applications SET screening=COALESCE(screening,'{}'::jsonb)||jsonb_build_object('translationLanguage',$2::text)
+    WHERE id=$1 AND language='en' AND status='RECRUITER_REVIEW' AND screening->>'translationLanguage' IS NULL RETURNING screening`,[app.id,lang]);
+  if(row)app.screening=row.screening;
+}
 const byId=(id:string)=>/^[0-9a-f-]{36}$/i.test(id)?oneOrNone<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND id=$2`,[guildId,id]):Promise.resolve(null);
 const active=(userId:string)=>oneOrNone<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND user_id=$2 AND status IN ('DRAFT','RECRUITER_REVIEW') ORDER BY created_at DESC LIMIT 1`,[guildId,userId]);
 const inChannel=(channelId:string)=>oneOrNone<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND ticket_channel_id=$2 AND status='RECRUITER_REVIEW' LIMIT 1`,[guildId,channelId]);
@@ -99,8 +133,10 @@ async function submitPartTwo(interaction:any,id:string){
   await interaction.deferReply({flags:hidden});
   const category=s?.ticket_category_id?await guild.channels.fetch(String(s.ticket_category_id)).catch(()=>null):null;
   if(category?.type!==ChannelType.GuildCategory)return void await interaction.editReply({content:w.setup});
+  if(recruiterIds(s).some(id=>!guild.roles.cache.has(id)))await guild.roles.fetch?.().catch(()=>{});
   const roles=recruiterRoles(guild,s),talk=[P.ViewChannel,P.SendMessages,P.ReadMessageHistory,P.AttachFiles];
-  const overwrites:any[]=[{id:guild.roles.everyone.id,deny:[P.ViewChannel]},{id:interaction.user.id,allow:talk},{id:guild.members.me.id,allow:[...talk,P.ManageChannels,P.ManageMessages]},...roles.map(r=>({id:r.id,allow:talk}))];
+  const botExtras=[P.ManageWebhooks,P.MentionEveryone].filter(bit=>guild.members.me.permissions?.has(bit));
+  const overwrites:any[]=[{id:guild.roles.everyone.id,deny:[P.ViewChannel]},{id:interaction.user.id,allow:talk},{id:guild.members.me.id,allow:[...talk,P.ManageChannels,P.ManageMessages,...botExtras]},...roles.map(r=>({id:r.id,allow:talk}))];
   // Members who can vouch may read, and nothing else.
   if(guild.roles.cache.has(VOUCH_ROLE)&&!roles.some(r=>r.id===VOUCH_ROLE))overwrites.push({id:VOUCH_ROLE,allow:[P.ViewChannel,P.ReadMessageHistory],deny:[P.SendMessages,P.SendMessagesInThreads,P.CreatePublicThreads,P.CreatePrivateThreads,P.AddReactions]});
   const ch=await guild.channels.create({name:`app-${safeName(row.captain_name)}`,type:ChannelType.GuildText,parent:category.id,permissionOverwrites:overwrites,reason:`BOM application from ${interaction.user.tag}`});
@@ -108,16 +144,20 @@ async function submitPartTwo(interaction:any,id:string){
     const done=await db.query(`UPDATE recruitment_applications SET pb_experience=$2,activity_expectation=$3,extra=$4,status='RECRUITER_REVIEW',waiting_on=$5,ticket_channel_id=$6,submitted_at=NOW(),last_applicant_activity_at=NOW(),updated_at=NOW() WHERE id=$1 AND status='DRAFT'`,[id,get('pb'),get('activity'),get('extra')||null,s.screenshot_required?'APPLICANT':'RECRUITER',ch.id]);
     if(!done.rowCount)throw new Error('This application was already sent');
   }catch(e){await ch.delete('The application was not saved').catch(()=>{});throw e;}
-  await interaction.editReply({content:w.sent(`${ch}`)});
+  // No translation, screenshot, or panel failure should hold up the first notification.
+  const notified=await pingRecruiters(ch,roles,s.screenshot_required?'New application. Waiting for the hours screenshot.':'A new application is ready for you.')
+    .catch(e=>{console.warn('[recruitment] Recruiter ping failed',ch.id,e.code);return false;});
+  await event(id,'application.submitted',interaction.user.id,'APPLICANT','Application submitted.',{ticketChannelId:ch.id,screenshotRequired:Boolean(s.screenshot_required),language:row.language,notified});
+  await interaction.editReply({content:w.sent(`${ch}`)}).catch((e:any)=>console.warn('[recruitment] Could not confirm submission',ch.id,e.code));
+  if(s.screenshot_required)await ch.send(notice(`${interaction.user} · ${w.hours}`,{parse:[],users:[interaction.user.id]}));
   const app=await byId(id),answers=[];
-  for(const a of answersOf(app)){const english=app.language==='en'?a.value:await translated(a.value,'en');answers.push({label:english===null?`${a.label} (not translated)`:a.label,value:english??a.value});}
-  const play=app.language==='en'?app.timezone:await translated(String(app.timezone),'en')??app.timezone;
+  await learnLanguage(app,answersOf(app).map(a=>a.value).join(' '));
+  const lang=replyLanguage(app);
+  for(const a of answersOf(app)){const english=lang==='en'?a.value:await translated(a.value,'en',lang);answers.push({label:english===null?`${a.label} (not translated)`:a.label,value:english??a.value});}
+  const play=lang==='en'?app.timezone:await translated(String(app.timezone),'en',lang)??app.timezone;
   for(const body of answerPanels({...app,timezone:play},answers))await ch.send(body);
-  await showPanels(app,ch);
-  if(!s.screenshot_required&&roles.length)await ch.send(notice(`${roles.join(' ')} · A new application is ready for you.`,{parse:[],roles:roles.map(r=>r.id)}));
-  else if(s.screenshot_required)await ch.send(notice(`${interaction.user} · ${w.hours}`,{parse:[],users:[interaction.user.id]}));
+  await showPanels(await byId(id),ch);
   const role=s.applicant_role_id?guild.roles.cache.get(String(s.applicant_role_id)):null;if(role?.editable)await interaction.member.roles.add(role,'BOM application submitted').catch(()=>{});
-  await event(id,'application.submitted',interaction.user.id,'APPLICANT','Application submitted.',{ticketChannelId:ch.id,screenshotRequired:Boolean(s.screenshot_required),language:app.language});
 }
 
 // --- recruiters --------------------------------------------------------------
@@ -165,8 +205,8 @@ async function chooseResponse(interaction:any,id:string,responseId:string){
   await interaction.showModal(form(`recruitment:send:${id}`,String(r.name),[['body','Message to the applicant',true,true,1800,String(r.body)]]));
 }
 async function sendResponse(interaction:any,id:string){
-  const app=await staffApplication(interaction,id),w=words(app.language),lang=asLang(app.language);await interaction.deferReply({flags:hidden});
-  const body=interaction.fields.getTextInputValue('body').trim(),shown=lang==='en'?body:await translated(body,lang);
+  const app=await staffApplication(interaction,id),w=words(app.language),lang=replyLanguage(app);await interaction.deferReply({flags:hidden});
+  const body=interaction.fields.getTextInputValue('body').trim(),shown=lang==='en'?body:await translated(body,lang,'en');
   await interaction.channel.send(notice(`-# ${w.from(`${interaction.user}`)}\n${shown??body}`));
   await event(id,'recruiter.response',interaction.user.id,'APPLICANT',body);await claim(app,interaction.user.id);
   // Drawing the panel again clears the choice in the dropdown.
@@ -213,17 +253,25 @@ const isImage=(a:any)=>String(a?.contentType??'').toLowerCase().startsWith('imag
 async function onMessage(message:any){
   if(message.guildId!==guildId||message.author?.bot||message.webhookId||message.system)return;
   const app=await inChannel(String(message.channelId));if(!app)return;
-  const s=await settings(),applicant=String(message.author.id)===String(app.user_id),lang=asLang(app.language);
+  const s=await settings(),applicant=String(message.author.id)===String(app.user_id);
   if(!applicant&&!recruiter(message.member,s))return;
+  if(applicant)await learnLanguage(app,String(message.content??''));
+  const lang=replyLanguage(app);
   // The applicant's words reach recruiters in English, and theirs reach the applicant in the chosen language.
-  const copy=lang==='en'?null:await replaceWithTranslation(message,applicant?'en':lang,(original,made)=>event(app.id,'message.translated',message.author.id,'INTERNAL',original,{messageId:made?.id,to:applicant?'en':lang}));
+  const target=applicant?'en':lang;
+  const copy=lang==='en'||!message.content?.trim()?null:await replaceWithTranslation(
+    message,target,(original,made)=>event(app.id,'message.translated',message.author.id,'INTERNAL',original,
+      {messageId:made?.id,to:target}),applicant?lang:'en');
+
   if(!applicant)return void await claim(app,message.author.id);
   await db.query(`UPDATE recruitment_applications SET last_applicant_activity_at=NOW(),updated_at=NOW() WHERE id=$1`,[app.id]);
-  const picture=app.waiting_on==='APPLICANT'?(copy??message).attachments?.find?.(isImage):null;if(!picture)return;
-  const first=await db.query(`UPDATE recruitment_applications SET hours_message_id=$2,hours_attachment_url=$3,hours_submitted_at=NOW(),waiting_on='RECRUITER',updated_at=NOW() WHERE id=$1 AND waiting_on='APPLICANT'`,[app.id,(copy??message).id,picture.url]);if(!first.rowCount)return;
-  await event(app.id,'verification.hours_received',message.author.id,'APPLICANT','In-game hours screenshot received.',{messageId:(copy??message).id});await refresh(app.id);
-  const roles=recruiterRoles(message.guild,s);
-  await message.channel.send(notice(`${words(lang).hoursDone}${roles.length?`\n${roles.join(' ')} · **${app.captain_name}** is ready for you.`:''}`,{parse:[],roles:roles.map(r=>r.id)}));
+  const source=copy?.attachments?.find?.(isImage)?copy:message;
+  const picture=app.waiting_on==='APPLICANT'?source.attachments?.find?.(isImage):null;if(!picture)return;
+  const first=await db.query(`UPDATE recruitment_applications SET hours_message_id=$2,hours_attachment_url=$3,hours_submitted_at=NOW(),waiting_on='RECRUITER',updated_at=NOW() WHERE id=$1 AND waiting_on='APPLICANT'`,[app.id,source.id,picture.url]);if(!first.rowCount)return;
+  await event(app.id,'verification.hours_received',message.author.id,'APPLICANT','In-game hours screenshot received.',{messageId:source.id});await refresh(app.id);
+  const notified=await oneOrNone(`SELECT 1 FROM recruitment_application_events WHERE application_id=$1 AND event_type='application.submitted' AND metadata->>'notified'='true'`,[app.id]);
+  if(!notified)await pingRecruiters(message.channel,recruiterRoles(message.guild,s),'An application is ready for review.');
+  await message.channel.send(notice(words(app.language).hoursDone));
 }
 
 // --- in the background -------------------------------------------------------
@@ -245,7 +293,8 @@ async function sweepRecruitment(client:any){
     const minutes=Math.max(0,Number(s.unclaimed_reminder_minutes??120)),roles=recruiterRoles(guild,s);
     if(minutes&&roles.length)for(const app of await many<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND status='RECRUITER_REVIEW' AND waiting_on='RECRUITER' AND assigned_recruiter_id IS NULL AND submitted_at<=NOW()-($2::text||' minutes')::interval`,[guildId,minutes])){
       if(await recently(app.id,'reminder.unclaimed',2))continue;
-      await (await channelOf(app))?.send(notice(`${roles.join(' ')} · This application is still waiting for a recruiter.`,{parse:[],roles:roles.map(r=>r.id)})).catch(()=>{});await event(app.id,'reminder.unclaimed',null,'INTERNAL','Recruiters reminded.');
+      const channel=await channelOf(app);
+      if(channel&&await pingRecruiters(channel,roles,'This application is still waiting for a recruiter.').catch(()=>false)) await event(app.id,'reminder.unclaimed',null,'INTERNAL','Recruiters reminded.');
     }
     const hours=Math.max(0,Number(s.applicant_reminder_hours??24));
     if(hours)for(const app of await many<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND status='RECRUITER_REVIEW' AND waiting_on='APPLICANT' AND updated_at<=NOW()-($2::text||' hours')::interval`,[guildId,hours])){
@@ -306,7 +355,7 @@ async function component(interaction:any){
   }
   if(interaction.isStringSelectMenu?.()){if(action!=='response')return false;await chooseResponse(interaction,id,interaction.values[0]);return true;}
   if(!interaction.isButton?.())return false;
-  if(action==='apply')await startApply(interaction,'en');
+  if(action==='apply')await startApply(interaction,fromLocale(interaction.locale));
   else if(action==='open')await startApply(interaction,asLang(id));
   else if(action==='continue'||action==='cancel'){
     const app=await byId(id),mine=app&&String(app.user_id)===String(interaction.user.id)&&app.status==='DRAFT',w=words(app?.language);
