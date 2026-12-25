@@ -143,6 +143,15 @@ async function removeGuild(guildId:string,job:string,plan:Awaited<ReturnType<typ
 
 /** The guilds that this member shares with others as an alliance leader. */
 export function ledGuilds(roles:string[],rules:Guild[]){return roles.includes(ALLIANCE.leader)?rules.filter(r=>roles.includes(r.roleId)):[];}
+export async function selfServiceGuilds(guildId:string,roles:string[]){
+  if(!roles.includes(ALLIANCE.leader)&&!roles.includes(ALLIANCE.officer))return [];
+  return (await allianceGuilds(guildId)).filter(g=>roles.includes(g.roleId));
+}
+export async function selfServiceGuild(guildId:string,uid:string,roleId:string){
+  const me=await discord(`/guilds/${guildId}/members/${uid}`);
+  const guild=(await selfServiceGuilds(guildId,(me.roles??[]).map(String))).find(g=>g.roleId===roleId);
+  return guild?{roleId,tag:tagOf(guild.prefix)}:null;
+}
 const people=new Map<string,{at:number;list:Promise<any[]>}>();
 /** Everyone in the server, at most 20 seconds old. */
 export function recentMembers(guildId:string,fresh=false){
@@ -150,7 +159,7 @@ export function recentMembers(guildId:string,fresh=false){
   const list=everyone(guildId);people.set(guildId,{at:Date.now(),list});list.catch(()=>people.delete(guildId));return list;
 }
 
-export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdmin,userId,isAdmin}:{guildId:string;requireMember:any;requireAdmin:any;userId:(req:any)=>string;isAdmin:(uid:string)=>Promise<boolean>}){
+export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdmin,userId}:{guildId:string;requireMember:any;requireAdmin:any;userId:(req:any)=>string}){
   const answer=(run:(req:any,reply:any)=>Promise<any>)=>async(req:any,reply:any)=>{
     try{return await run(req,reply);}
     catch(e:any){
@@ -193,16 +202,10 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
     return {ok:true,job};
   }));
 
-  // Alliance leaders and officers, for their own guild. Dashboard admins can help every guild with its invite and logo.
-  const helped=async(req:any,roles:string[])=>{
-    const allied=await allianceGuilds(guildId);
-    if(await isAdmin(userId(req)))return allied;
-    return roles.includes(ALLIANCE.leader)||roles.includes(ALLIANCE.officer)?allied.filter(g=>roles.includes(g.roleId)):[];
-  };
   const profileOf=async(req:any)=>{
-    const roleId=role.parse(req.params.roleId),me=await discord(`/guilds/${guildId}/members/${userId(req)}`),guild=(await helped(req,(me.roles??[]).map(String))).find(g=>g.roleId===roleId);
+    const guild=await selfServiceGuild(guildId,userId(req),role.parse(req.params.roleId));
     if(!guild)throw fail('Only leaders and officers of this guild can change this.',403);
-    return {roleId,tag:tagOf(guild.prefix)};
+    return guild;
   };
   void restoreLogos(guildId).catch(e=>app.log?.warn?.({err:e},'guild logos could not be restored'));
   app.put('/v1/alliance/self/:roleId/invite',answer(async(req,reply)=>{
@@ -217,18 +220,18 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
   }));
   app.get('/v1/alliance/self',answer(async(req,reply)=>{
     if(!(await requireMember(req,reply))?.member)return;
-    const me=await discord(`/guilds/${guildId}/members/${userId(req)}`),roles=(me.roles??[]).map(String),led=ledGuilds(roles,await prefixes(guildId)),help=await helped(req,roles);
-    const mine=[...help,...led.filter(g=>!help.some(h=>h.roleId===g.roleId))];
+    const me=await discord(`/guilds/${guildId}/members/${userId(req)}`),roles=(me.roles??[]).map(String);
+    const mine=await selfServiceGuilds(guildId,roles),leads=roles.includes(ALLIANCE.leader);
     if(!mine.length)return reply.code(403).send({error:'alliance_leader_required',message:'This page is for alliance leaders and officers who have the role of their guild.'});
-    const [members,shown]=await Promise.all([recentMembers(guildId),profiles(guildId)]),none={invite:'',inviteName:null,logo:null};
-    return {me:userId(req),guilds:mine.map(g=>({...g,leads:led.some(l=>l.roleId===g.roleId),helps:help.some(h=>h.roleId===g.roleId),...(shown.get(g.roleId)??none),members:members.filter(m=>!m.user?.bot&&(m.roles??[]).includes(g.roleId)).map(m=>({id:String(m.user.id),name:nameOf(m),username:String(m.user.username??''),avatar:avatarOf(m),leader:m.roles.includes(ALLIANCE.leader),officer:m.roles.includes(ALLIANCE.officer)})).sort((a,b)=>a.name.localeCompare(b.name))}))};
+    const [members,shown]=await Promise.all([leads?recentMembers(guildId):[],profiles(guildId,mine.map(g=>g.roleId))]),none={invite:'',inviteName:null,logo:null};
+    return {me:userId(req),guilds:mine.map(g=>({...g,tag:tagOf(g.prefix),leads,helps:true,...(shown.get(g.roleId)??none),members:members.filter(m=>!m.user?.bot&&(m.roles??[]).includes(g.roleId)).map(m=>({id:String(m.user.id),name:nameOf(m),username:String(m.user.username??''),avatar:avatarOf(m),leader:m.roles.includes(ALLIANCE.leader),officer:m.roles.includes(ALLIANCE.officer)})).sort((a,b)=>a.name.localeCompare(b.name))}))};
   }));
   app.post('/v1/alliance/self',answer(async(req,reply)=>{
     if(!(await requireMember(req,reply))?.member)return;
-    const b=z.object({userId:role,role:z.enum(['leader','officer'])}).parse(req.body??{}),actor=userId(req);
+    const b=z.object({roleId:role,userId:role,role:z.enum(['leader','officer'])}).parse(req.body??{}),actor=userId(req);
     // Read both people from Discord now: roles may have changed since the page was opened.
-    const [me,them,rules]=await Promise.all([discord(`/guilds/${guildId}/members/${actor}`),discord(`/guilds/${guildId}/members/${b.userId}`).catch((e:any)=>{if(e.status===404)throw fail('This member has left the server.',404);throw e;}),prefixes(guildId)]);
-    const shared=ledGuilds((me.roles??[]).map(String),rules).filter(g=>(them.roles??[]).includes(g.roleId));
+    const [me,them,rules]=await Promise.all([discord(`/guilds/${guildId}/members/${actor}`),discord(`/guilds/${guildId}/members/${b.userId}`).catch((e:any)=>{if(e.status===404)throw fail('This member has left the server.',404);throw e;}),allianceGuilds(guildId)]);
+    const shared=ledGuilds((me.roles??[]).map(String),rules).filter(g=>g.roleId===b.roleId&&(them.roles??[]).includes(g.roleId));
     if(!shared.length||them.user?.bot)throw fail('You can only do this for members of your own guild.',403);
     await discord(`/guilds/${guildId}/members/${b.userId}/roles/${ALLIANCE[b.role]}`,{method:'PUT',body:'',reason:`Alliance ${b.role} of ${shared[0]!.prefix}, given by ${nameOf(me)}`});
     people.delete(guildId);invalidateAuthzCache(b.userId);

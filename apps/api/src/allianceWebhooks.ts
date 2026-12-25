@@ -117,15 +117,26 @@ export function makeWebhookSync({guildId,alliedTags,alliedGuilds=async()=>[],cat
  return {sync,remove:(row:any)=>exclusive(row.id,async()=>{const now=await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[row.id]);if(now){await removeMessage(now);await db.query('DELETE FROM pb_alliance_webhooks WHERE id=$1 AND guild_id=$2',[row.id,guildId]);}})};
 }
 
-export function registerAllianceWebhooks(app:any,{guildId,requireMember,userId,isOfficer,allyTags,alliedTags,alliedGuilds,catalogue,artDir,dashboard,fetcher=fetch}:any){
+export function registerAllianceWebhooks(app:any,{guildId,selfServiceGuild,requireMember,userId,isOfficer,allyTags,alliedTags,alliedGuilds,catalogue,artDir,dashboard,fetcher=fetch}:any){
  const engine=makeWebhookSync({guildId,alliedTags,alliedGuilds,catalogue,artDir,dashboard,fetcher});
  /** BOM officers manage every connection. An allied scheduler manages the ones they added, for guilds they may schedule for. */
- async function who(req:any,reply:any){const access=await requireMember(req,reply);if(!access?.member)return null;const officer=await isOfficer(access,userId(req)),tags:string[]=officer?await alliedTags():await allyTags(access);if(!officer&&!tags.length){reply.code(403).send({error:'alliance_scheduler_required',message:'You need the alliance scheduler role to connect a Discord server.'});return null;}return {officer,tags,uid:userId(req)};}
- const mine=(w:any,row:any)=>w.officer||(row.created_by===w.uid&&w.tags.some((t:string)=>key(t)===key(row.ally_tag)));
+ async function who(req:any,reply:any){const access=await requireMember(req,reply);if(!access?.member)return null;
+  // On My Guild, even a BOM administrator needs a current role in the selected guild.
+  if(req.params.roleId!==undefined){
+   const id=String(req.params.roleId),uid=userId(req);
+   const guild=/^\d{15,22}$/.test(id)?await selfServiceGuild?.(guildId,uid,id):null;
+   if(!guild){reply.code(403).send({error:'guild_required',message:'Only leaders and officers of this guild can manage its connections.'});return null;}
+   const tag=(await alliedTags()).find((t:string)=>key(t)===key(guild.tag));
+   if(!tag){reply.code(403).send({error:'guild_unavailable',message:'Ask an administrator to mark your guild as allied in the Port Battles catalogue.'});return null;}
+   return {officer:false,self:true,tags:[tag],uid};
+  }
+  const officer=await isOfficer(access,userId(req)),tags:string[]=officer?await alliedTags():await allyTags(access);if(!officer&&!tags.length){reply.code(403).send({error:'alliance_scheduler_required',message:'You need the alliance scheduler role to connect a Discord server.'});return null;}return {officer,tags,uid:userId(req)};}
+ const mine=(w:any,row:any)=>w.officer||((w.self||row.created_by===w.uid)&&w.tags.some((t:string)=>key(t)===key(row.ally_tag)));
  const view=(r:any)=>({id:r.id,tag:r.ally_tag,name:r.webhook_name,status:r.status,error:r.last_error,lastSyncedAt:r.last_synced_at});
  async function owned(req:any,reply:any){const w=await who(req,reply);if(!w)return null;const id=String(req.params.id),row=/^[0-9a-f-]{36}$/i.test(id)?await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE guild_id=$1 AND id=$2',[guildId,id]):null;if(!row||!mine(w,row)){reply.code(404).send({error:'connection_not_found',message:'That connection no longer exists.'});return null;}return row;}
- app.get('/v1/wosb/alliance-webhooks',async(req:any,reply:any)=>{const w=await who(req,reply);if(!w)return;return {connections:(await many<any>('SELECT * FROM pb_alliance_webhooks WHERE guild_id=$1 ORDER BY ally_tag,created_at',[guildId])).filter(r=>mine(w,r)).map(view)};});
- app.post('/v1/wosb/alliance-webhooks',async(req:any,reply:any)=>{
+ for(const base of ['/v1/wosb/alliance-webhooks','/v1/alliance/self/:roleId/webhooks']){
+ app.get(base,async(req:any,reply:any)=>{const w=await who(req,reply);if(!w)return;return {connections:(await many<any>('SELECT * FROM pb_alliance_webhooks WHERE guild_id=$1 ORDER BY ally_tag,created_at',[guildId])).filter(r=>mine(w,r)).map(view)};});
+ app.post(base,async(req:any,reply:any)=>{
   const w=await who(req,reply);if(!w)return;const tag=w.tags.find((t:string)=>key(t)===key(req.body?.tag)),hook=parseWebhookUrl(req.body?.url);
   if(!tag)return reply.code(400).send({error:'invalid_guild',message:'Choose one of the allied guilds.'});
   if(!hook)return reply.code(400).send({error:'invalid_webhook',message:'Paste the full webhook URL from Discord. It starts with https://discord.com/api/webhooks/.'});
@@ -138,7 +149,8 @@ export function registerAllianceWebhooks(app:any,{guildId,requireMember,userId,i
   if(!added.rowCount)return reply.code(409).send({error:'already_connected',message:'That webhook is already connected.'});
   await engine.sync([id],true);return view(await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[id]));
  });
- app.post('/v1/wosb/alliance-webhooks/:id/sync',async(req:any,reply:any)=>{const row=await owned(req,reply);if(!row)return;await engine.sync([row.id],true);return view(await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[row.id]));});
- app.delete('/v1/wosb/alliance-webhooks/:id',async(req:any,reply:any)=>{const row=await owned(req,reply);if(!row)return;await engine.remove(row);return {ok:true};});
+ app.post(base+'/:id/sync',async(req:any,reply:any)=>{const row=await owned(req,reply);if(!row)return;await engine.sync([row.id],true);return view(await oneOrNone<any>('SELECT * FROM pb_alliance_webhooks WHERE id=$1',[row.id]));});
+ app.delete(base+'/:id',async(req:any,reply:any)=>{const row=await owned(req,reply);if(!row)return;await engine.remove(row);return {ok:true};});
+ }
  return engine;
 }

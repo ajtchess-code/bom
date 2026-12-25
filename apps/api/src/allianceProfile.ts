@@ -60,8 +60,8 @@ export async function setLogo(guildId:string,guild:{roleId:string;tag:string},ac
     WHERE guild_id=$1 AND jsonb_typeof(guild_catalog)='array'`,[guildId,guild.tag,file?`${dashboard()}/pb-art/${file}`:'',emoji]);
   return {logo:file?`/pb-art/${file}`:null,problems};
 }
-export async function profiles(guildId:string){
-  const rows=await many<any>('SELECT role_id,invite_code,invite_name,logo_file FROM alliance_guild_profiles WHERE guild_id=$1',[guildId]);
+export async function profiles(guildId:string,roleIds:string[]){
+  const rows=await many<any>('SELECT role_id,invite_code,invite_name,logo_file FROM alliance_guild_profiles WHERE guild_id=$1 AND role_id=ANY($2::text[])',[guildId,roleIds]);
   return new Map(rows.map(r=>[String(r.role_id),{invite:r.invite_code?`https://discord.gg/${r.invite_code}`:'',inviteName:r.invite_name as string|null,logo:r.logo_file?`/pb-art/${r.logo_file}`:null}]));
 }
 /** Pictures live on disk for the website. Write them again if the folder was emptied, for example by a new installation. */

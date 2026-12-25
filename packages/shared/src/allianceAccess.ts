@@ -2,8 +2,16 @@
 export const ALLIANCE={template:'1576383159367372891',member:'1546221852102500505',leader:'1546222585899917433',officer:'1559240961480204420',channel:'1549455887150616586'} as const;
 /** Default-deny API and page surface for a dashboard alliance-role account. */
 export function allianceDashboardPath(path:string){return ['/dashboard/alliance','/dashboard/rankings','/dashboard/courier','/dashboard/music','/dashboard/port-battles','/dashboard/port-battles/alliance','/dashboard/diplomacy','/dashboard/secret-santa'].includes(path.replace(/\/$/,''));}
+export function allianceSelfApiAllowed(path:string,method:string){
+ if(path==='/v1/alliance/self')return method==='GET'||method==='POST';
+ if(/^\/v1\/alliance\/self\/\d{15,22}\/(?:invite|logo)$/.test(path))return method==='PUT';
+ const match=/^\/v1\/alliance\/self\/\d{15,22}\/webhooks(?:\/([a-f0-9-]{36})(\/sync)?)?$/.exec(path);
+ if(!match)return false;
+ if(!match[1])return method==='GET'||method==='POST';
+ return method===(match[2]?'POST':'DELETE');
+}
 export function allianceApiAllowed(path:string,method:string){
- if(path==='/v1/alliance/self')return method==='GET'||method==='POST';if(/^\/v1\/alliance\/self\/\d{15,22}\/(?:invite|logo)$/.test(path))return method==='PUT';
+ if(allianceSelfApiAllowed(path,method))return true;
  if(method==='GET'&&(path==='/v1/wosb/rankings'||/^\/v1\/wosb\/rankings\/player\/[^/]+$/.test(path)))return true;
  if(path==='/v1/wosb/courier')return method==='GET'||method==='POST';
  if(path==='/v1/wosb/courier/catalogue')return method==='GET';

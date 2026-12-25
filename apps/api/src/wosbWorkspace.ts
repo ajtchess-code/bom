@@ -44,7 +44,7 @@ async function ensure(){if(!ready)ready=(async()=>{await db.query(await readFile
 async function ensureMisfitActions(){await ensure();if(!misfitReady)misfitReady=(async()=>{await db.query(await readFile(join(here,'../../../packages/db/migrations/036_misfit_actions.sql'),'utf8'));})().catch(err=>{misfitReady=null;throw err;});return misfitReady;}
 const json=(v:any,f:any)=>{if(v==null)return f;if(typeof v==='string')try{return JSON.parse(v);}catch{return f;}return v;};
 const slug=(v:any)=>String(v??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'');
-type Opts={guildId:string;requireMember:(req:any,reply:any)=>Promise<any>;requireAdmin:(req:any,reply:any)=>Promise<any>;userId:(req:any)=>string};
+type Opts={selfServiceGuild?:typeof import('./alliance.js').selfServiceGuild;guildId:string;requireMember:(req:any,reply:any)=>Promise<any>;requireAdmin:(req:any,reply:any)=>Promise<any>;userId:(req:any)=>string};
 
 const shipNameKey=(v:any)=>String(v??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
 const shipCanonicalKey=(v:any)=>{const k=shipNameKey(v);return ({horizon:'horizont','12aspotolov':'12apostolov',redoubtable:'redoutable'} as Record<string,string>)[k]??k;};
@@ -120,7 +120,7 @@ function rosterCard(battle:any,signups:any[]){const confirmed=signups.filter(x=>
 
 /** "In Another PB": battles starting within this many seconds of each other count as clashing (2 hours). */
 export const IN_ANOTHER_PB_SECONDS=2*60*60;
-export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requireAdmin,userId}:Opts){
+export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requireAdmin,userId,selfServiceGuild}:Opts){
   async function pbManagerAccess(access:any,uid:string){if(access.allianceOnly)return false;if(access.pbOnly)return Boolean(access.alliedPB?.managerTags?.length);const cfg=await oneOrNone<any>(`SELECT manager_role_id FROM pb_discord_settings WHERE guild_id=$1`,[guildId]).catch(()=>null);if(cfg?.manager_role_id&&accessRoles(access).includes(String(cfg.manager_role_id)))return true;return hasDashboardAdminAccess(uid);}
   /** Allied guild tags this person can schedule for through the scheduler role or a personal grant. */
   async function allyTags(access:any){if(!access?.allianceScheduler&&!access?.pbOnly)return [];const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return schedulerTags(access,pbGuildCatalogue(cfg?.guild_catalog));}
@@ -133,7 +133,7 @@ export function registerWosbWorkspaceRoutes(app:any,{guildId,requireMember,requi
   /** Allied guilds' names and logos, so each server's schedule is posted under its own guild name. */
   const alliedGuilds=async()=>{const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return pbGuildCatalogue(cfg?.guild_catalog).filter((g:any)=>g.allied===true);};
   const savedGuildCatalogue=async()=>{const cfg=await oneOrNone<any>('SELECT guild_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId]);return {saved:json(cfg?.guild_catalog,[]),defaults:DEFAULT_PB_GUILDS};};
-  const webhooks=registerAllianceWebhooks(app,{guildId,requireMember,userId,allyTags,alliedTags,alliedGuilds,catalogue:savedGuildCatalogue,isOfficer:async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid)});
+  const webhooks=registerAllianceWebhooks(app,{guildId,selfServiceGuild,requireMember,userId,allyTags,alliedTags,alliedGuilds,catalogue:savedGuildCatalogue,isOfficer:async(access:any,uid:string)=>!access.pbOnly&&await pbManagerAccess(access,uid)});
   registerPBInvitations(app,{guildId,userId,pbManager});
   registerMisfitBattleActions(app,{guildId,requireMember,userId,pbManager,catalogue,ensure:ensureMisfitActions,signupConfig:()=>oneOrNone('SELECT signup_role_id,preferred_ship_catalog FROM pb_discord_settings WHERE guild_id=$1',[guildId])});
   app.get('/v1/wosb/catalogue',async(req:any,reply:any)=>{if(!(await requireMember(req,reply))?.member)return;return catalogue();});

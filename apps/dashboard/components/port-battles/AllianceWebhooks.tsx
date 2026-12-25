@@ -14,14 +14,16 @@ const STATUS: Record<string, string> = {
   PAUSED: "Paused",
 };
 
-export default function AllianceWebhooks({ tags }: { tags: string[] }) {
+export default function AllianceWebhooks({ tags, roleId }: { tags: string[]; roleId?: string }) {
+  const endpoint = roleId ? `/api/internal/alliance/self/${roleId}/webhooks` : "/api/internal/wosb/alliance-webhooks";
+  const request = (path = "", init?: RequestInit) => api(path, init, endpoint);
   const [rows, setRows] = useState<Connection[] | null>(null),
     [tag, setTag] = useState(tags.length === 1 ? tags[0] : ""),
     [url, setUrl] = useState(""),
     [busy, setBusy] = useState(""),
     [error, setError] = useState("");
   const load = () =>
-    api("/alliance-webhooks")
+    request("")
       .then((d) => setRows(d.connections))
       .catch((e) => setError(e.message));
   useEffect(() => {
@@ -41,7 +43,7 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
   }
   if (!tags.length)
     return (
-      <section className={styles.card} id="allied-webhooks">
+      <section className={styles.card} id={roleId ? `webhooks-${roleId}` : "allied-webhooks"}>
         <h2>Show the schedule in allied Discords</h2>
         <p className={styles.muted}>
           Tick <b>Ally</b> on a guild in the Guild Catalogue on Admin → Port Battles and save. Then you can paste that guild's channel webhook here.
@@ -49,8 +51,8 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
       </section>
     );
   return (
-    <section className={styles.card} id="allied-webhooks">
-      <h2>Show the schedule in your Discord</h2>
+    <section className={styles.card} id={roleId ? `webhooks-${roleId}` : "allied-webhooks"}>
+      <h2>Show the port battle schedule in your Discord</h2>
       <p className={styles.muted}>
         We post one message in the channel you choose and keep editing it as battles and signups change. It never pings anyone or posts again, unless someone
         deletes it.
@@ -61,13 +63,13 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
           onSubmit={(e) => {
             e.preventDefault();
             void run("add", async () => {
-              const c: Connection = await api("/alliance-webhooks", { method: "POST", body: JSON.stringify({ tag, url }) });
+              const c: Connection = await request("", { method: "POST", body: JSON.stringify({ tag, url }) });
               setUrl("");
               emitToast(c.status === "OK" ? "Schedule posted in your channel." : (c.error ?? "Connected."), { tone: c.status === "OK" ? "success" : "error" });
             });
           }}
         >
-          <label>
+          {!roleId && <label>
             Guild
             <select required value={tag} onChange={(e) => setTag(e.target.value)}>
               <option value="">Choose a guild</option>
@@ -75,7 +77,7 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
                 <option key={t}>{t}</option>
               ))}
             </select>
-          </label>
+          </label>}
           <label>
             Webhook URL
             <input
@@ -87,7 +89,7 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
               placeholder="https://discord.com/api/webhooks/…"
             />
             <small>
-              In your server: Edit Channel, Integrations, Webhooks, New Webhook, Copy Webhook URL. We store it encrypted and never show it again.
+              In your Discord channel, choose Edit Channel → Integrations → Webhooks → New Webhook → Copy Webhook URL. We store it encrypted and never show it again.
             </small>
           </label>
           <button className="goldButton" disabled={Boolean(busy) || !tag || !url.trim()}>
@@ -109,7 +111,7 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
                 </div>
                 <div className={styles.rowActions}>
                   {c.status !== "DISCONNECTED" && (
-                    <button type="button" className="outlineButton" disabled={Boolean(busy)} onClick={() => void run(c.id, () => api(`/alliance-webhooks/${c.id}/sync`, { method: "POST" }))}>
+                    <button type="button" className="outlineButton" disabled={Boolean(busy)} onClick={() => void run(c.id, () => request(`/${c.id}/sync`, { method: "POST" }))}>
                       {busy === c.id ? "Updating…" : "Update now"}
                     </button>
                   )}
@@ -119,7 +121,7 @@ export default function AllianceWebhooks({ tags }: { tags: string[] }) {
                     disabled={Boolean(busy)}
                     onClick={() => {
                       if (window.confirm(`Remove the schedule message from ${c.tag}'s channel and disconnect it?`))
-                        void run(c.id + "x", () => api(`/alliance-webhooks/${c.id}`, { method: "DELETE" }));
+                        void run(c.id + "x", () => request(`/${c.id}`, { method: "DELETE" }));
                     }}
                   >
                     Disconnect

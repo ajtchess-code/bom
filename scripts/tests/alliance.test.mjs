@@ -88,3 +88,41 @@ test('a failed role change leaves the request open', async () => {
   lee.roles.add = add;
   assert.match((await s.press(admin, yes)).text, /now has the role/);
 });
+
+test('My Guild requires an allied guild role even for admins and rechecks changes', async () => {
+  const { z } = await import('zod'), { default: Fastify } = await import('fastify');
+  const { pbAllyPathAllowed } = await import('../../apps/api/dist/pbAllies.js');
+  const a='100000000000000001', b='100000000000000002', home='100000000000000003';
+  const source = stripTypeScriptTypes(await readFile(new URL('../../apps/api/src/alliance.ts',import.meta.url),'utf8')).replace(/^import .*;\n/gm,'').replace(/export /g,'');
+  let roles=[home,ALLIANCE.leader];
+  const target={user:{id:b,username:'Other'},roles:[b,home]};
+  const mocks={
+    z,ALLIANCE,setInvite:assert.fail,restoreLogos:async()=>{},profiles:async(_,ids)=>{assert.deepEqual(ids,[a]);return new Map();},
+    many:async sql=>sql.includes('guild_prefix_rules')?[a,b,home].map((role_id,i)=>({role_id,prefix:['[FAT]','[DED]','[BOM]'][i]})):
+      [a,b].map(source_role_id=>({source_role_id,destination_role_ids:[ALLIANCE.member]})),
+    discord:async path=>path.includes('?')?[target,{user:{id:a},roles}]:path.endsWith(a)?{roles}:target
+  };
+  const register=Function(...Object.keys(mocks),source+';return registerAllianceRoutes;')(...Object.values(mocks));
+  const app=Fastify(),url='/v1/alliance/self';
+  try {
+    register(app,{guildId:'g',requireMember:async()=>({member:true}),userId:()=>a,isAdmin:async()=>true});
+    assert.equal((await app.inject(url)).statusCode,403);
+    roles=[a,home,ALLIANCE.officer];
+    const office=(await app.inject(url)).json().guilds;
+    assert.deepEqual(office.map(g=>g.tag),['FAT']);
+    assert.deepEqual(office[0].members,[]);
+    roles=[a,home,ALLIANCE.leader];
+    assert.deepEqual((await app.inject(url)).json().guilds[0].members.map(m=>m.id),[a]);
+    assert.equal((await app.inject({url,method:'POST',payload:{roleId:b,userId:b,role:'leader'}})).statusCode,403);
+    for(const role of [b,home]){
+      assert.equal((await app.inject({url:url+'/'+role+'/logo',method:'PUT',payload:{data:null}})).statusCode,403);
+    }
+    roles=[a];
+    assert.equal((await app.inject({url:url+'/'+a+'/invite',method:'PUT',payload:{invite:''}})).statusCode,403);
+    for(const allow of [allianceApiAllowed,pbAllyPathAllowed]){
+      const base=url+'/'+a+'/webhooks',row=base+'/'+randomUUID();
+      assert.ok(allow(base,'GET')&&allow(base,'POST')&&allow(row,'DELETE')&&allow(row+'/sync','POST'));
+      assert.ok(!allow(base,'DELETE')&&!allow(row,'POST')&&!allow(row+'/sync','GET')&&!allow(base+'/other','POST'));
+    }
+  } finally {await app.close();}
+});
