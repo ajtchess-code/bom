@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { backupDue, backupKey, listBackups, offsite, readBackup, runBackup, trimOffsite, upload, writeBackup } from "../backup.mjs";
+import { backupDue, backupKey, listBackups, offsite, runBackup, trimOffsite, upload } from "../backup.mjs";
 import { restore } from "../restore-backup.mjs";
 
 const env = { ...process.env, BACKUP_KEY: "a long test key" }, HOUR = 3_600_000;
@@ -89,11 +89,14 @@ test("everything comes back the same in an empty database", { skip: !base && "ne
     // What must not work.
     await assert.rejects(restore({ file: r.file, url: to, env, log() {} }), /already has/);
     await assert.rejects(restore({ file: r.file, url: full, env: { ...env, BACKUP_KEY: "wrong" }, log() {} }), /key is wrong/);
-    const bytes = await readFile(r.file); bytes[bytes.length >> 1] ^= 1; const bad = join(dir, "bad"); await writeFile(bad, bytes);
-    await assert.rejects(async () => { for await (const _ of readBackup(bad, env.BACKUP_KEY)); }, /damaged/);
-    await assert.rejects(restore({ file: bad, url: full, env, log() {} }), /damaged/);
+    const bytes = await readFile(r.file), bad = join(dir, "bad");
+    for (let i = 0; i < 40; i++) { // One changed bit, anywhere after the heading.
+      const copy = Buffer.from(bytes); copy[40 + Math.floor(((bytes.length - 41) * i) / 39)] ^= 1 << i % 8; await writeFile(bad, copy);
+      await assert.rejects(restore({ file: bad, url: full, env, log() {} }), /damaged/, `at step ${i}`);
+    }
+    await writeFile(bad, bytes.subarray(0, bytes.length - 5000)); await assert.rejects(restore({ file: bad, url: full, env, log() {} }), /damaged/);
     const left = new pg.Pool({ connectionString: full }); pools.push(left);
-    assert.equal((await left.query(`SELECT to_regclass('made_while_running') AS t`)).rows[0].t, null, "a damaged backup leaves no rows behind");
+    assert.equal((await left.query(`SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='public'`)).rows[0].n, 0, "a wrong key or a damaged file does not touch the database");
     // A failure is recorded, and earlier copies stay.
     await assert.rejects(runBackup({ pool: db, dir, env: { ...env, BACKUP_S3_ENDPOINT: "http://127.0.0.1:1", BACKUP_S3_BUCKET: "b", BACKUP_S3_KEY_ID: "i", BACKUP_S3_SECRET: "s" } }));
     const last = (await db.query(`SELECT ok,file,error FROM backup_runs ORDER BY id DESC LIMIT 1`)).rows[0];

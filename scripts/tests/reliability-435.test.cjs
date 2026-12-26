@@ -51,7 +51,7 @@ test('PB edits perform revision-checked conditional updates',()=>{
  assert.match(src('apps/dashboard/components/PortBattlesDashboard.tsx'),/revision:\s*b\.revision/);
 });
 test('PB orphan cleanup does not mistake failed message deletes for success',()=>{
- const s=src('apps/controller/src/index.ts');
+ const s=src('apps/controller/src/portBattleDiscord.ts');
  assert.match(s,/await msg\.delete\(\);\s*if\(pbResetCleanupReport\)pbResetCleanupReport\.deleted\+\+/);
  assert.match(s,/notePbCleanupFailure\('surface deletion'/);
 });
@@ -74,6 +74,6 @@ test('map image caching stays short while summaries are generated live',()=>{
  assert.match(s,/territoryMapSummary\(ports,now/);
 });
 test('changed TypeScript and TSX parse successfully',()=>{
- const files=['apps/controller/src/index.ts','apps/controller/src/recommend.ts','apps/api/src/features.ts','apps/api/src/index.ts','apps/api/src/territory.ts','apps/api/src/wosbWorkspace.ts','apps/api/src/pbResetRoutes.ts','apps/dashboard/components/MusicDashboard.tsx','apps/dashboard/components/PortBattlesDashboard.tsx','apps/dashboard/components/TerritoryMap.tsx','packages/shared/src/territoryImage.ts'];
+ const files=['apps/controller/src/index.ts','apps/controller/src/portBattleDiscord.ts','apps/controller/src/wikiConversation.ts','apps/controller/src/recommend.ts','apps/api/src/features.ts','apps/api/src/index.ts','apps/api/src/territory.ts','apps/api/src/wosbWorkspace.ts','apps/api/src/pbResetRoutes.ts','apps/dashboard/components/MusicDashboard.tsx','apps/dashboard/components/PortBattlesDashboard.tsx','apps/dashboard/components/TerritoryMap.tsx','packages/shared/src/territoryImage.ts'];
  for(const f of files){const output=ts.transpileModule(src(f),{fileName:f,reportDiagnostics:true,compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext,jsx:ts.JsxEmit.ReactJSX}});const errs=output.diagnostics?.filter(d=>d.category===ts.DiagnosticCategory.Error)??[];assert.equal(errs.length,0,f+': '+errs.map(d=>ts.flattenDiagnosticMessageText(d.messageText,' ')).join('; '));}
 });

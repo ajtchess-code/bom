@@ -62,7 +62,7 @@ export async function* readBackup(file, secret) {
   if (head.subarray(0, 6).toString() !== MAGIC) throw new Error("This is not a BOM backup file");
   const decipher = createDecipheriv("aes-256-gcm", derive(secret, head.subarray(6, 22)), head.subarray(22, 34));
   decipher.setAuthTag(tag);
-  const wrongKey = (e) => (/authenticate|header check|invalid|unexpected end/i.test(e?.message ?? "") ? new Error("The backup cannot be opened: the key is wrong or the file is damaged") : e);
+  const wrongKey = (e) => (/authenticate|incorrect|invalid|unexpected end/i.test(e?.message ?? "") ? new Error("The backup cannot be opened: the key is wrong or the file is damaged") : e);
   const gunzip = createGunzip(), done = pipeline(createReadStream(file, { start: 34, end: size - 17 }), decipher, gunzip);
   done.catch(() => {});
   let parts = [], have = 0, need = 4, inSize = true;
@@ -80,7 +80,8 @@ export async function* readBackup(file, secret) {
   } catch (e) { throw wrongKey(e); }
   if (have || !inSize) throw new Error("The backup ends too early");
 }
-async function verify(file, secret) {
+/** Reads the whole backup once. Only at its end is it certain that nothing was changed. */
+export async function verify(file, secret) {
   let tables = 0, bytes = 0;
   for await (const piece of readBackup(file, secret)) { if (piece === null) tables++; else bytes += piece.length; }
   return { tables, bytes };

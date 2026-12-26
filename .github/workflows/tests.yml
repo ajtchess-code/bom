@@ -7,7 +7,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: tests-${{ github.ref }}
+  # Every merge gets its own run. In one group, GitHub cancels the waiting ones when several merges come quickly.
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
@@ -56,6 +57,6 @@ jobs:
         with: { name: build }
       - name: Attach it to the release "bot-build", and keep the newest five
         run: |
-          gh release view bot-build >/dev/null 2>&1 || gh release create bot-build --prerelease --latest=false --title "Bot builds" --notes "Builds of the bot for its host, made after all tests passed. Not for download by people."
+          gh release view bot-build >/dev/null 2>&1 || gh release create bot-build --prerelease --latest=false --title "Bot builds" --notes "Builds of the bot for its host, made after all tests passed. Not for download by people." || gh release view bot-build >/dev/null
           gh release upload bot-build bom-*.tar.gz --clobber
           gh release view bot-build --json assets -q '.assets | sort_by(.createdAt) | reverse | .[5:] | .[].name' | while read -r old; do gh release delete-asset bot-build "$old" --yes; done
