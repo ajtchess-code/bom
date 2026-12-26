@@ -15,6 +15,22 @@ const nextConfig: NextConfig = {
     // and the shared BOM workspaces during production builds.
     root: path.resolve(process.cwd(), "../.."),
   },
+  // No other site may show these pages inside its own, where it could trick someone into clicking a button they cannot see.
+  // Browsers also keep to the declared file type, tell other sites only our address, and stay on https once they used it.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Strict-Transport-Security", value: "max-age=15552000" },
+        ],
+      },
+    ];
+  },
   // Retired sections: send old bookmarks home instead of a 404.
   async redirects() {
     return ["/dashboard/minecraft", "/dashboard/clash", "/dashboard/admin/permission-presets"].flatMap((source) => [

@@ -417,7 +417,6 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
           <section className="panel performancePanel">
             <div className="panelHead">
               <div>
-                <span className="cardKicker">LAST 24 HOURS</span>
                 <h3>
                   Dashboard performance{" "}
                   <HelpTip title="Performance telemetry">
@@ -426,23 +425,30 @@ export default function AdminDashboard({ initial, section = "music" }: { initial
                   </HelpTip>
                 </h3>
               </div>
-              <span>{apiPerf.count ?? 0} API requests measured</span>
+              <span>
+                {(apiPerf.count ?? 0).toLocaleString("en-US")} API requests{" "}
+                {apiPerf.since && Date.now() - new Date(apiPerf.since).getTime() < 86_300_000
+                  ? `since the last restart, ${new Date(apiPerf.since).toLocaleTimeString("en-US", { timeStyle: "short" })}`
+                  : "in the last 24 hours"}
+              </span>
             </div>
             <div className="performanceGrid">
               <div>
                 <span>API average</span>
-                <b>{ms(apiPerf.avgMs)}</b>
+                <b>{apiPerf.avgMs == null ? "–" : ms(apiPerf.avgMs)}</b>
               </div>
               <div>
                 <span>API p95</span>
-                <b>{ms(apiPerf.p95Ms)}</b>
+                <b>{apiPerf.p95Ms == null ? "–" : ms(apiPerf.p95Ms)}</b>
               </div>
               <div>
                 <span>Server error rate</span>
                 <b>
-                  {Number(apiPerf.errorRate ?? 0) * 100 < 0.1
+                  {!apiPerf.errorRate
                     ? "0%"
-                    : `${(Number(apiPerf.errorRate ?? 0) * 100).toFixed(1)}%`}
+                    : apiPerf.errorRate < 0.001
+                      ? "under 0.1%"
+                      : `${(apiPerf.errorRate * 100).toFixed(1)}%`}
                 </b>
               </div>
               {perf.map((x: any) => (
