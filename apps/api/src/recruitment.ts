@@ -37,7 +37,7 @@ export function registerRecruitmentRoutes(app:any,{guildId,requireMember,require
   /** One application with its conversation: the stored transcript, or the channel itself while it is still open. */
   app.get('/v1/recruitment/applications/:id/transcript',async(req:any,reply:any)=>{
     if(!(await requireMember(req,reply))?.member)return;if(!(await accessFor(userId(req),guildId)).reader)return reply.code(403).send({error:'recruiter_required',message:'Only recruiters can read applications.'});
-    const id=String(req.params.id);if(!z.string().uuid().safeParse(id).success)return reply.code(404).send({error:'application_not_found',message:'This application no longer exists.'});
+    const id=String(req.params.id);if(!z.guid().safeParse(id).success)return reply.code(404).send({error:'application_not_found',message:'This application no longer exists.'});
     const row=await oneOrNone<any>(`SELECT id,user_id,captain_name,game_rank,timezone,why_bom,pb_experience,previous_guilds,activity_expectation,extra,language,status,decision_reason,submitted_at,closed_at,ticket_channel_id FROM recruitment_applications WHERE guild_id=$1 AND id=$2 AND status<>'DRAFT'`,[guildId,id]);
     if(!row)return reply.code(404).send({error:'application_not_found',message:'This application no longer exists.'});
     const [job,vouches,earlier]=await Promise.all([

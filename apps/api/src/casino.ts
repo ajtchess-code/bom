@@ -4,7 +4,7 @@ import {pool,db,many,oneOrNone} from '@bom/db';
 import sharp from 'sharp';
 import {z} from 'zod';
 import {coinAmount,exchangeRate,exchangeCoins,wagerLeg,battleDay,settleLegs} from './casinoRules.js';
-const idSchema=z.string().uuid();
+const idSchema=z.guid();
 const fail=(message:string,statusCode=400)=>{throw Object.assign(Error(message),{statusCode});};
 const userAccount=(id:string)=>'USER:'+id;
 const json=(v:any)=>typeof v==='string'?JSON.parse(v):v;

@@ -463,7 +463,7 @@ app.get("/v1/music/recommendations",async(req:any,reply)=>{
 });
 
 app.get("/v1/music/integrations",async(req:any,reply)=>{if(!await requireAdmin(req,reply))return;const saved=await many(`SELECT provider,enabled,config FROM integrations WHERE guild_id=$1 ORDER BY provider`,[guildId]);return{saved,runtime:{lastfm:Boolean(process.env.LASTFM_API_KEY),musicbrainz:true,lavalink:true,lavalyrics:(process.env.LAVALYRICS_ENABLED??"true").toLowerCase()!=="false",lavasrc:(process.env.LAVASRC_ENABLED??"true").toLowerCase()!=="false"}};});
-app.put("/v1/music/integrations/:provider",async(req:any,reply)=>{const {provider}=req.params;if(!await requireAdmin(req,reply))return;const b=z.object({enabled:z.boolean(),config:z.record(z.unknown()).default({})}).parse(req.body);await db.query(`INSERT INTO integrations(guild_id,provider,enabled,config) VALUES($1,$2,$3,$4) ON CONFLICT (guild_id,provider) DO UPDATE SET enabled=EXCLUDED.enabled,config=EXCLUDED.config`,[guildId,String(provider).slice(0,64),b.enabled,b.config]);return{ok:true};});
+app.put("/v1/music/integrations/:provider",async(req:any,reply)=>{const {provider}=req.params;if(!await requireAdmin(req,reply))return;const b=z.object({enabled:z.boolean(),config:z.record(z.string(),z.unknown()).default({})}).parse(req.body);await db.query(`INSERT INTO integrations(guild_id,provider,enabled,config) VALUES($1,$2,$3,$4) ON CONFLICT (guild_id,provider) DO UPDATE SET enabled=EXCLUDED.enabled,config=EXCLUDED.config`,[guildId,String(provider).slice(0,64),b.enabled,b.config]);return{ok:true};});
 
 app.get("/v1/filters",async()=>Object.entries(FILTER_PRESETS).map(([id,config])=>({id,config})));
 app.get("/v1/music/events",async(req:any,reply)=>{
