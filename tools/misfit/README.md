@@ -152,4 +152,11 @@ The first translation follows the language of the member's Discord app. The priv
 
 ## Translated channel threads
 
-Every message in channels 1567263533140287519 and 1279461757781413988 gets a thread with a copy in Korean, Russian, Spanish and Chinese, and in English when the message is in another language. Headings, lists, links, mentions, code and bot cards keep their form. Editing a message updates its copies, and deleting it removes the thread. The controller needs View Channel, Read Message History, Create Public Threads and Send Messages in Threads there, plus Manage Threads to remove a thread. Set MISFIT_THREAD_CHANNEL_IDS to a comma-separated list to change the channels, or to nothing to switch this off. Port battle panels keep their own threads, which now include Chinese.
+Messages in channels 1567263533140287519 and 1279461757781413988 get threaded copies in Korean, Russian, Spanish and Chinese, and in English when the message is in another language. Headings, lists, links, mentions, code and bot cards keep their form. Editing a message updates its copies. Deleting one part removes just that part’s translations. The bot removes its thread when the last part is deleted. The controller needs View Channel, Read Message History, Create Public Threads and Send Messages in Threads there, plus Manage Threads to remove a thread. Set MISFIT_THREAD_CHANNEL_IDS to a comma-separated list to change the channels, or to nothing to switch this off. Port battle panels keep their own threads, which now include Chinese.
+
+
+### Multipart news
+
+Within the enabled translation channels, Discord announcement channels and channels named news or announcements group consecutive posts by the same author or webhook for 45 seconds after each part. A group lasts at most three windows. A new Markdown heading, @here or @everyone starts a new announcement. Use explicit labels such as `Part 1/2` and `Part 2/2` to mark a split. In other enabled channels, a continuation label or a preceding message of at least 1,800 characters also signals a split.
+
+For a custom channel name, include its ID in `MISFIT_NEWS_CHANNEL_IDS` (comma-separated). This does not enable translation outside `MISFIT_THREAD_CHANNEL_IDS`. Set `MISFIT_NEWS_WINDOW_SECONDS` to change the window, up to 300 seconds, or use 0 to disable grouping. Only thread and message IDs are stored in Redis for 60 days.

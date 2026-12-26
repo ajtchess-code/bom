@@ -1,4 +1,4 @@
-// Copies every message in the listed channels into one thread, once per language.
+// Consecutive parts of one announcement share a thread. Each source retains its own translated copies.
 // The local engine translates. Nothing is sent to an outside service.
 const defaults='1567263533140287519,1279461757781413988';
 export const threadLanguages=[['ko','한국어'],['ru','Русский'],['es','Español'],['zh','中文'],['en','English']];
@@ -73,7 +73,30 @@ async function copy({content,embeds},lang,ask){
 export function installChannelThreads(client,redis,guildId,{env=process.env,request=fetch,wait=ms=>new Promise(r=>setTimeout(r,ms).unref?.())}={}){
  const channels=threadChannels(env);
  if(!channels.size||!env.MISFIT_LOCAL_TOKEN)return null;
- const queue=new Map();let running;
+ const queue=new Map(),recent=new Map();let running;
+ const news=new Set((env.MISFIT_NEWS_CHANNEL_IDS||'').split(',').map(s=>s.trim()));
+ const windowMs=1000*Math.min(300,Math.max(0,Number(env.MISFIT_NEWS_WINDOW_SECONDS??45)));
+ // Decide on arrival, before a slow translation can change the apparent gap.
+ function group(message){
+  const {channelId,channel,reference}=message,content=message.content||'',prev=recent.get(channelId);
+  const author=message.webhookId?'hook:'+message.webhookId:message.author?.id;
+  const at=message.createdTimestamp??Date.now();
+  const announcement=channel?.type===5||news.has(channelId)||/\b(?:news|announcements?)\b/i.test(channel?.name||'');
+  const part=/^\s*[*#_[( ]*(?:part\s+)?(\d+)\s*(?:\/|of)\s*(\d+)\b/i.exec(content);
+  const continuation=part?Number(part[1])>1:/^\s*[*#_[( ]*(?:continued\b|cont[’']?d\b|part\s+[2-9]\b)/i.test(content);
+  const heading=/^\s*(?:#{1,3}\s|@everyone\b|@here\b)/.test(content);
+  const together=windowMs>0&&author&&prev?.author===author&&at>=prev.at&&at-prev.at<=windowMs&&
+   at-prev.start<=windowMs*3&&prev.id!==message.id&&!message.thread&&
+   (!reference?.messageId||[prev.id,prev.root.id].includes(reference.messageId))&&
+   (!part||continuation)&&!prev.complete&&(continuation||!heading&&(prev.long||announcement));
+  const root=together?prev.root:message;
+  const entry={id:message.id,author,at,root,start:together?prev.start:at,long:content.length>=1800,
+   complete:part&&Number(part[1])===Number(part[2])};
+  clearTimeout(prev?.timer);
+  entry.timer=setTimeout(()=>recent.delete(channelId),windowMs);entry.timer.unref?.();
+  recent.set(channelId,entry);
+  return root;
+ }
  const key=(id,lang)=>'misfit:'+guildId+':thread:'+id+':'+lang;
  async function ask(text,lang){
   for(let attempt=0;;attempt++){
@@ -85,15 +108,23 @@ export function installChannelThreads(client,redis,guildId,{env=process.env,requ
    await wait(Math.min(15000,1000*2**Math.min(attempt,4)));
   }
  }
- async function openThread(message){
-  let thread=message.thread??await client.channels.fetch(message.id,{force:true}).catch(e=>{if(Number(e.code)!==10003)throw e;return null;});
-  if(!thread)try{thread=await message.startThread({name:threadName,autoArchiveDuration:1440,reason:'Translated copies of this message'});}
-  catch(e){if(Number(e.code)!==160004)throw e;thread=await client.channels.fetch(message.id,{force:true});}
+ async function openThread(message,anchor,root){
+  let parent=root?.id===anchor?root:anchor===message.id?message:null;
+  let thread=parent?.thread??await client.channels.fetch(anchor,{force:true}).catch(e=>{if(Number(e.code)!==10003)throw e;return null;});
+  if(!thread&&!parent)parent=await message.channel.messages.fetch(anchor);
+  if(!thread)try{thread=await parent.startThread({name:threadName,autoArchiveDuration:1440,reason:'Translated copies of this message'});}
+  catch(e){if(Number(e.code)!==160004)throw e;thread=await client.channels.fetch(anchor,{force:true});}
   if(!thread?.isThread?.()||thread.locked)return null;
   if(thread.archived)await thread.setArchived(false);
   return thread;
  }
- async function sync(message){
+ async function sync(message,root){
+  const anchor=await redis.get(key(message.id,'root'))||root?.id||message.id;
+  // Only IDs are persisted. Edits after a restart still target the original thread.
+  const members=JSON.parse(await redis.get(key(anchor,'members'))||'[]');
+  if(!members.includes(message.id))members.push(message.id);
+  await redis.set(key(message.id,'root'),anchor,'EX',keep);
+  await redis.set(key(anchor,'members'),JSON.stringify(members),'EX',keep);
   const original=source(message),before=JSON.stringify(original);
   let thread;
   for(const [lang,label] of threadLanguages){
@@ -103,7 +134,7 @@ export function installChannelThreads(client,redis,guildId,{env=process.env,requ
    // Unchanged text is already in this language, or has nothing to translate.
    const same=JSON.stringify(result)===before;
    if(same&&!saved.length)continue;
-   thread??=await openThread(message);if(!thread)return;
+   thread??=await openThread(message,anchor,root);if(!thread)return;
    const parts=same?[]:chunks('**'+label+'**'+(result.content?'\n'+result.content:''));
    const ids=[];
    for(const [i,content] of parts.entries()){
@@ -115,38 +146,49 @@ export function installChannelThreads(client,redis,guildId,{env=process.env,requ
    await redis.set(key(message.id,lang),JSON.stringify(ids),'EX',keep);
   }
  }
+ async function remove(message){
+  const anchor=await redis.get(key(message.id,'root'))||message.id;
+  const group=JSON.parse(await redis.get(key(anchor,'members'))||'[]');
+  const members=group.filter(id=>id!==message.id);
+  const saved=(await Promise.all(threadLanguages.map(([lang])=>redis.get(key(message.id,lang))))).flatMap(v=>JSON.parse(v||'[]'));
+  if(!saved.length&&!group.includes(message.id))return;
+  await redis.set(key(anchor,'members'),JSON.stringify(members),'EX',keep);
+  if(!saved.length&&members.length)return;
+  const thread=await client.channels.fetch(anchor);
+  if(!thread?.isThread?.())return;
+  if(!members.length&&thread.ownerId===client.user?.id)await thread.delete('The original messages were deleted');
+  else for(const id of saved)await thread.messages.delete(id).catch(()=>{});
+ }
  async function drain(){
   while(queue.size){
-   const [id,message]=queue.entries().next().value;queue.delete(id);
-   try{await sync(message);}
+   const [id,{message,root,deleted}]=queue.entries().next().value;queue.delete(id);
+   try{if(deleted)await remove(message);else await sync(message,root);}
    catch(e){console.warn('[channel threads] Could not translate a message in',message.channelId,'·',e.code||e.message);}
   }
  }
- function add(message){
+ function add(message,edit=false,deleted=false){
   if(message.guildId!==guildId||!channels.has(String(message.channelId))||message.system)return;
   // Signup panels and other controls already have their own translated copies.
-  if(message.author?.id===client.user?.id&&message.components?.length)return;
-  const {content,embeds}=source(message);if(!content.trim()&&!embeds.length)return;
-  queue.set(message.id,message);
+  if(!deleted&&message.author?.id===client.user?.id&&message.components?.length)return;
+  const {content,embeds}=source(message);if(!deleted&&!content.trim()&&!embeds.length)return;
+  const root=queue.get(message.id)?.root??(!edit&&!deleted?group(message):undefined);
+  queue.set(message.id,{message,root,deleted});
   while(queue.size>200)queue.delete(queue.keys().next().value);
   running??=drain().finally(()=>{running=undefined;});
  }
- client.on('messageCreate',add);
+ client.on('messageCreate',message=>add(message));
  client.on('messageUpdate',(old,next)=>{void (async()=>{
   if(!channels.has(String(next.channelId)))return;
   const message=next.partial?await next.fetch():next;
   // Discord also sends an update when it adds a link preview.
   if(!old?.partial&&JSON.stringify(source(old))===JSON.stringify(source(message)))return;
-  add(message);
+  add(message,true);
  })().catch(()=>{});});
  client.on('messageDelete',message=>{
   if(!channels.has(String(message.channelId)))return;
-  queue.delete(message.id);
-  void (async()=>{
-   if(!(await Promise.all(threadLanguages.map(([lang])=>redis.get(key(message.id,lang))))).some(Boolean))return;
-   const thread=await client.channels.fetch(message.id);
-   if(thread?.isThread?.()&&thread.ownerId===client.user?.id)await thread.delete('The original message was deleted');
-  })().catch(()=>{});
+  const last=recent.get(message.channelId);
+  if(last&&(last.id===message.id||last.root.id===message.id)){clearTimeout(last.timer);recent.delete(message.channelId);}
+  add(message,false,true);
  });
  console.info('[channel threads] Translating',channels.size,'channels');
  return {add,idle:async()=>{while(running)await running;}};
