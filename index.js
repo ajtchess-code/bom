@@ -15,6 +15,7 @@
     await import("./scripts/bootstrap.mjs");
   } catch (error) {
     if (repoSync?.rollbackSync?.()) {
+      process.env.BOM_UPDATE_FAILED = String(error?.message ?? error);
       console.error("[BOM-Bot] Newly pulled bootstrap failed; rolled back to previous version and retrying:", error?.message ?? error);
       await import(`./scripts/bootstrap.mjs?rollback=${Date.now()}`);
       return;

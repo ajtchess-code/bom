@@ -25,7 +25,7 @@ const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Paths a sync never writes or deletes, even if the repository contains them.
 const PROTECTED = [
   /^\.env($|\.(?!example$))/, /^intel-relay\/\.env($|\.(?!example$))/, /^intel-relay\/(data|node_modules)(\/|$)/,
-  /^node_modules\//, /^\.git\//, /^data\/(compendium|redis|pb-art|wiki-v2|wiki-releases|branding)(\/|$)/,
+  /^node_modules\//, /^\.git\//, /^data\/(compendium|redis|backups|pb-art|wiki-v2|wiki-releases|branding)(\/|$)/,
   /^vendor\/redis(\/|$)/, /^data\/[^/]*-active\.json$/, /^build-tmp\//, /^cloudflared$/, /^cloudflare-token/,
   /^config\/redis/, new RegExp(`^${escRe(STAGING)}/`), new RegExp(`^${escRe(BACKUP)}/`), new RegExp(`^${escRe(STATE)}$`),
 ];

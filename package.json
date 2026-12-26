@@ -42,12 +42,13 @@
     "ioredis": "5.7.0",
     "jose": "6.1.0",
     "next": "16.4.6",
+    "onnxruntime-web": "1.24.3",
+    "paddleocr": "1.2.1",
     "pg": "8.16.3",
+    "pg-copy-streams": "7.0.0",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "sharp": "0.35.5",
-    "paddleocr": "1.2.1",
-    "onnxruntime-web": "1.24.3",
     "shoukaku": "4.3.0",
     "zod": "3.25.76"
   }

@@ -174,9 +174,9 @@ export const ADMIN_SECTION_LIST: Section[] = [
   {
     key: "diagnostics",
     title: "Diagnostics",
-    description: "Services, music bots and performance",
+    description: "Services, music bots, alerts and backups",
     group: "Server & platform",
-    keywords: ["health", "workers", "errors", "latency", "jobs"],
+    keywords: ["health", "workers", "errors", "latency", "jobs", "crash", "backup", "alert channel"],
   },
 ];
 

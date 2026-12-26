@@ -6,6 +6,7 @@ import {readFile,readdir} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {PGlite} from '@electric-sql/pglite';
 import RedisMock from 'ioredis-mock';
+import { loadModules } from "./helpers/loadModules.mjs";
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const pg=new PGlite();
 let turn=Promise.resolve();
@@ -16,15 +17,7 @@ const query=async(sql,values=[])=>{
 const db={query};
 const dbExports={db,oneOrNone:async(...a)=>(await query(...a)).rows[0]??null,many:async(...a)=>(await query(...a)).rows,pool:{async connect(){let unlock;const current=turn;turn=new Promise(r=>unlock=r);await current;return {query,release:()=>unlock()};}}};
 const ctx=vm.createContext({console,process:{env:{DISCORD_GUILD_ID:'123456789012345',INTERNAL_API_TOKEN:'test'}},setTimeout,clearTimeout,setInterval,clearInterval,AbortSignal,fetch,URL,Date,performance});
-async function load(path,overrides={},append=''){
- const cache=new Map();
- async function create(file){if(cache.has(file))return cache.get(file);const source=await readFile(file,'utf8');const mod=new vm.SourceTextModule(source+(file===path?append:''),{context:ctx,identifier:file});cache.set(file,mod);await mod.link(async(spec,parent)=>{
-   if(overrides[spec]){const obj=overrides[spec];return new vm.SyntheticModule(Object.keys(obj),function(){for(const [k,v]of Object.entries(obj))this.setExport(k,v)},{context:ctx});}
-   if(spec.startsWith('.'))return create(fileURLToPath(new URL(spec,'file://'+parent.identifier)));
-   const obj=await import(spec);return new vm.SyntheticModule(Object.keys(obj),function(){for(const [k,v]of Object.entries(obj))this.setExport(k,v)},{context:ctx});
- });return mod;}
- const mod=await create(path);await mod.evaluate();return mod.namespace;
-}
+const load=(path,overrides={},append='')=>loadModules(path,{context:ctx,replace:spec=>overrides[spec],source:async file=>await readFile(file,'utf8')+(file===path?append:'')});
 let state;
 await test('all bundled migrations apply, including upgrade over existing settings',async()=>{
  const files=(await readdir(root+'packages/db/migrations')).filter(x=>x.endsWith('.sql')).sort();
