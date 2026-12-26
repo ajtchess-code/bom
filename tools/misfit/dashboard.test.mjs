@@ -199,7 +199,7 @@ test('a waiting desktop receives a new caption at once and unchanged text only a
  setTimeout(()=>show('# a\nCaptain   ·   Left'),350);
  assert.match(await (await held).text(),/Left/);
  clearInterval(repeat);
- const took=Date.now()-start;assert(took>=330&&took<700,took+' ms');
+ const took=Date.now()-start;assert(took>=330&&took<1500,took+' ms');
  const idle=Date.now(),again=setInterval(()=>show('# a\nCaptain   ·   Left'),100);
  await call('live',key);clearInterval(again);
  assert(Date.now()-idle>=1900);

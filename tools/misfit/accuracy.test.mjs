@@ -138,6 +138,9 @@ test('missing pairs, wrong alphabets, loops and crashes reach the multilingual m
 test('a finished sentence is sent when Discord goes silent, once for every language',async t=>{
  process.env.MISFIT_LOCAL_TOKEN='test';process.env.MISFIT_LOCAL_PORT='4167';
  t.after(()=>{delete process.env.MISFIT_LOCAL_TOKEN;delete process.env.MISFIT_LOCAL_PORT;});
+ // A clock that the test moves itself: on a busy machine the real one is late.
+ const tick=async ms=>{for(let i=0;i<ms;i++){t.mock.timers.tick(1);await new Promise(resolve=>setImmediate(resolve));}};
+ t.mock.timers.enable({apis:['setTimeout','Date'],now:1_000_000});
  const calls=[],send=async(url,opts)=>{calls.push({at:Date.now(),opts});return Response.json({ko:'가자',es:'Vamos'});};
  const streams=['ko','es'].map(lang=>speech(lang,()=>{},assert.fail,send,'en'));
  const both=packet=>{for(const s of streams)s.send(packet);};
@@ -145,14 +148,14 @@ test('a finished sentence is sent when Discord goes silent, once for every langu
  // The five silent frames that end a Discord transmission, then nothing.
  for(let i=0;i<5;i++)both(Buffer.alloc(1920));
  const start=Date.now();
- await new Promise(resolve=>setTimeout(resolve,300));
+ await tick(300);
  assert.equal(calls.length,1);
  assert(calls[0].at-start>=135&&calls[0].at-start<260,'sent after '+(calls[0].at-start)+' ms');
  assert.equal(calls[0].opts.headers['X-Languages'],'ko,es');
  // A pause shorter than the limit keeps the sentence whole.
  for(let i=0;i<45;i++)both(Buffer.alloc(1920,3));
- await new Promise(resolve=>setTimeout(resolve,120));
- both(Buffer.alloc(1920,3));await settle();
+ await tick(120);
+ both(Buffer.alloc(1920,3));await tick(20);
  assert.equal(calls.length,1);
  for(const s of streams)s.stop();
 });
