@@ -15,13 +15,17 @@ const qTitle=(q:any)=>String(q?.trackInfo?.title??q?.display??q?.originalQuery??
 const qAuthor=(q:any)=>q?.trackInfo?.author?String(q.trackInfo.author):"";
 const mention=(id?:string|null)=>!id?"":/^\d+$/.test(id)?`<@${id}>`:escapeMd(id==="autoplay"?"Autoplay":id);
 function nowPlayingBlock(room:{id:string,name:string},state:RoomRuntimeState,queued:number,opts:{requesterId?:string;upNext?:any[];next?:any;mediaEnabled?:boolean}={}){
-  const now=state.track,paused=state.status==="PAUSED",out:any[]=[];
+  const now=state.track,paused=state.status==="PAUSED",starting=state.status==="BUFFERING",out:any[]=[];
+  if(!now&&starting){
+    out.push(text(`-# ${escapeMd(room.name)}\n### Starting the music…\nThis takes a few seconds.`));
+    return out;
+  }
   if(!now){
     out.push(text(`-# ${escapeMd(room.name)}\n### Nothing playing\nUse **/play** or press **Add song**.${queued?` ${queued} waiting in the queue.`:""}`));
     return out;
   }
   const length=Number(now.length??0),pos=Number(state.position??0);
-  const head=`-# ${paused?"⏸  PAUSED":"▶  NOW PLAYING"} · ${escapeMd(room.name)}\n### ${escapeMd(now.title).slice(0,180)}\n${escapeMd(now.author)}`;
+  const head=`-# ${paused?"⏸  PAUSED":starting?"⏳  STARTING":"▶  NOW PLAYING"} · ${escapeMd(room.name)}\n### ${escapeMd(now.title).slice(0,180)}\n${escapeMd(now.author)}`;
   const art=opts.mediaEnabled!==false&&now.artworkUrl&&/^https:\/\//.test(String(now.artworkUrl))?String(now.artworkUrl):null;
   out.push(art?{type:9,components:[text(head)],accessory:{type:11,media:{url:art},description:`Artwork for ${now.title}`.slice(0,1024)}}:text(head));
   const requester=mention(opts.requesterId??state.requesterId);
@@ -37,11 +41,11 @@ function nowPlayingBlock(room:{id:string,name:string},state:RoomRuntimeState,que
   return out;
 }
 function controlRows(room:{id:string},state:RoomRuntimeState,locale:string,extra:any[]=[]){
-  const paused=state.status==="PAUSED",live=Boolean(state.track);
+  const paused=state.status==="PAUSED",live=Boolean(state.track),starting=state.status==="BUFFERING";
   const rows=[row([
     {...button(`music:pause:${room.id}`,paused?tr(locale,"resume"):tr(locale,"pause"),paused?ButtonStyle.Success:ButtonStyle.Secondary,paused?"▶️":"⏸️"),disabled:!live},
     {...button(`music:skip:${room.id}`,"Skip",ButtonStyle.Secondary,"⏭️"),disabled:!live},
-    {...button(`music:stop:${room.id}`,"Stop",ButtonStyle.Danger,"⏹️"),disabled:!live},
+    {...button(`music:stop:${room.id}`,"Stop",ButtonStyle.Danger,"⏹️"),disabled:!live&&!starting},
     button(`music:queue:${room.id}`,tr(locale,"queue"),ButtonStyle.Secondary,"📃"),
     button(`music:add:${room.id}`,"Add song",ButtonStyle.Primary,"➕"),
   ])];

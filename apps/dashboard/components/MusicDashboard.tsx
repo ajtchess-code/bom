@@ -60,6 +60,7 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
   const can = (p: string) => Boolean(data.capabilities?.[p]);
   const paused = state.status === "PAUSED";
   const playing = state.status === "PLAYING";
+  const starting = state.status === "BUFFERING";
   const active = Boolean(track) && !["IDLE", "STOPPED", "ERROR"].includes(String(state.status));
   const botsOnline = (data.workers ?? []).filter((w: any) => !w.offline).length;
   const botsTotal = (data.workers ?? []).length || 8;
@@ -244,9 +245,9 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
             </div>
             <div className="mpNowBody">
               <span className="mpLabel">
-                {active ? (paused ? "Paused" : "Now playing") : "Nothing playing"}
+                {starting ? "Starting…" : active ? (paused ? "Paused" : "Now playing") : "Nothing playing"}
               </span>
-              <h2>{active ? track.title : "Queue something up"}</h2>
+              <h2>{active ? track.title : starting ? "Your song is on its way" : "Queue something up"}</h2>
               <p>
                 {active ? (
                   <>
@@ -257,6 +258,8 @@ export default function MusicDashboard({ initial }: { initial: Summary }) {
                   </>
                 ) : state.status === "ERROR" ? (
                   queue.length ? "No music bot is free right now. The queue goes on by itself when one is." : "The last song couldn't start. Add it again."
+                ) : starting ? (
+                  "This takes a few seconds."
                 ) : (
                   "Add a song below, or use /play in Discord."
                 )}

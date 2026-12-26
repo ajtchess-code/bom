@@ -1,5 +1,6 @@
 import {AudioServers,CONNECTED,TOO_MUCH_LOSS,keepServers} from './audioServers.js';
 import {getOrJoinVoicePlayer,isCurrentPlayerEvent} from './voiceSession.js';
+import {startHoldMs,steadyVoice} from './startHold.js';
 import { ActivityType, Client, GatewayIntentBits } from "discord.js";
 import { Connectors, Shoukaku } from "shoukaku";
 import { randomUUID } from "node:crypto";
@@ -23,8 +24,7 @@ const lavalinkSecondary=(process.env.LAVALINK_SECONDARY_URLS??"").split(",").map
 const lavalinkPassword=process.env.LAVALINK_PASSWORD??"youshallnotpass";
 const secureEnv=(process.env.LAVALINK_SECURE??"false").toLowerCase()==="true";
 const searchPrefix=process.env.LAVALINK_SEARCH_PREFIX??"ytmsearch:";
-const configuredVoiceSettleMs=Number(process.env.VOICE_JOIN_SETTLE_MS??350);
-const voiceJoinSettleMs=Number.isFinite(configuredVoiceSettleMs)?Math.max(0,Math.min(1000,configuredVoiceSettleMs)):350;
+const firstSongHoldMs=startHoldMs(process.env.MUSIC_START_HOLD_MS);
 /** "host:port", "https://host[:port]", optionally followed by "|password" for a server with its own password. */
 function parseLavalinkEndpoint(value:string){
   const idx=value.indexOf("|");
@@ -103,7 +103,9 @@ async function verifyLavalinkEndpoint(lavalink:{restBase:string;auth:string},lab
   }
 }
 
-type Runtime={roomId:string;guildId:string;requesterId:string;requestId:string;traceId?:string;player:any;track?:TrackInfo;transitionMode?:string;transitionMs?:number;transitionTimer?:NodeJS.Timeout;fallbackTracks?:any[];fallbackAttempts?:number;fallbackInProgress?:boolean;origin?:string;surface?:string;originalQuery?:string;voiceChannelId?:string;baseVolume?:number;ducked?:boolean};
+type Runtime={roomId:string;guildId:string;requesterId:string;requestId:string;traceId?:string;player:any;track?:TrackInfo;transitionMode?:string;transitionMs?:number;transitionTimer?:NodeJS.Timeout;fallbackTracks?:any[];fallbackAttempts?:number;fallbackInProgress?:boolean;origin?:string;surface?:string;originalQuery?:string;voiceChannelId?:string;baseVolume?:number;ducked?:boolean;
+  /** Set while the first song is loaded but silent. `end` starts it now, with or without sound. */
+  hold?:{end:(sound:boolean)=>Promise<void>}};
 let runtime:Runtime|null=null;
 const dualVoice=process.env.MISFIT_NODELINK==="1" && workerId!=="8";
 let captionSession:{playerFor:(cid:string)=>any;holds:()=>boolean}|undefined;
@@ -170,6 +172,8 @@ let eventLoopLagMs=0;let eventLoopExpected=Date.now()+1000;
 setInterval(()=>{const now=Date.now();eventLoopLagMs=Math.max(0,now-eventLoopExpected);eventLoopExpected=now+1000;},1000).unref();
 const ignoredEndPlayers=new WeakSet<object>();
 const skippedEndPlayers=new WeakSet<object>();
+/** Players that just joined a voice channel and have not played anything yet. */
+const newPlayers=new WeakSet<object>();
 
 function diag(tag:string,message:string,details:Record<string,unknown>={}){console.log(`[${tag}] ${message} ${JSON.stringify({workerId,...details})}`);}
 function diagWarn(tag:string,message:string,details:Record<string,unknown>={}){console.warn(`[${tag}] ${message} ${JSON.stringify({workerId,...details})}`);}
@@ -237,24 +241,23 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     }
     const previousPlayer=shoukaku.players.get(guildId);
     const cohost=captionSession?.playerFor(cmd.voiceChannelId);
-    const joinPromise=(cohost?Promise.resolve(cohost):getOrJoinVoicePlayer(shoukaku,{guildId,channelId:cmd.voiceChannelId,shardId,deaf:!dualVoice},player=>ignoredEndPlayers.add(player)))
-      .then(player=>({player,readyAt:performance.now()}));
+    const joinPromise=cohost?Promise.resolve(cohost):getOrJoinVoicePlayer(shoukaku,{guildId,channelId:cmd.voiceChannelId,shardId,deaf:!dualVoice},player=>ignoredEndPlayers.add(player));
     // Wait for both branches to settle before cleanup, so a late voice join
     // cannot recreate an orphan after a failed source resolution.
     const [joined,searched]=await Promise.allSettled([joinPromise,resolvePromise]);
     if(joined.status==='rejected')throw joined.reason;
     if(searched.status==='rejected')throw searched.reason;
-    const {player,readyAt}=joined.value,resolved=searched.value;
-    // Give a fresh voice connection time to stabilize. Source resolution can
-    // overlap this window, and a reused player can start its next track immediately.
-    const coldJoin=player!==previousPlayer;
-    const settleMs=coldJoin?Math.max(0,voiceJoinSettleMs-(performance.now()-readyAt)):0;
-    if(settleMs>0)await new Promise(r=>setTimeout(r,settleMs));
-    diag("voice","joined Discord voice channel",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,joinAndResolveMs:Date.now()-startedAt,coldJoin,settleMs});
+    const player=joined.value,resolved=searched.value;
+    if(player!==previousPlayer)newPlayers.add(player);
+    // On a brand-new voice connection the song is loaded on pause, so its buffer
+    // fills while the connection settles. A reused player starts right away.
+    const held=firstSongHoldMs>0&&newPlayers.has(player);
+    diag("voice","joined Discord voice channel",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,joinAndResolveMs:Date.now()-startedAt,held});
     const workerVoice=client.guilds.cache.get(guildId)?.members.me?.voice;
     diag("voice","Discord worker voice state",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,channelId:workerVoice?.channelId??null,selfMute:Boolean(workerVoice?.selfMute),serverMute:Boolean(workerVoice?.serverMute),selfDeaf:Boolean(workerVoice?.selfDeaf),serverDeaf:Boolean(workerVoice?.serverDeaf),suppress:Boolean(workerVoice?.suppress)});
     const resolvedOrigin=["direct-playlist","text-playlist"].includes(String((resolved as any).resolution?.strategy??""))?"PLAYLIST":(cmd as any).origin;
-    runtime={roomId:cmd.roomId,guildId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId,player,transitionMode:cmd.transitionMode,transitionMs:cmd.transitionMs,fallbackTracks:(resolved as any).fallbacks??[],fallbackAttempts:0,origin:resolvedOrigin,surface:(cmd as any).surface,originalQuery:(cmd as any).originalQuery??cmd.query,voiceChannelId:cmd.voiceChannelId,baseVolume:roomVolume.get(cmd.roomId)??100,ducked:false};
+    const current:Runtime={roomId:cmd.roomId,guildId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId,player,transitionMode:cmd.transitionMode,transitionMs:cmd.transitionMs,fallbackTracks:(resolved as any).fallbacks??[],fallbackAttempts:0,origin:resolvedOrigin,surface:(cmd as any).surface,originalQuery:(cmd as any).originalQuery??cmd.query,voiceChannelId:cmd.voiceChannelId,baseVolume:roomVolume.get(cmd.roomId)??100,ducked:false};
+    runtime=current;
     ignoredEndPlayers.delete(player);
     wirePlayer(player);
     const selected=resolved.selected;
@@ -280,31 +283,54 @@ async function play(cmd:Extract<WorkerCommand,{type:"PLAY"}>){
     }
     const info=toInfo(selected);
     (info as any).resolution=(resolved as any).resolution;
-    runtime.track=info;
+    current.track=info;
     diag("playback","sending track to Lavalink player",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,title:info.title,author:info.author,source:info.sourceName,lengthMs:info.length,elapsedMs:Date.now()-startedAt});
     const transitionMs=Math.max(0,Number(cmd.transitionMs??0));
     const fadeIn=Boolean(cmd.transitionMode&&cmd.transitionMode!=="OFF"&&cmd.transitionMode!=="GAPLESS"&&transitionMs>0);
-    // Send track, volume and unpaused state in a single Lavalink v4 PATCH so
+    // Send track, volume and pause state in a single Lavalink v4 PATCH so
     // playback starts faster and avoids mid-intro hiccups from redundant PATCHes.
     // At volume 100 with flat filters, Lavalink passes Opus straight through.
     skippedEndPlayers.delete(player);
-    const initialVolume=fadeIn?0:Number(runtime?.baseVolume??100);
+    const initialVolume=fadeIn?0:Number(current.baseVolume??100);
+    const begin=async(sound:boolean)=>{
+      if(held&&sound)await player.setPaused(false);
+      if(runtime!==current)return;
+      if(fadeIn&&sound){
+        const steps=8,step=Math.max(25,Math.floor(transitionMs/steps));
+        void (async()=>{for(let i=1;i<=steps&&runtime===current;i++){await new Promise(r=>setTimeout(r,step));try{const target=Math.round(i/steps*Number(current.baseVolume??100));await player.setGlobalVolume?.(target);if(i===steps)diag("audio-volume","fade-in reached target volume",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,targetVolume:target,reportedVolume:Number(player.volume??target)});}catch{}}})();
+        scheduleFadeOut(current,Number(cmd.startPositionMs??0));
+      }else if(fadeIn)await player.setGlobalVolume(Number(current.baseVolume??100));
+      // A fallback may have replaced the song while it was silent.
+      const track=current.track??info;
+      void setPresence(track);
+      await publishEvent({type:"TRACK_START",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId,track,origin:current.origin as any,surface:current.surface as any,originalQuery:current.originalQuery});
+      const totalWorkerMs=Date.now()-startedAt;
+      diag("playback","TRACK_START published",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,title:track.title,author:track.author,totalWorkerMs});
+      void publishEvent({type:"METRIC",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requestId:cmd.requestId,traceId:cmd.traceId,metric:"worker_track_start_ms",valueMs:totalWorkerMs,details:{title:track.title,source:track.sourceName}}).catch(()=>{});
+    };
+    // The wait runs beside the command loop, so stop, skip and pause still work at once.
+    let ended:Promise<void>|undefined;
+    const end=(sound:boolean)=>ended??=(async()=>{
+      while(runtime===current&&current.fallbackInProgress)await new Promise(r=>setTimeout(r,50));
+      current.hold=undefined;
+      if(runtime!==current)return;
+      newPlayers.delete(player);
+      try{await begin(sound);}catch(err:any){if(runtime===current)await failRuntime(err?.message??String(err));}
+    })();
+    if(held)current.hold={end};
     await player.playTrack({
       track:{encoded:selected.encoded,userData:{roomId:cmd.roomId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId}},
       volume:initialVolume,
-      paused:false,
+      paused:held,
       ...(cmd.startPositionMs&&cmd.startPositionMs>0?{position:cmd.startPositionMs}:{}),
     });
-    if(fadeIn){
-      const steps=8,step=Math.max(25,Math.floor(transitionMs/steps));
-      void (async()=>{for(let i=1;i<=steps&&runtime?.requestId===cmd.requestId;i++){await new Promise(r=>setTimeout(r,step));try{const target=Math.round(i/steps*Number(runtime?.baseVolume??100));await player.setGlobalVolume?.(target);if(i===steps)diag("audio-volume","fade-in reached target volume",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,targetVolume:target,reportedVolume:Number(player.volume??target)});}catch{}}})();
-      if(runtime?.requestId===cmd.requestId)scheduleFadeOut(runtime,Number(cmd.startPositionMs??0));
-    }
-    void setPresence(info);
-    await publishEvent({type:"TRACK_START",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requesterId:cmd.requesterId,requestId:cmd.requestId,traceId:cmd.traceId,track:info,origin:runtime.origin as any,surface:runtime.surface as any,originalQuery:runtime.originalQuery});
-    const totalWorkerMs=Date.now()-startedAt;
-    diag("playback","TRACK_START published",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,title:info.title,author:info.author,totalWorkerMs});
-    void publishEvent({type:"METRIC",workerId,roomId:cmd.roomId,guildId:cmd.guildId,requestId:cmd.requestId,traceId:cmd.traceId,metric:"worker_track_start_ms",valueMs:totalWorkerMs,details:{title:info.title,source:info.sourceName}}).catch(()=>{});
+    if(!held){newPlayers.delete(player);return await begin(true);}
+    void steadyVoice({holdMs:firstSongHoldMs,stopped:()=>runtime!==current||Boolean(ended),connected:async()=>(await player.node.rest.getPlayer(guildId))?.state?.connected})
+      .then(async({steady,waitedMs})=>{
+        if(runtime!==current||ended)return;
+        (steady?diag:diagWarn)("voice",steady?"voice connection is steady; starting the first song":"voice connection is still not steady; starting anyway",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,waitedMs});
+        await end(true);
+      });
   }catch(err:any){
     const message=err?.message??String(err);
     diagWarn("playback-error","PLAY failed",{traceId:cmd.traceId,requestId:cmd.requestId,roomId:cmd.roomId,voiceChannelId:cmd.voiceChannelId,message});
@@ -330,12 +356,15 @@ async function attemptRuntimeFallback(reason:string){
         r.fallbackAttempts=(r.fallbackAttempts??0)+1;const previous=r.track;const nextInfo=toInfo(next);r.track=nextInfo;
         diagWarn("playback-fallback","switching to resolver fallback",{traceId:r.traceId,requestId:r.requestId,roomId:r.roomId,reason,attempt:r.fallbackAttempts,title:nextInfo.title,author:nextInfo.author,source:nextInfo.sourceName});
         const restoredVolume=r.ducked?Math.max(0,Math.round(Number(r.baseVolume??100)*.35)):Number(r.baseVolume??100);
+        const held=Boolean(r.hold);
         await r.player.playTrack({
           track:{encoded:next.encoded,userData:{roomId:r.roomId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,fallback:true}},
           volume:restoredVolume,
-          paused:false,
+          paused:held,
         });
         if(runtime!==r)return false;
+        // Nothing was heard or announced yet; the end of the hold announces this song.
+        if(held)return true;
         await setPresence(nextInfo);
         await publishEvent({type:"TRACK_FALLBACK",workerId,roomId:r.roomId,guildId:r.guildId,requesterId:r.requesterId,requestId:r.requestId,traceId:r.traceId,previousTrack:previous,track:nextInfo,reason,origin:r.origin as any,surface:r.surface as any,originalQuery:r.originalQuery});
         return true;
@@ -426,6 +455,7 @@ async function handle(raw:string){
   }
   if(cmd.guildId!==guildId||!runtime||runtime.guildId!==guildId||(cmd.roomId&&runtime.roomId!==cmd.roomId))return;
   const active=runtime;
+  if(active.hold&&(cmd.type==="PAUSE"||cmd.type==="RESUME"||cmd.type==="SEEK")){await active.hold.end(cmd.type!=="PAUSE");if(runtime!==active)return;}
   if(cmd.type==="PAUSE"){ if(active.transitionTimer){clearTimeout(active.transitionTimer);active.transitionTimer=undefined;} await active.player.setPaused?.(true).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:true}); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PAUSED"}); return; }
   if(cmd.type==="RESUME"){ await active.player.setPaused?.(false).catch?.(()=>{}); if(!active.player.setPaused)await active.player.update({paused:false}); scheduleFadeOut(active,Number(active.player.position??0)); await publishEvent({type:"STATE",workerId,roomId:active.roomId,guildId:active.guildId,status:"PLAYING"}); return; }
   if(cmd.type==="SKIP"){ if(cmd.expectedRequestId && active.requestId!==cmd.expectedRequestId)return; skippedEndPlayers.add(active.player); try{await active.player.stopTrack();}catch(err){skippedEndPlayers.delete(active.player);throw err;} return; }
