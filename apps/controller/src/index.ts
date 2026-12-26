@@ -44,6 +44,7 @@ import { classify } from "./requests.js";
 import { recommend } from "./recommend.js";
 import { startEphemeralJanitor,trackEphemeral,renewEphemeral,renewEphemeralByMessage,expireEphemeralNow,editEphemeral,getEphemeral } from "./ephemeral.js";
 import { enrichTrack } from "./metadata.js";
+import { installHistoryCleanup } from './historyCleanup.js';
 import { audit,checkpointRoom,metric,recordWorkerHealth,roomFeatureSettings,smartRecommendation } from "./platform.js";
 import { startAutomationEngine } from "./automation.js";
 import { feedbackCommands,handleFeedbackCommand,handleFeedbackAdminCommand,handleFeedbackInteraction,startFeedbackAutomation } from "./feedback.js";
@@ -902,6 +903,8 @@ async function recoverFailedRoom(roomId:string,workerId:string,reason:string){
   }finally{await redis.del(lock).catch(()=>{});}
 }
 
+/** The check runs every 10 seconds, its record once a minute. */
+const healthRecordedAt=new Map<string,number>();
 async function workerHealthSweep(){
   try{
     const rooms=await many<RoomRow>(`SELECT * FROM music_rooms WHERE guild_id=$1 AND enabled=TRUE`,[guildId]);
@@ -919,7 +922,7 @@ async function workerHealthSweep(){
       }
       const age=Date.now()-Number(state.updatedAt??0);
       const [heartbeat,lease,mapped,quarantine]=await Promise.all([redis.get(keys.workerHeartbeat(state.workerId)),redis.get(keys.workerLease(state.workerId)),redis.get(keys.roomWorker(room.id)),redis.get(`music:worker:${state.workerId}:quarantine`)]);
-      let hb:any=null;try{hb=heartbeat?JSON.parse(heartbeat):null;}catch{}const healthScore=hb?Math.max(0,100-Math.min(35,Number(hb.lavalinkPingMs??0)/20)-Math.min(25,Number(hb.eventLoopLagMs??0)/4)-Math.min(30,Number(hb.recentFailures??0)*7)):0;void recordWorkerHealth(guildId!,state.workerId,hb,Math.round(healthScore),quarantine);
+      let hb:any=null;try{hb=heartbeat?JSON.parse(heartbeat):null;}catch{}const healthScore=hb?Math.max(0,100-Math.min(35,Number(hb.lavalinkPingMs??0)/20)-Math.min(25,Number(hb.eventLoopLagMs??0)/4)-Math.min(30,Number(hb.recentFailures??0)*7)):0;if(Date.now()-(healthRecordedAt.get(state.workerId)??0)>=60_000){healthRecordedAt.set(state.workerId,Date.now());void recordWorkerHealth(guildId!,state.workerId,hb,Math.round(healthScore),quarantine);}
       const ownershipBroken=!heartbeat||lease!==room.id||mapped!==state.workerId;
       // A paused player may send no updates, and that is fine. A dead worker is caught by its heartbeat.
       const playerSilent=state.status==="PLAYING"&&age>75_000;
@@ -1089,6 +1092,7 @@ async function scheduledRadioSweep(){
 }
 
 startAutomationEngine(client,guildId!);
+installHistoryCleanup();
 void eventLoop();
 void controllerCommandLoop();
 const workerWatchdog=setInterval(()=>void workerHealthSweep(),10_000);workerWatchdog.unref();

@@ -42,6 +42,7 @@ import {registerPlatformOpsRoutes,startPlatformJobRunner,emitPlatformEvent} from
 import {backupHealth,registerOperationsRoutes} from "./operations.js";
 import {registerSecretSantaRoutes} from "./secretSanta.js";
 import {registerWinterEventRoutes} from "./winterEvent.js";
+import {RequestMetrics} from "./requestMetrics.js";
 // A rejected background promise (Discord event handler, timer, cache refresh) must not take
 // the whole service down; the supervisor restart would drop every in-flight request.
 process.on("unhandledRejection",reason=>{console.error("[api] unhandled promise rejection",reason);});
@@ -55,6 +56,7 @@ const app=Fastify({
   disableRequestLogging:true,
   genReqId:()=>randomUUID()
 });
+const requestMetrics=new RequestMetrics();
 const port=Number(process.env.API_PORT??process.env.PORT??4100);
 const slowRequestMs=Math.max(50,Number(process.env.API_SLOW_REQUEST_MS??750));
 const internalToken=process.env.INTERNAL_API_TOKEN;
@@ -106,6 +108,8 @@ app.addHook("onResponse",async(req,reply)=>{
   const durationMs=Number((performance.now()-started).toFixed(1));
   const uid=userId(req)||undefined;
   const path=req.url.split("?")[0];
+  // Live event streams stay open on purpose, and health checks would hide the real numbers.
+  if(path!=="/health"&&!(req as any).eventStream)requestMetrics.add(durationMs,reply.statusCode>=500);
   const fields={reqId:req.id,method:req.method,url:req.url,statusCode:reply.statusCode,durationMs,userId:uid,...((req as any).bomError?{error:(req as any).bomError}:{})};
   if(reply.statusCode>=500)app.log.error(fields,"request completed with server error");
   else if(reply.statusCode>=400)app.log.warn(fields,"request completed with client error");
@@ -437,7 +441,7 @@ app.get("/v1/admin/health",async(req:any,reply)=>{
   try{const wiki=await oneOrNone<any>(`SELECT COUNT(*)::int total,COUNT(*) FILTER (WHERE updated_at<CURRENT_TIMESTAMP-INTERVAL '90 days')::int stale FROM wiki_articles WHERE guild_id=$1 AND status='PUBLISHED'`,[guildId]);const stale=Number(wiki?.stale??0);services.push({key:"wiki",label:"Wiki knowledge",status:stale>25?"degraded":"healthy",detail:`${Number(wiki?.total??0)} published · ${stale} stale-review candidates`});}catch{services.push({key:"wiki",label:"Wiki knowledge",status:"degraded",detail:"Wiki check unavailable"});}
   try{const r=await oneOrNone<any>(`SELECT COUNT(*) FILTER (WHERE status IN ('RECRUITER_REVIEW','INTERVIEW'))::int active,COUNT(*) FILTER (WHERE status IN ('RECRUITER_REVIEW','INTERVIEW') AND waiting_on<>'APPLICANT' AND updated_at<CURRENT_TIMESTAMP-INTERVAL '14 days')::int aging FROM recruitment_applications WHERE guild_id=$1`,[guildId]);services.push({key:"recruitment",label:"Recruitment",status:Number(r?.aging??0)>0?"degraded":"healthy",detail:`${Number(r?.active??0)} open applications${Number(r?.aging??0)?` · ${Number(r.aging)} need attention`:""}`});}catch{services.push({key:"recruitment",label:"Recruitment",status:"degraded",detail:"Recruitment check unavailable"});}
   try{const pb=await oneOrNone<any>(`SELECT COUNT(*) FILTER (WHERE status IN ('OPEN','CLOSED'))::int current FROM pb_battles WHERE guild_id=$1`,[guildId]);services.push({key:"port-battles",label:"Port Battles",status:"healthy",detail:`${Number(pb?.current??0)} current battles`});}catch{services.push({key:"port-battles",label:"Port Battles",status:"degraded",detail:"Port Battle check unavailable"});}
-  const apiPerformance:any={count:0,avgMs:null,p95Ms:null,errorRate:0};
+  const apiPerformance=requestMetrics.summary();
   let clientPerformance:any[]=[];
   try{clientPerformance=await many<any>(`SELECT metric,COUNT(*)::int AS count,AVG(value)::float AS avg,percentile_cont(0.95) WITHIN GROUP (ORDER BY value)::float AS p95 FROM dashboard_performance_samples WHERE guild_id=$1 AND created_at>CURRENT_TIMESTAMP-INTERVAL '24 hours' GROUP BY metric ORDER BY metric`,[guildId]);}catch{}
   const overall=services.some(x=>x.status==="offline")?"degraded":services.some(x=>x.status==="degraded")?"degraded":"healthy";
@@ -474,7 +478,7 @@ app.get("/v1/music/events",async(req:any,reply)=>{
   const sub=redisSub.duplicate();
   await sub.subscribe("music:live");
 
-  reply.hijack();
+  req.eventStream=true;reply.hijack();
   reply.raw.writeHead(200,{
     "Content-Type":"text/event-stream; charset=utf-8",
     "Cache-Control":"no-cache, no-store, no-transform, must-revalidate",
@@ -526,7 +530,7 @@ app.addHook("onResponse",async(req:any,reply)=>{
 app.get("/v1/wosb/port-battles/events",async(req:any,reply)=>{
   const access=await requireMember(req,reply);if(!access)return;
   const sub=redisSub.duplicate();await sub.subscribe("pb:live");
-  reply.hijack();
+  req.eventStream=true;reply.hijack();
   reply.raw.writeHead(200,{"Content-Type":"text/event-stream; charset=utf-8","Cache-Control":"no-cache, no-store, no-transform, must-revalidate","Connection":"keep-alive","X-Accel-Buffering":"no","Content-Encoding":"identity"});
   reply.raw.flushHeaders?.();
   let closed=false;
