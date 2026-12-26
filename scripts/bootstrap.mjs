@@ -216,6 +216,15 @@ return false;
 // Source pulled from GitHub at launch (scripts/repo-sync.mjs, run by index.js) is only kept if it installs and builds:
 // a failure restores the previous files and builds those instead, so a bad push can't take the bot down.
 const repoSync = await import("./repo-sync.mjs").catch(() => null);
+const prebuilt = await import("./prebuilt.mjs").catch(() => null);
+/** Builds here unless a build of exactly this source is ready. */
+async function build() {
+  if (await prebuilt?.usePrebuilt({ sha: repoSync?.installedCommit?.() })) return;
+  prebuilt?.forgetBuild();
+  console.log("[bootstrap] Building BOM-Bot from current source...");
+  await runYarn(["build"]);
+  prebuilt?.stampBuild();
+}
 const skipStartupBuild = /^(1|true|yes|on)$/i.test(process.env.SKIP_STARTUP_BUILD ?? "");
 const nextPatch = await autoUpdateNextPatch();
 try {
@@ -223,8 +232,7 @@ try {
   const installed = await installIfNeeded();
   const mustBuild = !skipStartupBuild || synced || installed || Boolean(nextPatch);
   if (mustBuild) {
-    console.log("[bootstrap] Building BOM-Bot from current source...");
-    await runYarn(["build"]);
+    await build();
   } else {
     console.warn("[bootstrap] SKIP_STARTUP_BUILD enabled and nothing changed; existing dist/.next artifacts will be used.");
   }
@@ -235,21 +243,21 @@ try {
     nextPatch.restore();
     try {
       await installIfNeeded();
-      if (!skipStartupBuild || repoSync?.hasPendingSync?.()) await runYarn(["build"]);
+      if (!skipStartupBuild || repoSync?.hasPendingSync?.()) await build();
       repoSync?.confirmSync();
     } catch (innerError) {
       if (!repoSync?.rollbackSync()) throw innerError;
       console.error(`[bootstrap] The newly pulled code failed to install/build (${innerError.message}); rebuilding the previous version.`);
       process.env.BOM_UPDATE_FAILED = innerError.message;
       await installIfNeeded();
-      await runYarn(["build"]);
+      await build();
     }
   } else {
     if (!repoSync?.rollbackSync()) throw error;
     console.error(`[bootstrap] The newly pulled code failed to install/build (${error.message}); rebuilding the previous version.`);
     process.env.BOM_UPDATE_FAILED = error.message;
     await installIfNeeded();
-    await runYarn(["build"]);
+    await build();
   }
 }
 process.env.BOM_STARTUP_BUILT = "1";

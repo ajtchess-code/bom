@@ -10,7 +10,10 @@ From this update on, the bot host doesn't need zip uploads to get new versions. 
    - Cloudflare files;
    - anything that isn't in the repository.
    Files that an earlier sync installed and the new commit no longer has are removed.
-4. **Installs and builds as usual.** If `package.json` changed, it reinstalls dependencies, then builds.
+4. **Installs, and uses the build that GitHub made.** If `package.json` changed, it reinstalls dependencies. After the tests pass on `main`, GitHub attaches a finished build to the release `bot-build`, and the host downloads that one (about 7 MB). When nothing changed since the last start, the build that is already there is used. The bot builds itself, as before, when:
+   - GitHub is not finished yet (it takes about 4 minutes after a merge) or cannot be reached;
+   - a file was edited on the host, or a newer Next.js patch was installed there;
+   - the download is damaged or `BOM_PREBUILT=off` is set.
 5. **Rolls back a failed build.** If the new code doesn't build, the previous files are put back and built instead, so the bot still comes up. That commit is then skipped until a newer one is pushed (set `BOM_REPO_FORCE=1` to retry it).
 
 If GitHub can't be reached, the bot starts with what's already installed.

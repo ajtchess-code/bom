@@ -35,3 +35,27 @@ jobs:
       - run: yarn test
       - name: Misfit tools
         run: node --test tools/misfit/*.test.mjs
+      # For the host, so that it does not have to build while the bot is offline. See scripts/prebuilt.mjs.
+      - name: Pack the build
+        if: github.event_name == 'push'
+        run: node scripts/prebuilt.mjs pack bom-${{ github.sha }}.tar.gz
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        with: { name: build, path: "bom-*.tar.gz", retention-days: 3, compression-level: 0 }
+  publish-build:
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: build }
+      - name: Attach it to the release "bot-build", and keep the newest five
+        run: |
+          gh release view bot-build >/dev/null 2>&1 || gh release create bot-build --prerelease --latest=false --title "Bot builds" --notes "Builds of the bot for its host, made after all tests passed. Not for download by people."
+          gh release upload bot-build bom-*.tar.gz --clobber
+          gh release view bot-build --json assets -q '.assets | sort_by(.createdAt) | reverse | .[5:] | .[].name' | while read -r old; do gh release delete-asset bot-build "$old" --yes; done

@@ -49,3 +49,7 @@ data/paddle-models/
 
 # Nightly encrypted database backups
 data/backups/
+
+# Which source the current build was made from (scripts/prebuilt.mjs)
+.bom-build.json
+.prebuilt-staging/
