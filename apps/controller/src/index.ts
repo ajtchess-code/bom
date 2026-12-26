@@ -912,7 +912,8 @@ async function workerHealthSweep(){
       const state=await getRoomState(room.id);
       if(state.status==="IDLE")continue;
       if(!state.workerId){
-        if(state.status==="ERROR"){
+        // Songs keep waiting while nobody is there to hear them. Nothing would stop the bot in an empty channel.
+        if(state.status==="ERROR"&&humansIn(room.voice_channel_id)>0){
           const retryLock=`music:room:${room.id}:retry-lock`;
           if(await redis.set(retryLock,"1","EX",8,"NX")){
             const next=await dequeue(room.id);if(next){try{await startItem(room,next);}catch{await requeueFirst(next);}}

@@ -487,7 +487,8 @@ async function handle(raw:string){
 const voiceActivityChannel=process.env.VOICE_ACTIVITY_REDIS_CHANNEL??"music:voice-activity";
 async function applyVoiceActivity(message:string){
   if(!runtime)return;let event:any;try{event=JSON.parse(message);}catch{return;}if(String(event.guildId??guildId)!==guildId||String(event.voiceChannelId??"")!==String(runtime.voiceChannelId??""))return;
-  let settings:any=null;try{const raw=await redis.get(`music:resolver:settings:${guildId}`);settings=raw?JSON.parse(raw):null;}catch{}if(!settings?.voice_ducking_enabled||String(settings.voice_ducking_provider??"NONE")==="NONE")return;
+  let settings:any=null;try{const raw=await redis.get(`music:resolver:settings:${guildId}`);settings=raw?JSON.parse(raw):null;}catch{}
+  if(!runtime)return;if(!settings?.voice_ducking_enabled||String(settings.voice_ducking_provider??"NONE")==="NONE")return;
   const active=Boolean(event.active??(Number(event.activeSpeakers??0)>0)),percent=Math.max(5,Math.min(90,Number(settings.voice_ducking_percent??35))),base=Number(runtime.baseVolume??100),target=active?Math.round(base*percent/100):base;if(runtime.ducked===active)return;runtime.ducked=active;try{await runtime.player.setGlobalVolume?.(target);}catch{}diag("voice-ducking",active?"ducked for voice activity":"restored after voice activity",{roomId:runtime.roomId,voiceChannelId:runtime.voiceChannelId,targetVolume:target,provider:settings.voice_ducking_provider});
 }
 

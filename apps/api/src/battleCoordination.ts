@@ -57,10 +57,12 @@ export function registerBattleCoordination(app:any,{guildId,requireMember,userId
    if(!w||!old||!next||next.id===old.id||next.confirmed_ship||blocked||!Array.isArray(ships)||!ships.includes(b.confirmedShip)||Number(next.assignment_version)!==Number(b.assignmentVersion)){
     await tx.query('ROLLBACK');return reply.code(409).send({error:'replacement_changed',message:'Refresh: the withdrawal, candidate, or playable ships changed.'});
    }
-   if(!old.confirmed_ship&&rows.filter((s:any)=>s.confirmed_ship).length>=battle.team_size){await tx.query('ROLLBACK');return reply.code(409).send({error:'roster_full'});}
+   // Someone can be in the fleet before their role is chosen.
+   const inFleet=(s:any)=>Boolean(s.confirmed_ship||s.fleet_pending);
+   if(!inFleet(old)&&rows.filter(inFleet).length>=battle.team_size){await tx.query('ROLLBACK');return reply.code(409).send({error:'roster_full'});}
    for(const [signup,ship,status] of [[old,null,'WAITLIST'],[next,b.confirmedShip,'ATTENDING']] as any[]){
     const after={confirmed_ship:ship,signup_status:status,horn_duty:null,flare_duty:null,formation:null,commander_duty:null,build_id:null};
-    await tx.query(`UPDATE pb_signups SET confirmed_ship=$2,signup_status=$3,horn_duty=NULL,flare_duty=NULL,formation=NULL,commander_duty=NULL,build_id=NULL,assignment_version=assignment_version+1,updated_at=now() WHERE id=$1`,[signup.id,ship,status]);
+    await tx.query(`UPDATE pb_signups SET confirmed_ship=$2,fleet_pending=FALSE,signup_status=$3,horn_duty=NULL,flare_duty=NULL,formation=NULL,commander_duty=NULL,build_id=NULL,assignment_version=assignment_version+1,updated_at=now() WHERE id=$1`,[signup.id,ship,status]);
     await tx.query(`INSERT INTO pb_assignment_events(id,guild_id,battle_id,signup_id,actor_id,action,before_state,after_state) VALUES($1,$2,$3,$4,$5,'REPLACEMENT',$6::jsonb,$7::jsonb)`,[randomUUID(),guildId,id,signup.id,userId(req),JSON.stringify(signup),JSON.stringify(after)]);
    }
    await tx.query('DELETE FROM pb_player_phases WHERE guild_id=$1 AND battle_id=$2 AND user_id=$3',[guildId,id,old.user_id]);

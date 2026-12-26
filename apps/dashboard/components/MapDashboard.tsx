@@ -163,10 +163,13 @@ export default function MapDashboard({ mapData, battles }: Props) {
     if (!selected) return;
     const u = new URL(location.href);
     u.searchParams.set("marker", String(selected.entityKey ?? selected.name));
-    navigator.clipboard?.writeText(u.toString());
-    window.dispatchEvent(
-      new CustomEvent("bom:toast", { detail: { message: "Map location link copied.", tone: "success" } }),
+    const say = (message: string, tone: string) =>
+      window.dispatchEvent(new CustomEvent("bom:toast", { detail: { message, tone } }));
+    void navigator.clipboard.writeText(u.toString()).then(
+      () => say("Map location link copied.", "success"),
+      () => say("Your browser did not allow copying. Copy the address from the address bar instead.", "error"),
     );
+    window.history.replaceState(null, "", u);
   }
   return (
     <div className="mapExperience redesignedExperience">

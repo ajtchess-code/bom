@@ -22,7 +22,10 @@ function escapeDiscord(s:string){return s.replace(/([\\`*_{}\[\]()#+\-.!|>])/g,'
 async function discord(path:string,init:RequestInit={}){
   const headers=new Headers(botHeaders);if(init.body&&!headers.has('content-type'))headers.set('content-type','application/json');
   const r=await fetch(`${apiBase}${path}`,{...init,headers,signal:AbortSignal.timeout(15_000)});const text=await r.text();let body:any=null;try{body=text?JSON.parse(text):null;}catch{body=text;}
-  if(!r.ok){const err:any=new Error(body?.message??`Discord request failed (${r.status})`);err.status=r.status;err.body=body;throw err;}return body;
+  if(!r.ok){const err:any=new Error(body?.message??`Discord request failed (${r.status})`);err.status=r.status;err.body=body;
+    // Discord's own reason, such as a member who left, instead of a server error.
+    if([400,403,404].includes(r.status)){err.statusCode=409;err.message=`Discord: ${err.message}`;}
+    throw err;}return body;
 }
 async function allMembers(guildId:string){const out:any[]=[];let after='0';for(let page=0;page<10;page++){const rows:any[]=await discord(`/guilds/${guildId}/members?limit=1000&after=${after}`);out.push(...rows);if(rows.length<1000)break;after=rows.at(-1)?.user?.id??after;}return out;}
 async function dm(userId:string,content:string){try{await sendApiDm(discord,userId,{content,allowed_mentions:{parse:[]}});}catch{/* DM settings are user-controlled */}}
@@ -67,6 +70,8 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
           roleId=existing??String(done.id);applied=what;break;
         }catch(e){if(i===attempts.length-1)throw e;}
       }
+      // Noted at once: if a later step fails, trying again must find this role instead of refusing its name as taken.
+      await db.query(`INSERT INTO member_custom_roles(guild_id,user_id,discord_role_id,last_request_id) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,user_id) DO UPDATE SET discord_role_id=EXCLUDED.discord_role_id,last_request_id=EXCLUDED.last_request_id,updated_at=NOW()`,[guildId,req.user_id,roleId,requestId]);
       if(s?.custom_role_anchor_role_id&&roleId)try{
         // Read the roles again: a new role moves the others up.
         const now:any[]=await discord(`/guilds/${guildId}/roles`),moves=placeBelow(now,roleId,String(s.custom_role_anchor_role_id));
@@ -74,7 +79,6 @@ async function decideCustomRole(guildId:string,requestId:string,reviewerId:strin
         if(moves.length)await discord(`/guilds/${guildId}/roles`,{method:'PATCH',body:JSON.stringify(moves)});
       }catch(e:any){placed=`Not moved below <@&${s.custom_role_anchor_role_id}>: ${String(e.message??e).slice(0,200)}. The bot's own role must be above it.`;}
       if(roleId)await discord(`/guilds/${guildId}/members/${req.user_id}/roles/${roleId}`,{method:'PUT',body:''});
-      await db.query(`INSERT INTO member_custom_roles(guild_id,user_id,discord_role_id,last_request_id) VALUES($1,$2,$3,$4) ON CONFLICT(guild_id,user_id) DO UPDATE SET discord_role_id=EXCLUDED.discord_role_id,last_request_id=EXCLUDED.last_request_id,updated_at=NOW()`,[guildId,req.user_id,roleId,requestId]);
     }
     await db.query(`UPDATE custom_role_requests SET status=$2,reviewer_id=$3,reviewer_note=$4,discord_role_id=COALESCE($5,discord_role_id),decided_at=NOW(),updated_at=NOW() WHERE id=$1`,[requestId,approved?'APPROVED':'DECLINED',reviewerId,note,roleId]);
   }catch(err){

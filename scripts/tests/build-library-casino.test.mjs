@@ -80,3 +80,8 @@ test('build library: nested folder access, private images, destination changes a
  assert.equal((await callB('DELETE','/folders/'+sub)).statusCode,409);assert.equal((await callB('PUT','/'+buildId,{...b,scope:'GUILD',folderId:publicFolder,revision:1})).statusCode,200);assert.equal((await callB('GET',`/${buildId}/image`,undefined,bob)).statusCode,200);assert.equal((await callB('PUT','/'+buildId,{...b,revision:1})).statusCode,409);assert.equal((await callB('DELETE','/'+buildId,undefined,bob)).statusCode,404);assert.equal((await callB('DELETE','/folders/'+sub)).statusCode,200);
 });
 test.after(async()=>{await app.close();await buildApp?.close();await pg.close();});
+
+test('an exchange rate that is not a number is refused with a reason',async()=>{
+ for(const rate of ['x','','1.123456789','-1','0','0.00']){const r=await call('PUT','/admin/rates',{item:'Coal',coinsPerUnit:rate},admin);assert.equal(r.statusCode,400,rate);}
+ assert.equal((await call('PUT','/admin/rates',{item:'Coal',coinsPerUnit:'0.05'},admin)).statusCode,200);
+});

@@ -59,7 +59,7 @@ const json=(v:any,f:any)=>{if(v==null)return f;if(typeof v==="string")try{return
 const cleanKind=(v:any)=>String(v??"").toUpperCase()==="REVIEW"?"REVIEW":"PREP";
 const portByName=(v:any)=>PREP_REVIEW_PORTS.find(p=>p.name.toLowerCase()===String(v??"").trim().toLowerCase())??PREP_REVIEW_PORTS[0];
 const safeUrl=(v:any)=>{const s=String(v??"").trim().slice(0,2000);if(!s)return null;try{const u=new URL(s);return ["http:","https:"].includes(u.protocol)?u.toString():null;}catch{return null;}};
-const title=(v:any,kind:string,port:string)=>String(v??`${kind==="PREP"?"Prep":"Review"} · ${port}`).trim().slice(0,160)||`${kind} · ${port}`;
+const title=(v:any,kind:string,port:string)=>String(typeof v==="string"?v:`${kind==="PREP"?"Prep":"Review"} · ${port}`).trim().slice(0,160)||`${kind} · ${port}`;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const tooMany={error:"too_many_annotations",message:"That is more than 1,000 drawings. Erase a few and try again."};
 const gone={error:"not_found",message:"That one no longer exists. Preps that aren't saved are deleted after a day."};

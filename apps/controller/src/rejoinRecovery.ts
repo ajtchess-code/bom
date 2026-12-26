@@ -23,6 +23,8 @@ export function installRejoinRecovery(client:any){
    for(const request of requests)for(const [id,voice] of [[request.text_channel_id,false],[request.voice_channel_id,true]] as const){if(!id)continue;try{const channel=await guild.channels.fetch(id);if(channel)await channel.permissionOverwrites.edit(row.user_id,voice?{ViewChannel:true,Connect:true}:{ViewChannel:true,SendMessages:true,ReadMessageHistory:true});}catch(e:any){if(Number(e.code)!==10003)throw e;}}
    const leaves=await many<any>("SELECT thread_id FROM member_leaves WHERE guild_id=$1 AND user_id=$2 AND status='AWAY' AND thread_id IS NOT NULL",[guildId,row.user_id]);for(const leave of leaves){try{const thread=await guild.channels.fetch(leave.thread_id);if(thread){if(thread.archived)await thread.setArchived(false);await thread.members.add(row.user_id);}}catch(e:any){if(Number(e.code)!==10003)throw e;}}
    await db.query('UPDATE member_departures SET restored_role_ids=$2::jsonb,error=NULL WHERE id=$1',[row.id,JSON.stringify(restored)]);
-  }catch(e:any){await db.query('UPDATE member_departures SET error=$2 WHERE id=$1',[row.id,String(e.message).slice(0,500)]);}}
+  }catch(e:any){
+   // Somebody who left again gets a new review on their next return. Trying this one forever would hold up the others.
+   const gone=Number(e.code)===10007;await db.query("UPDATE member_departures SET error=$2,restored_role_ids=CASE WHEN $3 THEN '[]'::jsonb ELSE restored_role_ids END WHERE id=$1",[row.id,gone?'Left the server again before the roles were restored.':String(e.message).slice(0,500),gone]);}}
  }catch(e){console.error('[rejoin] recovery failed',e);}finally{busy=false;}})(),15000);timer.unref();
 }

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { restarting } from "@/lib/restarting";
 
 // Read-only proxy for the public wiki. No login; the API only allows wiki read paths for these requests.
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
@@ -13,7 +14,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ path: strin
   const up = await fetch(`${base}/v1/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`, {
     headers,
     cache: "no-store",
-  });
+  }).catch(() => null);
+  if (!up) return restarting();
   const h = new Headers(up.headers);
   h.delete("content-encoding");
   h.delete("content-length");
@@ -37,7 +39,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ path: stri
     },
     body: await req.text(),
     cache: "no-store",
-  });
+  }).catch(() => null);
+  if (!up) return restarting();
   const h = new Headers(up.headers);
   h.delete("content-encoding");
   h.delete("content-length");
