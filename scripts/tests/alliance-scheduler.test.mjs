@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import Fastify from "fastify";
 import { PGlite } from "@electric-sql/pglite";
 import { allianceDashboardPath, allianceSchedulerApiAllowed, dashboardRoleScope } from "../../packages/shared/dist/index.js";
+import { loadModules } from "./helpers/loadModules.mjs";
 
 const root = new URL("../../", import.meta.url);
 const ME = "123456789012345678", OTHER = "223456789012345678", ROLE = "323456789012345678", ID = "11111111-1111-4111-8111-111111111111";
@@ -39,20 +40,10 @@ test("schedulers create for allied guilds and manage only their own battles", as
     const dbx = { encryptCredential: (v) => v, decryptCredential: (v) => v, recordDmDelivery: async () => {}, discordDmsMuted: async () => false, cancelPortBattle: async () => ({}), db: { query }, pool: { connect: async () => ({ query, release() {} }) }, many: async (...a) => (await query(...a)).rows, oneOrNone: async (...a) => (await query(...a)).rows[0] ?? null };
     const overrides = { "@bom/db": dbx, "@bom/redis": { redis: { set: async () => null }, discordRequest: fetch }, "./authz.js": { isAdministrator: async () => false, discordMemberProfile: async () => null, discordContext: async () => ({ roles: [{ id: ROLE, name: "Alliance PB Scheduler" }], textChannels: [], categories: [], voiceChannels: [] }), hasDashboardAdminAccess: async () => false, discordAccess: async () => ({ member: true }) } };
     const context = vm.createContext({ console, process, Buffer, URL, AbortSignal, fetch, setTimeout, clearTimeout, setInterval, clearInterval });
-    const cache = new Map();
-    const synthetic = (o) => new vm.SyntheticModule(Object.keys(o), function () { for (const [k, v] of Object.entries(o)) this.setExport(k, v); }, { context });
-    const load = async (file) => {
-      if (cache.has(file)) return cache.get(file);
-      const mod = new vm.SourceTextModule(await readFile(file, "utf8"), { context, identifier: file, initializeImportMeta(m) { m.url = "file://" + file; } });
-      cache.set(file, mod);
-      await mod.link(async (spec, parent) => (overrides[spec] ? synthetic(overrides[spec]) : spec.startsWith(".") ? load(fileURLToPath(new URL(spec, "file://" + parent.identifier))) : synthetic(await import(spec))));
-      return mod;
-    };
-    const mod = await load(fileURLToPath(new URL("apps/api/dist/wosbWorkspace.js", root)));
-    await mod.evaluate();
+    const api = await loadModules(fileURLToPath(new URL("apps/api/dist/wosbWorkspace.js", root)), { context, replace: (spec) => overrides[spec] });
     let access, admin = false, uid = ME;
     const app = Fastify();
-    mod.namespace.registerWosbWorkspaceRoutes(app, { guildId: "guild", userId: () => uid, requireMember: async () => access, requireAdmin: async (_r, reply) => { if (!admin) reply.code(403).send({ error: "forbidden" }); return admin; } });
+    api.registerWosbWorkspaceRoutes(app, { guildId: "guild", userId: () => uid, requireMember: async () => access, requireAdmin: async (_r, reply) => { if (!admin) reply.code(403).send({ error: "forbidden" }); return admin; } });
     const call = (method, url, payload) => app.inject({ method, url: "/v1/wosb" + url, ...(payload ? { payload } : {}) });
     const future = new Date(Date.now() + 864e5).toISOString();
     const battle = { signupGuild: "FAT", portName: "Aruba", attacker: "FAT", defender: "DED", startsAt: future };
