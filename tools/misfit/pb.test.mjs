@@ -19,12 +19,12 @@ test('interactive translated copies preserve player names, time, flags, actions 
  }
  assert.equal(payload.components[0].components[1].components[0].custom_id,'pb:form:battle');
 });
-test('one thread and four translated messages reused after roster refresh',async()=>{
+test('one thread and six translated messages reused after roster refresh',async()=>{
  const m=new Map(),db=new Map();let threads=0;
  const message={id:'123',channelId:'12',client:{user:{id:'1'},channels:{fetch:async()=>null}},startThread:async()=>{threads++;return message.thread={isThread:()=>true,parentId:'12'};}};
  const upsert=async(t,id,body,key)=>{assert.equal(id||key,key);m.set(key,body);return {id:key};};
  const opts={message,payload,key:'signup:1',redis:db,upsert};
- await sync(opts);await sync(opts);assert.equal(m.size,4);assert.equal(threads,1);
+ await sync(opts);await sync(opts);assert.equal(m.size,6);assert.equal(threads,1);
 });
 
 test('translated media uses the shipped banner for each language and keeps unrelated links',async()=>{
@@ -35,7 +35,7 @@ test('translated media uses the shipped banner for each language and keeps unrel
   for(const lang of languages){
    const copy=localize(original,lang);
    const asset=copy.items[0].media.url;
-   assert.equal(asset,base+'.'+lang+'.webp?v=crest');
+   assert.equal(asset,base+'.'+lang+'.webp?v=crest&art=engraved-1');
    await access(new URL('../../apps/dashboard/public'+new URL(asset).pathname,import.meta.url));
    assert.deepEqual(copy.thumbnail,original.thumbnail);
   }

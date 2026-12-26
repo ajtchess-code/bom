@@ -19,11 +19,11 @@ test('cinematic renderer resolves guild faction overrides, reversal, cache and U
 test('each matchup language gets a distinct, reusable image',async()=>{
  const battle={port_name:'Aruba',attacker:'BOM',defender:'TEST'},base='https://example.invalid';
  const hashes=new Set();
- for(const lang of ['en','ko','ru','es','zh']){
+ for(const lang of ['en','ko','ru','es','zh','fr','de']){
   const url=await ensureBattleArtwork(battle,[],base,lang);
   assert.match(url,/\/pb-art\/[a-f0-9]{64}\.png$/);
   assert.equal(await ensureBattleArtwork(battle,[],base,lang),url);
   hashes.add((await sharp('data/pb-art/'+url.split('/').pop()).resize(256).png().toBuffer()).toString('base64'));
  }
- assert.equal(hashes.size,5);
+ assert.equal(hashes.size,7);
 });

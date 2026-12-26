@@ -24,7 +24,7 @@ test('spoken language comes from speaker only and auto considers supported langu
  const prefs=new Map([['a',{spoken:'ko',lang:'es',roles:[]}],['b',{lang:'ru',spoken:'en',roles:[]}]]);
  const job=plan(members,prefs,new Set(['b']),new Set(),{role:'1585400457042591755',until:Date.now()+4000,channels:{a:'vc'}},'vc').get('a/ru');
  assert.equal(job.spoken,'ko');assert.equal(job.lang,'ru');
- const config={lang_to_id:{'<|de|>':1,'<|ko|>':2,'<|en|>':3}};
+ const config={lang_to_id:{'<|it|>':1,'<|ko|>':2,'<|en|>':3}};
  for(const [hint,expected] of [['ko',2],['auto',3]]){
   const data=Float32Array.from([0,100,1,3]);
   languagePrefix(config,hint==='auto'?undefined:hint).force([[0]],{data});

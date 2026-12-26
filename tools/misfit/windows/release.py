@@ -5,7 +5,7 @@ from pathlib import Path
 here=Path(__file__).parent
 version=re.search(r'#define VERSION L"([\d.]+)"',(here/'app.c').read_text())[1]
 notes=json.loads((here/'notes.json').read_text('utf8'))
-assert list(notes)==['en','ko','es','ru','zh'] and all(len(n)<=240 and '\n' not in n for n in notes.values())
+assert list(notes)==['en','ko','es','ru','zh','fr','de'] and all(len(n)<=240 and '\n' not in n for n in notes.values())
 data=(here/'build/MisfitSetup.exe').read_bytes()
 release={'version':version,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest(),'notes':notes}
 (here/'build/release.json').write_text(json.dumps(release,ensure_ascii=False),'utf8')

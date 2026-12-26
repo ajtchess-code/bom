@@ -8,7 +8,7 @@ function fixture(){
  const perms={has:()=>true};
  const i={guildId,user:{id:'1'},memberPermissions:perms,appPermissions:perms,channelId:id,channel:{isTextBased:()=>true,isThread:()=>false},targetMessage:m,editReply:body=>{messages.push(body.content);menus.push(body.components);}};
  const env={DISCORD_GUILD_ID:guildId,MISFIT_LOCAL_TOKEN:'secret',MISFIT_LOCAL_PORT:4167,REDIS_URL:'test'};
- const request=async(url,options)=>{requests.push({url,options});return Response.json({ko:'발사',es:'Fuego',en:'Fire',ru:'Огонь'});};
+ const request=async(url,options)=>{requests.push({url,options});return Response.json({ko:'발사',es:'Fuego',en:'Fire',ru:'Огонь',fr:'Feu',de:'Feuer'});};
  function run(user,lang,changes={}){
   if(lang)keys.set('misfit:g:pref:'+user,JSON.stringify({lang}));
   return translateMessage({...i,user:{id:user},...changes},db,env,request);
@@ -81,10 +81,10 @@ test('translation works before any setup and the private reply switches language
  assert.equal(lang(),'ru');assert.match(f.posts[1].content,/Огонь/);
  assert.match(f.messages.at(-1),/Русский/);
  await f.choose('7','ru');assert.equal(f.posts.length,2);
- await f.choose('7','de');await f.choose('7','ko','misfit:lang:nope');
+ await f.choose('7','xx');await f.choose('7','ko','misfit:lang:nope');
  assert.equal(lang(),'ru');assert.equal(f.posts.length,2);
  const g=fixture();await g.run('8',undefined,{locale:'fr'});
- assert.match(g.posts[0].content,/English/);
+ assert.match(g.posts[0].content,/Français/);
 });
 test('switching language keeps a saved voice exclusion',async()=>{
  const f=fixture();

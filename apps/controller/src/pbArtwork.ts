@@ -26,6 +26,8 @@ const captions:Record<string,string[]>={
  ko:['%s 항구전','공격 측','방어 측'],
  ru:['БОЙ ЗА ПОРТ %s','АТАКУЮЩИЕ','ЗАЩИТНИКИ'],
  es:['BATALLA POR %s','ATACANTES','DEFENSORES'],
+ fr:['BATAILLE DE %s','ATTAQUANTS','DÉFENSEURS'],
+ de:['SCHLACHT UM %s','ANGREIFER','VERTEIDIGER'],
  zh:['%s港口战','进攻方','防守方'],
  en:['BATTLE OF %s','ATTACKERS','DEFENDERS']
 };

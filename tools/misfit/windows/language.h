@@ -1,6 +1,6 @@
 // Both language menus. The server owns the saved choice and returns it with every
 // poll, so the ticks stay right after a change made in Discord or on another PC.
-static char *languageCodes[]={"en","ko","es","ru","zh","auto"};
+static char *languageCodes[]={"en","ko","es","ru","zh","fr","de","auto"};
 static volatile int language[2]={-1,-1}; // 0 captions, 1 own microphone
 static volatile int picked[2],sending;
 static void readLanguage(H req){
@@ -8,7 +8,7 @@ static void readLanguage(H req){
  for(int kind=0;kind<2;kind++){
   W value[12];D size=sizeof value;
   if(picked[kind]||!WinHttpQueryHeaders(req,65535,names[kind],value,&size,0))continue;
-  for(int i=0;i<6;i++){
+  for(int i=0;i<8;i++){
    int n=0;while(languageCodes[i][n]&&value[n]==languageCodes[i][n])n++;
    if(!languageCodes[i][n]&&!value[n]&&!picked[kind])language[kind]=i;
   }
@@ -45,7 +45,7 @@ static D sendLanguage(H unused){
 }
 static void chooseLanguage(int kind,int index){
  // Speaking a language also switches the menus and prompts to it.
- if(kind&&index<5){ui=index;reg(HKCU,prefs,L"Language",codes[index]);}
+ if(kind&&index<7){ui=index;reg(HKCU,prefs,L"Language",codes[index]);}
  picked[kind]=index+1;
  if(sending)return;
  sending=1;
@@ -57,7 +57,7 @@ static void languageMenu(H popup){
  for(int kind=0;kind<2;kind++){
   H list=CreatePopupMenu();if(!list)return;
   int now=picked[kind]?picked[kind]-1:language[kind];
-  for(int i=0;i<5+kind;i++)AppendMenuW(list,i==now?8:0,30+10*kind+i,i==5?t(MENU_AUTO):langNames[i]);
+  for(int i=0;i<7+kind;i++)AppendMenuW(list,i==now?8:0,30+10*kind+i,i==7?t(MENU_AUTO):langNames[i]);
   AppendMenuW(popup,16,(I)list,t(kind?MENU_SPEAK:MENU_INTO));
  }
 }
@@ -72,7 +72,7 @@ static void applySetup(void){
  W *names[]={L"Captions",L"Language"};
  for(int kind=0;ok&&kind<2;kind++){
   size=sizeof value;if(RegGetValueW(HKLM,prefs,names[kind],2,0,value,&size))continue;
-  int index=-1;for(int i=0;i<5;i++)if(!lstrcmpiW(value,codes[i]))index=i;
+  int index=-1;for(int i=0;i<7;i++)if(!lstrcmpiW(value,codes[i]))index=i;
   if(index<0)continue;
   ok=postLanguage(conn,kind,index+1);if(!ok)break;
   language[kind]=index;reg(HKCU,prefs,names[kind],codes[index]);if(kind)ui=index;

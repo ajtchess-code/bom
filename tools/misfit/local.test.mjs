@@ -4,8 +4,8 @@ import {once} from 'node:events';
 import {service} from './local/service.mjs';
 import {languagePrefix,languages} from './local/engine.mjs';
 import {speech,downsample} from './speech.mjs';
-test('exactly five languages and auto language detection before transcription',()=>{
- assert.deepEqual([...languages].sort(),['en','es','ko','ru','zh']);
+test('exactly seven languages and auto language detection before transcription',()=>{
+ assert.deepEqual([...languages].sort(),['de','en','es','fr','ko','ru','zh']);
  const {ids,force}=languagePrefix({lang_to_id:{'<|ru|>':3,'<|es|>':4},task_to_id:{transcribe:2},no_timestamps_token_id:1});
  assert.equal(ids.get(3),'ru');
  for(let n=1;n<=4;n++){
@@ -32,7 +32,7 @@ test('real authenticated loopback requests share voice decoding and isolate loca
  assert.equal(await (await fetch(base+'/status',{headers})).text(),'ready');
  const text=await fetch(base+'/text',{headers,body:'Turn left',method:'POST'});
  assert.deepEqual(await text.json(),{es:'Gira a la izquierda'});
- assert.equal((await fetch(base+'/text',{headers:{...headers,'X-Languages':'de'},method:'POST',body:'abc'})).status,400);
+ assert.equal((await fetch(base+'/text',{headers:{...headers,'X-Languages':'xx'},method:'POST',body:'abc'})).status,400);
  const packet=Buffer.alloc(96000,3);
  const results=await Promise.all(['ko','ru'].map(lang=>new Promise((resolve,reject)=>{
   const s=speech(lang,resolve,reject);s.send(packet);s.finish();
@@ -90,7 +90,7 @@ test('live speech overtakes typed messages, including one already being translat
  const voice=post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':'en,ko'});
  for(const response of await Promise.all([first,second,voice]))assert.equal(response.status,200);
  assert.deepEqual(order,['one','voice en,ko','two','three']);
- for(const hint of ['de','en,de','en,'])assert.equal((await post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':hint})).status,400);
+ for(const hint of ['xx','en,xx','en,'])assert.equal((await post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':hint})).status,400);
 });
 
 test('application text works before voice is ready and uses the ticket hint for short greetings',async t=>{

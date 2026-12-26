@@ -11,7 +11,8 @@ import {spawn} from 'node:child_process';
 import {join} from 'node:path';
 
 const directory=fileURLToPath(new URL('.',import.meta.url));
-export const languages=new Set('en es ko ru zh'.split(' '));
+import {labels} from '../languages.mjs';
+export const languages=new Set(Object.keys(labels));
 
 async function dependencies(){
  const resolve=createRequire(import.meta.url).resolve;
@@ -32,7 +33,7 @@ async function dependencies(){
 
 // Transformers.js 3 defaults to English unless supplied a language. Let Whisper
 // choose the most likely language token, then force transcription without timestamps.
-// spoken is one code, a list of codes to choose between, or undefined for all five.
+// spoken is one code, a list of codes to choose between, or undefined for all seven.
 export function languagePrefix(config,spoken){
  const wanted=spoken===undefined?languages:new Set([spoken].flat());
  const ids=new Map(Object.entries(config.lang_to_id).map(([tag,id])=>[id,tag.slice(2,-2)]).filter(([,language])=>languages.has(language)&&wanted.has(language)));
@@ -81,7 +82,7 @@ export function ticketDetector(detect,source){
  if(!source)return detect;
  return (line,options)=>{
   const guess=detect(line,options);
-  if(source==='es'||source==='en')
+  if(['en','es','fr','de'].includes(source))
    return line.trim().split(/\s+/).length<=3?source:guess||source;
   return guess||'en';
  };
@@ -137,7 +138,7 @@ export async function createEngine(progress,textReady=()=>{}){
   const asr=await loadSpeech(size);
   const config={...asr.model.config,...asr.model.generation_config};
   if(!config.lang_to_id||!config.task_to_id||!config.decoder_start_token_id)throw Error('Whisper multilingual tokens unavailable');
-  // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all five.
+  // Prefixes are cached by hint: 'en', 'en,ko', or 'auto' for all seven.
   const prefixes=new Map();
   const prefix=hint=>{
    if(!prefixes.has(hint))prefixes.set(hint,languagePrefix(config,hint==='auto'?undefined:hint.split(',')));

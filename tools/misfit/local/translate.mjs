@@ -10,7 +10,7 @@ export const pairs=[
  ['ru','en','Xenova/opus-mt-ru-en','afe8c6c738ec81b6d033fd8f44f9678a639a7c67','Поверни налево.'],
 ].map(([src,tgt,repo,revision,sample])=>({src,tgt,repo,revision,sample}));
 
-const scripts={ko:/\p{Script=Hangul}/u,ru:/\p{Script=Cyrillic}/u,en:/\p{Script=Latin}/u,es:/\p{Script=Latin}/u,zh:/\p{Script=Han}/u};
+const scripts={de:/\p{Script=Latin}/u,fr:/\p{Script=Latin}/u,ko:/\p{Script=Hangul}/u,ru:/\p{Script=Cyrillic}/u,en:/\p{Script=Latin}/u,es:/\p{Script=Latin}/u,zh:/\p{Script=Han}/u};
 // This model writes several kinds of Chinese and needs to be told which.
 const prefix=(src,tgt)=>src==='en'&&tgt==='zh'?'>>cmn_Hans<< ':'';
 // Reject text in the wrong alphabet and runaway repetition. Neither is worth showing mid-battle.

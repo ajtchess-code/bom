@@ -1,6 +1,7 @@
 // Discord message context command. No reaction events or external translation API.
 import {savePreference} from './core.mjs';
-const names=new Map(Object.entries({en:'English',es:'Español',ko:'한국어',ru:'Русский',zh:'中文'}));
+import {labels} from './languages.mjs';
+const names=new Map(Object.entries({en:labels.en,...labels}));
 export const reserveText=`
 local n=tonumber(ARGV[1])
 if tonumber(redis.call('get',KEYS[1]) or '0')+n>1800000 then return 0 end

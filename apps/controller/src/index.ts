@@ -1,3 +1,4 @@
+import {installThreadNoticeCleanup,cleanRecentThreadNotices} from "./threadNotices.js";
 import {createPBOperations} from './pbOperations.js';
 const pbLanguages=await import(new URL("../../../tools/misfit/threads.mjs",import.meta.url).href);
 import {syncAarPosts,deliverAarSends} from './pbAarPost.js';
@@ -68,6 +69,7 @@ const dashboardAdminRoleId=(process.env.DASHBOARD_ADMIN_ROLE_ID??"").trim();
 const voiceBitrateTarget=Math.max(8000,Math.min(384000,Number(process.env.VOICE_BITRATE_TARGET??384000)));
 const enforceVoiceBitrate=(process.env.ENFORCE_VOICE_CHANNEL_BITRATE??"true").toLowerCase()!=="false";
 const client=new Client({intents:[GatewayIntentBits.Guilds,GatewayIntentBits.GuildMembers,GatewayIntentBits.GuildMessages,GatewayIntentBits.MessageContent,GatewayIntentBits.GuildVoiceStates,GatewayIntentBits.GuildModeration,GatewayIntentBits.GuildInvites,GatewayIntentBits.GuildWebhooks,GatewayIntentBits.GuildMessageReactions,GatewayIntentBits.GuildScheduledEvents,GatewayIntentBits.GuildExpressions,GatewayIntentBits.GuildIntegrations,GatewayIntentBits.AutoModerationConfiguration,GatewayIntentBits.AutoModerationExecution],partials:[Partials.Channel,Partials.Message,Partials.Reaction,Partials.User,Partials.GuildMember]});
+installThreadNoticeCleanup(client,guildId);
 client.on("error",err=>console.error("[discord] controller client error",err));
 client.on("warn",message=>console.warn("[discord] controller warning",message));
 // Blocking XREAD calls must never share the general Redis connection.
@@ -931,7 +933,11 @@ client.once("clientReady",()=>{
 client.once("clientReady",()=>{
   if(!guildId)return;
   const path=new URL("../../../tools/misfit/channel-threads.mjs",import.meta.url).href;
-  void import(path).then(m=>m.installChannelThreads(client,redis,guildId))
+  void import(path).then(async m=>{
+    m.installChannelThreads(client,redis,guildId);
+    const settings=await pbSettings().catch(()=>null);
+    await cleanRecentThreadNotices(client,guildId,[...m.threadChannels(),settings?.signup_channel_id,settings?.roster_channel_id,settings?.schedule_channel_id]);
+  })
     .catch(()=>console.error("[channel threads] Unavailable. Messages will not be translated."));
 });
 client.once("clientReady",()=>startCourier(client,pool,guildId!,pbDashboardUrl(),sendBotDm));

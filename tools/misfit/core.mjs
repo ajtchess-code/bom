@@ -1,3 +1,4 @@
+import {translated} from './languages.mjs';
 export const speakerRole='1585400457042591755';
 
 // The controller already receives GuildMembers updates. Music workers only
@@ -36,8 +37,8 @@ export function publishSpeakers(client,redis,guildId){
 // Without a choice of their own, someone who reads English is taken to speak it.
 // Anyone reading another language may use either, so recognition picks between the two.
 export function spokenBy(pref){
- if(['en','ko','ru','es','zh','auto'].includes(pref?.spoken))return pref.spoken;
- return ['ko','ru','es','zh'].includes(pref?.lang)?'en,'+pref.lang:'en';
+ if(['en',...translated,'auto'].includes(pref?.spoken))return pref.spoken;
+ return translated.includes(pref?.lang)?'en,'+pref.lang:'en';
 }
 
 // Several services save parts of the same record. Change the newest copy only.

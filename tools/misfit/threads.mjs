@@ -1,4 +1,5 @@
 import {languages,localize,route} from './pb-language.mjs';
+import {threadName,refreshThreadName} from './languages.mjs';
 export {route};
 const cache=new Map(),queue=new Map();
 let running=false;
@@ -28,12 +29,13 @@ export async function sync({message,payload,key,upsert,redis,artwork}){
   catch(e){if(Number(e.code)!==10003)throw e;}
  }
  if(!thread){
-  try{thread=await message.startThread({name:'한국어 · Русский · Español · 中文',autoArchiveDuration:1440,reason:'Translated port battle controls'});}
+  try{thread=await message.startThread({name:threadName,autoArchiveDuration:1440,reason:'Translated port battle controls'});}
   catch(e){if(Number(e.code)!==160004)throw e;thread=await message.client.channels.fetch(message.id,{force:true});}
  }
  if(!thread?.isThread()||thread.locked||thread.parentId!==message.channelId)return;
  if(thread.archived)await thread.setArchived(false);
  const bot=message.client.user.id;
+ await refreshThreadName(thread,bot);
  for(const lang of languages){
   const mapKey='pb:translation:'+message.id+':'+lang;
   let translated=localize(payload,lang);

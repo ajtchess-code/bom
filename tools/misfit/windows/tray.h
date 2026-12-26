@@ -55,8 +55,8 @@ static void menu(){
  int action=TrackPopupMenu(popup,0x102,pt[0],pt[1],0,win,0);
  DestroyMenu(popup);PostMessageW(win,0,0,0);
  if(action>=100)snapTo(action-100,position);
- else if(action>=30&&action<=34)chooseLanguage(0,action-30);
- else if(action>=40&&action<=45)chooseLanguage(1,action-40);
+ else if(action>=30&&action<=36)chooseLanguage(0,action-30);
+ else if(action>=40&&action<=47)chooseLanguage(1,action-40);
  else if(action==10)openPanel(SLIDER);
  else if(action==11)chooseGame();
  else if(action==8)toggleLock();
