@@ -121,3 +121,12 @@ test('news grouping isolates authors, time gaps, new headings and ordinary short
   assert.equal(f.threads,count,JSON.stringify(second));
  }
 });
+test('a later part is still translated when the first part was deleted at once',async()=>{
+ const f=fixture({}),gone=Object.assign(new Error('Unknown Message'),{code:10008});
+ const channel={type:5,messages:{fetch:async()=>{throw gone;}}};
+ const a=f.message({channel,createdTimestamp:1000,startThread:async()=>{throw gone;}}),b=f.message({id:'78',channel,createdTimestamp:9000,content:'Meet at Aruba'});
+ f.handlers.messageCreate(a);f.handlers.messageCreate(b);f.handlers.messageDelete(a);
+ await f.service.idle();
+ assert.equal(f.threads,1);assert.equal(f.posts.size,6);
+ assert.ok([...f.posts.values()].every(p=>p.content.includes('Meet at Aruba')));
+});

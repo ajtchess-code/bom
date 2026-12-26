@@ -1,5 +1,6 @@
 import {names,mask,unmask} from './glossary.mjs';
 const protectedText=/(https?:\/\/[^\s]+|`[^`\n]+`|<(?:@!|@&|@|#)\d+>|<a?:\w+:\d+>|<t:\d+(?::[a-zA-Z])?>|@everyone|@here|\p{Extended_Pictographic}(?:[\uFE0F\u200D\u{1F3FB}-\u{1F3FF}]|\p{Extended_Pictographic})*)/gu;
+const latinSpoken=new Set(['en','es','fr','de']);
 export function sourceOf(text,detect){
  const clean=text.replace(protectedText,' ');
  const count=re=>clean.match(re)?.length||0;
@@ -77,7 +78,9 @@ export async function render(line,target,translate,detect,cancelled,spoken,pause
   if(cancelled())return '';
   if(part.literal){result.push(part.literal);continue;}
   const text=part.line.trim();
-  const src=spoken||sourceOf(text,detect)||fallback;
+  let src=spoken||sourceOf(text,detect)||fallback;
+  // A few words in the Latin alphabet are hard to tell apart, so go by the rest of the message.
+  if(!spoken&&latinSpoken.has(src)&&latinSpoken.has(fallback)&&text.split(/\s+/).length<=3)src=fallback;
   if(!src)return '';
   let output=text;
   if(src!==target){

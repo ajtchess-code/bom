@@ -167,3 +167,14 @@ test('recognition chooses between English and the language a speaker reads',()=>
 test('phrases that hit the English model token limit are left to Whisper',()=>{
  assert(tokenLimit(3200)>=5);assert(tokenLimit(48000)>=18&&tokenLimit(48000)<40);
 });
+
+test('a short line follows the language of the whole message', async () => {
+ const asked=[],model=async(text,{src_lang})=>{asked.push(src_lang);return [{translation_text:'x '+text}];};
+ // Three English words that the detector takes for French.
+ const detect=text=>text.trim()==='Kill the mortar.'?'fr':'en';
+ await render('Kill the mortar. Then all ships attack the fort together.','es',model,detect,()=>false);
+ assert.deepEqual([...new Set(asked)],['en']);
+ // Another alphabet is never in doubt.
+ asked.length=0;await render('안녕하세요 여러분. All ships attack the fort together now please.','es',model,()=>'en',()=>false);
+ assert.ok(asked.includes('ko'));
+});

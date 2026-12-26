@@ -40,7 +40,9 @@ export async function ensureBattleArtwork(b:any,guilds:any[],base:string,lang='e
   const {names}=await import(new URL('../../../tools/misfit/local/glossary.mjs',import.meta.url).href);
   port=names(port,'en',lang).find((n:any)=>n.raw===port)?.name||port;
  }
- const title=copy[0].replace('%s',()=>port.toUpperCase());
+ // French joins the word to a name that starts with a vowel.
+ const joined=lang==='fr'&&/^[aeiouyhàâéèêëîïôùû]/i.test(port);
+ const title=(joined?'BATAILLE D’%s':copy[0]).replace('%s',()=>port.toUpperCase());
  const records=battleArtworkRecords(b,guilds,defaults);
  // Keep the canonical English key used by the dashboard and schedule webhooks.
  const key=battleArtworkKey(b,copy===captions.en?records:[...records,lang,title,copy]);const url=`${base.replace(/\/$/,'')}/pb-art/${key}.png`;

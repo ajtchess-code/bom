@@ -120,12 +120,15 @@ export function installChannelThreads(client,redis,guildId,{env=process.env,requ
   return thread;
  }
  async function sync(message,root){
-  const anchor=await redis.get(key(message.id,'root'))||root?.id||message.id;
+  let anchor=await redis.get(key(message.id,'root'))||root?.id||message.id;
   // Only IDs are persisted. Edits after a restart still target the original thread.
-  const members=JSON.parse(await redis.get(key(anchor,'members'))||'[]');
-  if(!members.includes(message.id))members.push(message.id);
-  await redis.set(key(message.id,'root'),anchor,'EX',keep);
-  await redis.set(key(anchor,'members'),JSON.stringify(members),'EX',keep);
+  async function join(){
+   const members=JSON.parse(await redis.get(key(anchor,'members'))||'[]');
+   if(!members.includes(message.id))members.push(message.id);
+   await redis.set(key(message.id,'root'),anchor,'EX',keep);
+   await redis.set(key(anchor,'members'),JSON.stringify(members),'EX',keep);
+  }
+  await join();
   const original=source(message),before=JSON.stringify(original);
   let thread;
   for(const [lang,label] of threadLanguages){
@@ -135,7 +138,12 @@ export function installChannelThreads(client,redis,guildId,{env=process.env,requ
    // Unchanged text is already in this language, or has nothing to translate.
    const same=JSON.stringify(result)===before;
    if(same&&!saved.length)continue;
-   thread??=await openThread(message,anchor,root);if(!thread)return;
+   thread??=await openThread(message,anchor,root).catch(async e=>{
+    // The first part was deleted before it had a thread. This part then gets its own.
+    if(Number(e.code)!==10008||anchor===message.id)throw e;
+    anchor=message.id;await join();return openThread(message,anchor,message);
+   });
+   if(!thread)return;
    const parts=same?[]:chunks('**'+label+'**'+(result.content?'\n'+result.content:''));
    const ids=[];
    for(const [i,content] of parts.entries()){

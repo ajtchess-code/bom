@@ -1,6 +1,6 @@
 import { discordRequest } from "@bom/redis";
 
-import { db, many, oneOrNone } from "@bom/db";
+import { many, oneOrNone } from "@bom/db";
 const snow = /^\d{15,22}$/;
 export async function guildMembers(guildId: string) {
   const rows: any[] = [];

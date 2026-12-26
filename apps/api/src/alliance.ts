@@ -165,7 +165,7 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
     catch(e:any){
       if(e instanceof z.ZodError)return reply.code(400).send({error:'invalid_request',message:e.issues[0]?.message??'Check what you entered.'});
       const status=e.statusCode??(e.status===403?403:502);if(!e.statusCode)req.log?.warn?.({error:e.message},'alliance request failed');
-      return reply.code(status).send({error:'alliance_error',message:e.status===403?'Discord did not allow this. The bot needs Manage Roles and Kick Members, and its role must be above the guild roles.':String(e.message??e)});
+      return reply.code(status).send({error:'alliance_error',message:e.status===403?'Discord did not allow this. The bot needs Manage Roles and Kick Members, and its role must be above the guild roles.':e.statusCode||e.status?String(e.message):'Something went wrong. Try again in a moment.'});
     }
   };
   const latest=()=>many<any>(`SELECT id,action,role_id,prefix,actor_id,CASE WHEN status='RUNNING' AND updated_at<NOW()-INTERVAL '3 minutes' THEN 'FAILED' ELSE status END status,total,jsonb_array_length(removed) done,problem,created_at FROM alliance_guild_log WHERE guild_id=$1 ORDER BY created_at DESC LIMIT 12`,[guildId]);
@@ -207,7 +207,8 @@ export function registerAllianceRoutes(app:any,{guildId,requireMember,requireAdm
     if(!guild)throw fail('Only leaders and officers of this guild can change this.',403);
     return guild;
   };
-  void restoreLogos(guildId).catch(e=>app.log?.warn?.({err:e},'guild logos could not be restored'));
+  const keepLogos=()=>void restoreLogos(guildId).catch(e=>app.log?.warn?.({err:e},'guild logos could not be restored'));
+  keepLogos();const logoTimer=setInterval(keepLogos,24*3_600_000);logoTimer.unref();app.addHook?.('onClose',async()=>clearInterval(logoTimer));
   app.put('/v1/alliance/self/:roleId/invite',answer(async(req,reply)=>{
     if(!(await requireMember(req,reply))?.member)return;
     const b=z.object({invite:z.string().max(200)}).parse(req.body??{});return setInvite(guildId,await profileOf(req),userId(req),b.invite);

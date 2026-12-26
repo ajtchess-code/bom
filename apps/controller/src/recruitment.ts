@@ -39,13 +39,13 @@ function recruiter(member:any,s:any){
 }
 async function pingRecruiters(ch:any,roles:any[],reason:string){
   const ids=roles.map(r=>String(r.id));
-  if(!ids.length){console.warn('[recruitment] No recruiter roles found for ticket',ch.id);return false;}
+  if(!ids.length){console.warn('[recruitment] No recruiter roles found for ticket',ch.id);return null;}
   // Keep the actual mention in ordinary message content, independent of panel rendering.
   const blocked=roles.some(r=>r.mentionable===false)&&ch.permissionsFor?.(ch.guild?.members.me)?.has(P.MentionEveryone)===false;
   if(blocked)console.warn('[recruitment] Restricted recruiter role needs Mention Everyone permission in ticket',ch.id);
   const content=ids.map(id=>`<@&${id}>`).join(' ')+' · '+reason;
   await ch.send({content,allowedMentions:{parse:[],roles:ids}});
-  return !blocked;
+  return blocked?'silent' as const:'pinged' as const;
 }
 
 // A captain may have clicked the English application button by mistake.
@@ -53,13 +53,21 @@ async function pingRecruiters(ch:any,roles:any[],reason:string){
 function replyLanguage(app:any):Lang{
   return asLang(app.language)==='en'?asLang(app.screening?.translationLanguage):asLang(app.language);
 }
+// The alphabet does not tell these apart. Words that are also places or time zones in English (Las, EST) are left out. One word is not enough: people write "gracias" or "danke" in English too.
+const HINTS:[Lang,RegExp][]=[
+  ['es',/(?<!\p{L})(?:hola|gracias|quiero|tengo|soy|español|buenas|puedo|necesito|porque|unirme|jugar|juego|para|pero|muy|una|que|horas)(?!\p{L})/giu],
+  ['fr',/(?<!\p{L})(?:bonjour|merci|souhaite|français|rejoindre|pourquoi|je|suis|vous|nous|avec|une|pour|mais|joue|jouer|heures)(?!\p{L})/giu],
+  ['de',/(?<!\p{L})(?:hallo|danke|möchte|deutsch|beitreten|warum|ich|bin|und|nicht|mit|eine|der|das|ist|für|aber|spiele|spielen|stunden)(?!\p{L})/giu],
+];
+export function wordsOf(text:string):Lang|null{
+  const found=HINTS.map(([lang,re])=>({lang,n:new Set((text.match(re)??[]).map(w=>w.toLowerCase())).size+(lang==='es'&&/[¿¡]/.test(text)?1:0)})).sort((a,b)=>b.n-a.n);
+  return found[0]!.n>=2&&found[0]!.n>found[1]!.n?found[0]!.lang:null;
+}
 async function learnLanguage(app:any,text:string){
   if(replyLanguage(app)!=='en')return;
   const clean=text.replace(/https?:\/\/\S+|<[^>]+>|`[^`]*`/gu,' ');
   const lang=/\p{Script=Hangul}{2}/u.test(clean)?'ko':/\p{Script=Cyrillic}{3}/u.test(clean)?'ru':
-    /\p{Script=Han}{2}/u.test(clean)?'zh':/[¿¡]|\b(?:hola|gracias|quiero|tengo|español|buenas|puedo|necesito)\b/i.test(clean)?'es':
-    /\b(?:bonjour|merci|souhaite|français|rejoindre|pourquoi)\b/i.test(clean)?'fr':
-    /\b(?:hallo|danke|möchte|deutsch|beitreten|warum)\b/i.test(clean)?'de':null;
+    /\p{Script=Han}{2}/u.test(clean)?'zh':wordsOf(clean);
   if(!lang)return;
   const row=await oneOrNone<any>(`UPDATE recruitment_applications SET screening=COALESCE(screening,'{}'::jsonb)||jsonb_build_object('translationLanguage',$2::text)
     WHERE id=$1 AND language='en' AND status='RECRUITER_REVIEW' AND screening->>'translationLanguage' IS NULL RETURNING screening`,[app.id,lang]);
@@ -148,7 +156,7 @@ async function submitPartTwo(interaction:any,id:string){
   }catch(e){await ch.delete('The application was not saved').catch(()=>{});throw e;}
   // No translation, screenshot, or panel failure should hold up the first notification.
   const notified=await pingRecruiters(ch,roles,s.screenshot_required?'New application. Waiting for the hours screenshot.':'A new application is ready for you.')
-    .catch(e=>{console.warn('[recruitment] Recruiter ping failed',ch.id,e.code);return false;});
+    .catch(e=>{console.warn('[recruitment] Recruiter ping failed',ch.id,e.code);return null;})==='pinged';
   await event(id,'application.submitted',interaction.user.id,'APPLICANT','Application submitted.',{ticketChannelId:ch.id,screenshotRequired:Boolean(s.screenshot_required),language:row.language,notified});
   await interaction.editReply({content:w.sent(`${ch}`)}).catch((e:any)=>console.warn('[recruitment] Could not confirm submission',ch.id,e.code));
   if(s.screenshot_required)await ch.send(notice(`${interaction.user} · ${w.hours}`,{parse:[],users:[interaction.user.id]}));
@@ -296,7 +304,8 @@ async function sweepRecruitment(client:any){
     if(minutes&&roles.length)for(const app of await many<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND status='RECRUITER_REVIEW' AND waiting_on='RECRUITER' AND assigned_recruiter_id IS NULL AND submitted_at<=NOW()-($2::text||' minutes')::interval`,[guildId,minutes])){
       if(await recently(app.id,'reminder.unclaimed',2))continue;
       const channel=await channelOf(app);
-      if(channel&&await pingRecruiters(channel,roles,'This application is still waiting for a recruiter.').catch(()=>false)) await event(app.id,'reminder.unclaimed',null,'INTERNAL','Recruiters reminded.');
+      // A reminder that was posted counts, even if Discord did not let it ping. Otherwise it would come again every minute.
+      if(channel&&await pingRecruiters(channel,roles,'This application is still waiting for a recruiter.').catch(()=>null))await event(app.id,'reminder.unclaimed',null,'INTERNAL','Recruiters reminded.');
     }
     const hours=Math.max(0,Number(s.applicant_reminder_hours??24));
     if(hours)for(const app of await many<any>(`SELECT * FROM recruitment_applications WHERE guild_id=$1 AND status='RECRUITER_REVIEW' AND waiting_on='APPLICANT' AND updated_at<=NOW()-($2::text||' hours')::interval`,[guildId,hours])){
