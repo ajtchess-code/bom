@@ -62,7 +62,8 @@ export async function* readBackup(file, secret) {
   if (head.subarray(0, 6).toString() !== MAGIC) throw new Error("This is not a BOM backup file");
   const decipher = createDecipheriv("aes-256-gcm", derive(secret, head.subarray(6, 22)), head.subarray(22, 34));
   decipher.setAuthTag(tag);
-  const wrongKey = (e) => (/authenticate|incorrect|invalid|unexpected end/i.test(e?.message ?? "") ? new Error("The backup cannot be opened: the key is wrong or the file is damaged") : e);
+  // Damaged data fails in the unpacker (its codes, as it has many texts) or in the check at the end.
+  const wrongKey = (e) => (["Z_DATA_ERROR", "Z_BUF_ERROR", "Z_NEED_DICT"].includes(e?.code) || /authenticate/i.test(e?.message ?? "") ? new Error("The backup cannot be opened: the key is wrong or the file is damaged") : e);
   const gunzip = createGunzip(), done = pipeline(createReadStream(file, { start: 34, end: size - 17 }), decipher, gunzip);
   done.catch(() => {});
   let parts = [], have = 0, need = 4, inSize = true;

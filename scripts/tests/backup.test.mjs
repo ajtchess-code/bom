@@ -1,16 +1,34 @@
 // The nightly backup: everything comes back the same, and a damaged or foreign file is refused.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createCipheriv, randomBytes, scryptSync } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { backupDue, backupKey, listBackups, offsite, runBackup, trimOffsite, upload } from "../backup.mjs";
+import { gzipSync } from "node:zlib";
+import { backupDue, backupKey, listBackups, offsite, readBackup, runBackup, trimOffsite, upload } from "../backup.mjs";
 import { restore } from "../restore-backup.mjs";
 
 const env = { ...process.env, BACKUP_KEY: "a long test key" }, HOUR = 3_600_000;
+test("a damaged backup is called damaged, whatever the unpacker says about it", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bom-damaged-")), file = join(dir, "x.bombackup");
+  try {
+    const plain = Buffer.from(randomBytes(200_000).toString("base64")), size = Buffer.alloc(4); size.writeUInt32BE(plain.length);
+    const packed = gzipSync(Buffer.concat([size, plain, Buffer.alloc(4)])), salt = randomBytes(16), iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", scryptSync("k", salt, 32), iv), body = Buffer.concat([cipher.update(packed), cipher.final()]);
+    // It is larger than one read, so that the unpacker speaks before the check at the end.
+    const whole = Buffer.concat([Buffer.from("BOMBK1"), salt, iv, body, cipher.getAuthTag()]);
+    const read = async (bytes) => { await writeFile(file, bytes); const out = []; for await (const piece of readBackup(file, "k")) if (piece) out.push(piece); return Buffer.concat(out).toString(); };
+    assert.ok(await read(whole) === plain.toString());
+    // The first packed byte turned into one that means "too many length or distance symbols".
+    const symbols = Buffer.from(whole); symbols[34 + 10] ^= packed[10] ^ 0xfd;
+    await assert.rejects(read(symbols), /damaged/);
+    for (const at of [6, 22, 34, 44, 60, 100_000, whole.length - 20, whole.length - 1]) { const bad = Buffer.from(whole); bad[at] ^= 4; await assert.rejects(read(bad), /damaged/, `byte ${at}`); }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 test("a backup runs once a day at its hour, or later when that hour was missed", () => {
   const nine = Date.UTC(2026, 11, 26, 9, 5);
   assert.equal(backupDue({ now: nine }), true, "the first one runs at once");
