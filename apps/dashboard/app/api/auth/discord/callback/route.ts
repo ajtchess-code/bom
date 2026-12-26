@@ -61,16 +61,23 @@ export async function GET(req: NextRequest) {
   });
   // Go back to the page that asked for sign-in, such as a battle linked from Discord. The proxy still checks access to it.
   const wanted = req.cookies.get("bom_return")?.value ?? "";
-  const returnTo = /^\/dashboard(?:[/?]|$)/.test(wanted) && !/[\\\s]/.test(wanted) ? wanted : null;
+  const returnTo =
+    wanted === "/misfit"
+      ? wanted
+      : /^\/dashboard(?:[/?]|$)/.test(wanted) && !/[\\\s]/.test(wanted)
+        ? wanted
+        : null;
   const response = NextResponse.redirect(
     new URL(
-      returnTo ? returnTo : access.guestOnly
-        ? "/dashboard/recruitment"
-        : access.allianceOnly
-          ? "/dashboard/port-battles"
-          : access.pbOnly
+      returnTo
+        ? returnTo
+        : access.guestOnly
+          ? "/dashboard/recruitment"
+          : access.allianceOnly
             ? "/dashboard/port-battles"
-            : "/dashboard",
+            : access.pbOnly
+              ? "/dashboard/port-battles"
+              : "/dashboard",
       origin,
     ),
   );

@@ -1,3 +1,4 @@
+import { registerMisfitPush } from "./misfitPush.js";
 import {registerAllianceRoutes,selfServiceGuilds,selfServiceGuild} from './alliance.js';
 import {registerDonations} from './donations.js';
 import {registerRosterRoutes} from './roster.js';
@@ -150,6 +151,7 @@ async function requireAdmin(req:any,reply:any){
 
 app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!uid)return;const access=await discordAccess(uid),cfg=await oneOrNone<any>('SELECT * FROM membership_settings WHERE guild_id=$1',[guildId]),admin=await hasDashboardAdminAccess(uid),pbAccess=await getPBAccessConfig(guildId,uid);req._pbGrant=pbAccess.grant;req._pbGrantLoaded=true;req._allianceScheduler=allianceScheduling(access.roles,pbAccess.schedulerRoleId,pbAccess.grant);
  if(!access.member&&!req._pbGrant)return reply.code(403).send({error:'not_a_member'});
+ if(access.member && String(req.url).split("?")[0]==="/v1/misfit/push")return;
  const scope=dashboardRoleScope(access.roles,{...cfg,alliance_scheduler_role_id:pbAccess.schedulerRoleId},admin);if(scope==='MEMBER'&&(admin||cfg?.member_role_id||cfg?.bom2_member_role_id||cfg?.afk_role_id||cfg?.bom2_afk_role_id||cfg?.leave_member_role_ids?.length||cfg?.officer_role_ids?.length))req._pbGrant=null;
  if(scope==='GUEST'&&!req._pbGrant){req._dashboardScope={...access,guestOnly:true};const path=String(req.url).split('?')[0];if(path!=='/v1/access'&&!path.startsWith('/v1/recruitment/')&&!(path.startsWith('/v1/secret-santa')&&!path.startsWith('/v1/secret-santa/admin')))return reply.code(403).send({error:'member_or_alliance_role_required',message:'You need a configured Member or Alliance role to use this tool. Ask an Officer to check your Discord roles and the dashboard membership settings.'});return;}
  if(scope==='ALLIANCE'){req._dashboardScope={...access,allianceOnly:true,allianceScheduler:req._allianceScheduler};const path=String(req.url).split('?')[0];if(!allianceApiAllowed(path,req.method)&&!(req._allianceScheduler&&allianceSchedulerApiAllowed(path,req.method))&&!(path.startsWith('/v1/secret-santa')&&!path.startsWith('/v1/secret-santa/admin')))return reply.code(403).send({error:'alliance_dashboard_restricted'});return;}
@@ -175,6 +177,7 @@ registerWikiPortalRoutes(app,{guildId,requireMember,requireAdmin,userId});
 registerGameWiki(app,{requireMember,requireAdmin});
 registerWikiExtras(app,{guildId,requireMember,requireAdmin,userId});
 registerRoleAssignRoutes(app,{guildId,requireAdmin,userId});
+registerMisfitPush(app,guildId,userId);
 const wosbWorkspace=registerWosbWorkspaceRoutes(app,{guildId,requireMember,requireAdmin,userId,selfServiceGuild});
 const clash=registerClashRoutes(app);
 registerPbResetRoutes(app,{guildId,requireAdmin,userId});

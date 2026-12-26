@@ -1,0 +1,74 @@
+.page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at 50% 34%, #26364a, transparent 57%), #101722;
+  color: #faf5eb;
+  text-align: center;
+}
+.card {
+  width: min(100%, 360px);
+  padding: 32px 0;
+}
+.card img {
+  filter: drop-shadow(0 8px 14px #0007);
+}
+.card h1 {
+  font:
+    bold 3.25rem Georgia,
+    serif;
+  margin: 12px 0;
+  color: #ffda8e;
+}
+.card p {
+  color: #d3dce7;
+  line-height: 1.5;
+  margin: 12px 0 24px;
+}
+.card small {
+  display: block;
+  margin: 20px auto 0;
+  color: #b6c4d4;
+  line-height: 1.5;
+}
+.card .login,
+.card .toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.card .login {
+  background: #5865f2;
+  color: white;
+}
+.card .toggle {
+  justify-content: space-between;
+  background: #1d2939;
+  border: 1px solid #526072;
+  color: white;
+}
+.toggle span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.toggle span::after {
+  content: "";
+  width: 46px;
+  height: 28px;
+  border-radius: 30px;
+  background: radial-gradient(circle at 14px center, white 10px, transparent 11px), #627184;
+}
+.toggle[aria-checked="true"] span::after {
+  background: radial-gradient(circle at 32px center, #15191f 10px, transparent 11px), #ffd17a;
+}
+.toggle:disabled {
+  opacity: 0.7;
+}
