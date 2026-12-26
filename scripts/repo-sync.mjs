@@ -27,7 +27,7 @@ const PROTECTED = [
   /^\.env($|\.(?!example$))/, /^intel-relay\/\.env($|\.(?!example$))/, /^intel-relay\/(data|node_modules)(\/|$)/,
   /^node_modules\//, /^\.git\//, /^data\/(compendium|redis|backups|pb-art|wiki-v2|wiki-releases|branding)(\/|$)/,
   /^vendor\/redis(\/|$)/, /^data\/[^/]*-active\.json$/, /^build-tmp\//, /^cloudflared$/, /^cloudflare-token/,
-  /^config\/redis/, new RegExp(`^${escRe(STAGING)}/`), new RegExp(`^${escRe(BACKUP)}/`), new RegExp(`^${escRe(STATE)}$`),
+  /^config\/redis/, new RegExp(`^${escRe(STAGING)}/`), new RegExp(`^${escRe(BACKUP)}/`), /^\.prebuilt-staging\//, /^\.bom-build\.json$/, new RegExp(`^${escRe(STATE)}$`),
 ];
 const isProtected = (p) => PROTECTED.some((r) => r.test(p));
 
@@ -171,6 +171,16 @@ export async function syncFromRepo(env = process.env) {
   rmSync(STAGING, { recursive: true, force: true });
   log(`installed ${files.length} files from ${head.sha.slice(0, 7)} (${removed.length} removed); awaiting build confirmation`);
   return { changed: true, sha: head.sha };
+}
+
+/** The repository files of the installed commit, also when its build is not confirmed yet. Null on a hand-uploaded install. */
+export function sourceFiles() { return installed()?.files ?? null; }
+/** The installed commit. */
+export function installedCommit() { return installed()?.sha ?? null; }
+function installed() {
+  try { return JSON.parse(readFileSync(join(BACKUP, "pending.json"), "utf8")).nextState; } catch {}
+  const state = readState();
+  return state?.sha && state.files?.length ? state : null;
 }
 
 /** Returns true when syncFromRepo() applied a new commit that has not yet been confirmed by a build. */
