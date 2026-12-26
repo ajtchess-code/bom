@@ -11,6 +11,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (!session) redirect("/");
   const accessResponse = await internalFetch("/v1/access");
   if (accessResponse.status === 401 || accessResponse.status === 403) redirect("/?auth=member");
+  // Without an answer nobody knows what this person may see. proxy.ts normally answers before this.
+  if (accessResponse.status >= 500) throw new Error("The data service is not available");
   const access = accessResponse.ok ? await accessResponse.json() : { dashboardAdmin: false };
   const leader = Boolean(access.allianceSelf);
   if (access.guestOnly)

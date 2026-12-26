@@ -129,3 +129,12 @@ test('approved article corrections store tags as JSON',async()=>{
  const code=await source('apps/controller/src/community.ts');
  assert.match(code,/article\.content,JSON\.stringify\(article\.tags\?\?\[\]\),article\.status/);
 });
+
+test('the whole conversation of a room is kept, however long it is', async()=>{
+ process.env.DATABASE_URL??='postgresql://localhost/none';
+ const {channelHistory}=await import('../../apps/controller/dist/membership.js');
+ const all=Array.from({length:250},(_,i)=>({id:String(1000+i)})).reverse(),asked=[];
+ const channel={messages:{fetch:async({limit,before})=>{asked.push(before??null);const rest=before?all.filter(m=>BigInt(m.id)<BigInt(before)):all;return new Map(rest.slice(0,limit).map(m=>[m.id,m]));}}};
+ const got=await channelHistory(channel);
+ assert.equal(new Set(got.map(m=>m.id)).size,250);assert.deepEqual(asked,[null,'1150','1050']);
+});

@@ -32,14 +32,16 @@ export async function GET(req: NextRequest) {
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body,
     cache: "no-store",
-  });
-  if (!tokenResponse.ok) return NextResponse.redirect(new URL("/?auth=exchange", origin));
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  if (!tokenResponse?.ok) return NextResponse.redirect(new URL("/?auth=exchange", origin));
   const token: any = await tokenResponse.json();
   const userResponse = await fetch("https://discord.com/api/v10/users/@me", {
     headers: { Authorization: `Bearer ${token.access_token}` },
     cache: "no-store",
-  });
-  if (!userResponse.ok) return NextResponse.redirect(new URL("/?auth=user", origin));
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  if (!userResponse?.ok) return NextResponse.redirect(new URL("/?auth=user", origin));
   const user: any = await userResponse.json();
 
   // OAuth proves identity; the API checks BOM membership or explicit allied PB access.
@@ -49,6 +51,7 @@ export async function GET(req: NextRequest) {
       "x-discord-user-id": String(user.id),
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(20_000),
   }).catch(() => null);
   if (!checked || checked.status >= 500) return NextResponse.redirect(new URL("/?auth=service", origin));
   if (!checked.ok) return NextResponse.redirect(new URL("/?auth=member", origin));

@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { restarting } from "@/lib/restarting";
 import { configuredPublicHosts } from "@/lib/publicHost";
 export async function mapEditProxy(req: NextRequest, parts: string[] = []) {
   const method = req.method;
@@ -34,7 +35,8 @@ export async function mapEditProxy(req: NextRequest, parts: string[] = []) {
       body,
       cache: "no-store",
     },
-  );
+  ).catch(() => null);
+  if (!response) return restarting();
   return new Response(response.body, {
     status: response.status,
     headers: {

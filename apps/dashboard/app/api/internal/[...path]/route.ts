@@ -1,6 +1,7 @@
 import { forwardBody } from "@/lib/forwardBody";
 import { NextRequest } from "next/server";
 import { getSession } from "@/lib/session";
+import { restarting } from "@/lib/restarting";
 async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {
   const s = await getSession();
   if (!s) return Response.json({ error: "unauthenticated" }, { status: 401 });
@@ -23,7 +24,8 @@ async function proxy(req: NextRequest, ctx: { params: Promise<{ path: string[] }
   const rawBody = method === "GET" || method === "HEAD" ? undefined : await req.text();
   const { body, contentType } = forwardBody(method, req.headers.get("content-type"), rawBody);
   if (contentType) headers.set("content-type", contentType);
-  const up = await fetch(`${base}/v1/${path.map(encodeURIComponent).join("/")}${qs}`, { method, headers, body, cache: "no-store" });
+  const up = await fetch(`${base}/v1/${path.map(encodeURIComponent).join("/")}${qs}`, { method, headers, body, cache: "no-store" }).catch(() => null);
+  if (!up) return restarting();
   const h = new Headers(up.headers);
   h.delete("content-encoding");
   h.delete("content-length");

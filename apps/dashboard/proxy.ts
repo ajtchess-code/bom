@@ -2,6 +2,7 @@ import {allianceDashboardPath} from '@bom/shared';
 import {NextRequest,NextResponse} from 'next/server';
 import {decodeSession} from './lib/session';
 import {configuredPublicHosts,requestHost} from './lib/publicHost';
+import {restartingPage} from './lib/restarting';
 /** Paths on the public hosts that are not Compendium pages. */
 const COMPENDIUM_EXACT=['/wiki','/wiki/prep','/rankings'];
 /** Once the WoSB Wiki is live on its own domain, set PUBLIC_WIKI_REDIRECT=https://wosbwiki.org and wiki pages here redirect there. */
@@ -37,8 +38,10 @@ export async function proxy(req:NextRequest){
  try{
   r=await fetch(`${process.env.INTERNAL_API_URL??'http://127.0.0.1:4100'}/v1/access`,{headers:{'x-internal-token':process.env.INTERNAL_API_TOKEN??'','x-discord-user-id':session.id},cache:'no-store',signal:AbortSignal.timeout(8000)});
  }catch{
-  return new NextResponse('Service temporarily unavailable. Please refresh in a moment.',{status:503,headers:{'content-type':'text/plain; charset=utf-8'}});
+  return restartingPage();
  }
+ // Trouble on our side says nothing about the membership.
+ if(r.status>=500)return restartingPage();
  if(!r.ok)return NextResponse.redirect(new URL('/?auth=member',req.url));
  const access=await r.json();
  if(!access.guestOnly&&req.nextUrl.pathname.replace(/\/$/,'')==='/dashboard/alliance')return access.allianceSelf?NextResponse.next():NextResponse.redirect(new URL('/dashboard/port-battles',req.url));

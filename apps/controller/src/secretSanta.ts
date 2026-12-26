@@ -287,8 +287,9 @@ export async function publishSecretSantaPanel(client: Client, eventId: string, o
       const existing = await channel.messages.fetch(event.message_id);
       await existing.edit({ flags: MessageFlags.IsComponentsV2, components, allowedMentions: { parse: [] } });
       return true;
-    } catch {
-      // Message was deleted or uneditable; post a fresh panel below.
+    } catch (err: any) {
+      // Only a deleted message, or one from another bot, is replaced. Anything else would leave two panels.
+      if (![10008, 50005].includes(Number(err?.code))) throw err;
     }
   }
   const sent = await channel.send({ flags: MessageFlags.IsComponentsV2, components, allowedMentions: { parse: [] } });
