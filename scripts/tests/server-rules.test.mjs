@@ -52,3 +52,21 @@ test('if Discord refuses the fold-out part, the rules are written out, and not t
   const t=setup({refuse:true});await t.run();assert.match(JSON.stringify(t.messages.get('m1').body),/\*\*1\. Rule 1\*\*\\nShort\\nLong text/);
   const before=t.log.length;await t.run();assert.equal(t.log.length,before);
 });
+
+test('the six BOM rules preload only in a new editor and fit one Discord post',async()=>{
+  const {BOM_RULES,initialRuleDraft,RULE_LIMITS}=await import('../../packages/shared/dist/serverRules.js');
+  const empty={title:'Server Rules',intro:'',rules:[],revision:1,posted:false};
+  const draft=initialRuleDraft(empty);
+  assert.equal(empty.rules.length,0);
+  assert.equal(draft.rules.length,6);
+  for(const r of BOM_RULES){
+    for(const key of ['title','summary','details'])assert.ok(r[key].length>0 && r[key].length<=RULE_LIMITS[key],r.title+' '+key);
+  }
+  for(const plain of [true,false]){
+    const pages=rulesMessages(draft,plain);
+    assert.equal(pages.length,1);
+    assert.match(JSON.stringify(pages),/guacamole/);
+    assert.match(JSON.stringify(pages),/#Hall-of-Salt/);
+  }
+  for(const saved of [{...empty,posted:true},{...empty,revision:2},{...empty,rules:[full(1)]}])assert.equal(initialRuleDraft(saved),saved);
+});

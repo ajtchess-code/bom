@@ -2,7 +2,7 @@ import {db,oneOrNone} from './index.js';
 /** What hosting costs, the day of the next bill, and the donations (in US dollars) that are still on hand. */
 export async function hostingRow(guildId:string):Promise<any>{
   await db.query(`INSERT INTO hosting_settings(guild_id,paid_until) VALUES($1,(date_trunc('month',now() AT TIME ZONE 'America/Chicago')+interval '1 month')::date) ON CONFLICT DO NOTHING`,[guildId]);
-  return oneOrNone<any>(`SELECT s.*,to_char(s.paid_until,'YYYY-MM-DD') paid_until,s.monthly_cost::float cost,
+  return oneOrNone<any>(`SELECT s.*,to_char(s.manual_until,'YYYY-MM-DD') manual_until,to_char(s.paid_until,'YYYY-MM-DD') paid_until,s.monthly_cost::float cost,
     ((SELECT COALESCE(sum(amount),0) FROM donations WHERE guild_id=$1 AND status='COUNTED' AND currency='USD')-(SELECT COALESCE(sum(from_donations),0) FROM hosting_payments WHERE guild_id=$1))::float balance
     FROM hosting_settings s WHERE guild_id=$1`,[guildId]);
 }

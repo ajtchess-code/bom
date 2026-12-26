@@ -32,3 +32,41 @@ export function rulesMessages({title,intro,rules}:RulesPanel,plain=false){
   pages.push(parts);
   return pages.map(components=>[{type:17,accent_color:0xd9a441,components}]);
 }
+
+/** Editable starting point. Only Save and post sends these rules to Discord. */
+export const BOM_RULES:ServerRule[]=[
+  {
+    title:"Don’t be a dick",
+    summary:"Banter is welcome. Know when to stop and take responsibility when you cross the line.",
+    details:"We give each other a hard time here. If someone asks you to knock it off, knock it off. If a crewmate makes a bad call, tell them what went wrong and how to fix it. Nobody needs ten people piling on while they’re trying to learn."
+  },
+  {
+    title:"Don’t grief other guilds",
+    summary:"Leave other guilds’ signup sheets, Discord servers and events alone.",
+    details:"Fight them as hard as you like on the water. Fake signups, changing someone else’s roster, flooding their channels or jumping into their voice chat to disrupt a fight are out of bounds. That goes for allies, rivals and the guild that just sank you."
+  },
+  {
+    title:"Give active fights the channel",
+    summary:"Move side conversations to another voice channel or grab a ship and go help.",
+    details:"If someone starts calling targets or asking for backup, pause the story so the crew can hear. Take the conversation to another channel if you want to keep talking. Better yet, ask where they need you and sail over."
+  },
+  {
+    title:"Earn your port battle spot",
+    summary:"Sign up in advance and help with the tension fight. Showing up at battle time guarantees nothing.",
+    details:"A port battle starts with the work it takes to open it. Help build or defend tension, put your name on the signup sheet and check your assignment. If your plans change, update your signup so the fleet can fill the spot. A last-minute arrival doesn’t bump someone who helped get us there."
+  },
+  {
+    title:"Keep port battle callouts short",
+    summary:"Let the fleet commander finish. Give useful information quickly and mute background noise.",
+    details:"Say what you see, where it is and what you need. “Two pushing left, need help” gives the fleet something to act on. Once the call is heard, clear the mic. If you spill guacamole on your keyboard, mute yourself and save the incident report for after the battle."
+  },
+  {
+    title:"Keep chat PvP out of general",
+    summary:"Take salty screenshots and trash talk to #Hall-of-Salt inside our Discord.",
+    details:"You wear the BOM tag in public. If someone tries to bait you in general chat, let them have the last word. Bring the screenshot to #Hall-of-Salt if the crew would get a laugh out of it. Keep it in-house and leave the other player alone."
+  }
+];
+
+export function initialRuleDraft<T extends {rules:ServerRule[];revision:number;posted:boolean}>(saved:T){
+  return saved.revision===1&&!saved.posted&&!saved.rules.length?{...saved,rules:BOM_RULES}:saved;
+}

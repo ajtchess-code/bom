@@ -45,15 +45,15 @@ test('only the listed channels are used',()=>{
  assert.deepEqual([...threadChannels({})],['1567263533140287519','1279461757781413988']);
  assert.equal(threadChannels({MISFIT_THREAD_CHANNEL_IDS:''}).size,0);
 });
-function fixture({fail=0}={}){
- const handlers={},store=new Map(),posts=new Map();let next=0,threads=0,deleted=0,down=fail;
+function fixture({fail=0,env={},store=new Map(),opened=new Map()}={}){
+ const handlers={},posts=new Map();let next=0,threads=0,deleted=0,down=fail;
  const thread={ownerId:'1',isThread:()=>true,send:async b=>{const id='t'+ ++next;const m={id,...b,edit:async v=>{Object.assign(m,v);return m;}};posts.set(id,m);return m;},
   messages:{fetch:async id=>posts.get(id),delete:async id=>posts.delete(id)},delete:async()=>{deleted++;}};
- const client={user:{id:'1'},channels:{fetch:async()=>threads?thread:null},on:(name,run)=>{handlers[name]=run;}};
+ const client={user:{id:'1'},channels:{fetch:async id=>opened.get(id)??null},on:(name,run)=>{handlers[name]=run;}};
  const redis={get:async k=>store.get(k)??null,set:async(k,v)=>store.set(k,v)};
  const request=async(url,o)=>{if(down-->0)return {ok:false};const lang=o.headers['X-Languages'];return {ok:true,json:async()=>({[lang]:lang==='en'?o.body:'['+lang+'] '+o.body})};};
- const service=installChannelThreads(client,redis,'9',{env:{MISFIT_LOCAL_TOKEN:'t',MISFIT_LOCAL_PORT:'1',MISFIT_THREAD_CHANNEL_IDS:'100000000000000001'},request,wait:async()=>{}});
- const message=o=>({id:'77',guildId:'9',channelId:'100000000000000001',author:{id:'5',bot:false},content:'Hello crew',embeds:[],components:[],startThread:async()=>{threads++;return thread;},...o});
+ const service=installChannelThreads(client,redis,'9',{env:{MISFIT_LOCAL_TOKEN:'t',MISFIT_LOCAL_PORT:'1',MISFIT_THREAD_CHANNEL_IDS:'100000000000000001',...env},request,wait:async()=>{}});
+ const message=o=>({id:'77',guildId:'9',channelId:'100000000000000001',author:{id:'5',bot:false},content:'Hello crew',embeds:[],components:[],async startThread(){threads++;opened.set(this.id,thread);return thread;},...o});
  return {handlers,posts,service,message,get threads(){return threads;},get deleted(){return deleted;}};
 }
 test('a message gets one thread with every other language, and edits update it',async()=>{
@@ -77,4 +77,47 @@ test('bot announcements are copied with their cards, while other channels, threa
  await f.service.idle();
  const card=f.posts.get('t1').embeds[0];
  assert.equal(card.title,'[ko] Patch');assert.equal(card.color,5);assert.equal(card.fields[0].name,'[ko] Speed');assert.equal(card.fields[0].value,'10');
+});
+
+test('multipart news uses one thread and keeps each part editable across restarts',async()=>{
+ const store=new Map(),opened=new Map(),f=fixture({store,opened});
+ const a=f.message({channel:{type:5},createdTimestamp:1000}),b=f.message({id:'78',channel:{type:5},createdTimestamp:9000,content:'Meet at Aruba'});
+ f.handlers.messageCreate(a);f.handlers.messageCreate(b);
+ await f.service.idle();
+ assert.equal(f.threads,1);
+ assert.equal(f.posts.size,8);
+ assert.equal([...f.posts.values()].filter(p=>p.content.includes('Meet at Aruba')).length,4);
+ assert.ok(!JSON.stringify([...store]).includes('Aruba'));
+ const restarted=fixture({store,opened});
+ restarted.handlers.messageUpdate(b,{...b,content:'Meet at Laguna'});
+ await restarted.service.idle();
+ assert.equal(restarted.threads,0);
+ assert.equal(f.posts.size,8);
+ assert.equal([...f.posts.values()].filter(p=>p.content.includes('Laguna')).length,4);
+ restarted.handlers.messageDelete(a);await restarted.service.idle();
+ assert.equal(f.deleted,0);assert.equal(f.posts.size,4);
+ assert.ok([...f.posts.values()].every(p=>p.content.includes('Laguna')));
+ restarted.handlers.messageDelete(b);await restarted.service.idle();
+ assert.equal(f.deleted,1);
+});
+test('news grouping isolates authors, time gaps, new headings and ordinary short posts',async()=>{
+ for(const [first,second,count,env] of [
+  [{},{},2],
+  [{channel:{name:'bom-news'}},{channel:{name:'bom-news'}},1],
+  [{},{},1,{MISFIT_NEWS_CHANNEL_IDS:'100000000000000001'}],
+  [{content:'A'.repeat(1980)},{},1],
+  [{content:'Part 1/2 fleet'},{content:'Part 2/2 instructions'},1],
+  [{},{channel:{type:5},author:{id:'6'}},2],
+  [{},{channel:{type:5},createdTimestamp:47000},2],
+  [{},{channel:{type:5},content:'# New announcement'},2],
+  [{},{channel:{type:5},reference:{messageId:'other'}},2],
+  [{},{channel:{type:5}},2,{MISFIT_NEWS_WINDOW_SECONDS:'0'}],
+  [{webhookId:'a'},{channel:{type:5},webhookId:'b'},2],
+ ]){
+  const f=fixture({env});
+  f.handlers.messageCreate(f.message({createdTimestamp:1000,...first}));
+  f.handlers.messageCreate(f.message({id:'78',createdTimestamp:2000,...second}));
+  await f.service.idle();
+  assert.equal(f.threads,count,JSON.stringify(second));
+ }
 });

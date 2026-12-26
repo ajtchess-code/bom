@@ -57,7 +57,7 @@ export async function linksData(guildId:string):Promise<LinksData>{
     const name=d.user_id?`<@${d.user_id}>`:clean(d.shown_name||publicName(d.donor_name)),key=name.toLowerCase(),t=totals.get(key)??{name,total:0};
     t.total=Math.round((t.total+d.amount)*100)/100;totals.set(key,t);
   }
-  return {allies:invites.map(i=>({tag:i.tag,name:i.invite_name,invite:`https://discord.gg/${i.invite_code}`,emoji:i.emoji})),hosting:hostingState(s.paid_until,s.cost,s.balance),donors:[...totals.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name))};
+  return {allies:invites.map(i=>({tag:i.tag,name:i.invite_name,invite:`https://discord.gg/${i.invite_code}`,emoji:i.emoji})),hosting:hostingState(s.paid_until,s.cost,s.balance,new Date(),s.manual_until),donors:[...totals.values()].sort((a,b)=>b.total-a.total||a.name.localeCompare(b.name))};
 }
 /** Names are written by other people, so they must not format the message or ping. */
 const clean=(name:string)=>name.replace(/[\\*_~`|<>\[\]()#@]/g,'').trim()||'Anonymous';

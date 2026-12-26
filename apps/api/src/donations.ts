@@ -72,10 +72,17 @@ export function registerDonations(app:any,{guildId,requireAdmin,userId}:{guildId
       if(e.statusCode)return reply.code(e.statusCode).send({error:'donations_error',message:e.message});throw e;}
   };
   const view=async(req:any)=>{
-    const s=await settleHosting(guildId,centralDate(),nextMonth),state=hostingState(s.paid_until,s.cost,s.balance),donations=await many<any>(`SELECT id,source,donor_name,shown_name,user_id,amount::float amount,currency,note,donated_at,status FROM donations WHERE guild_id=$1 ORDER BY (status='PENDING') DESC,donated_at DESC LIMIT 500`,[guildId]);
+    const s=await settleHosting(guildId,centralDate(),nextMonth),state=hostingState(s.paid_until,s.cost,s.balance,new Date(),s.manual_until),donations=await many<any>(`SELECT id,source,donor_name,shown_name,user_id,amount::float amount,currency,note,donated_at,status FROM donations WHERE guild_id=$1 ORDER BY (status='PENDING') DESC,donated_at DESC LIMIT 500`,[guildId]);
     return {state,donations,approver:s.approver_id,me:userId(req),paypal:s.paypal_client_id?{app:'…'+String(s.paypal_client_id).slice(-6),from:s.paypal_from,checkedAt:s.paypal_checked_at,error:s.paypal_error}:null};
   };
   app.get('/v1/donations',admin(view));
+  app.put('/v1/donations/hosting-days',admin(async req=>{
+    const {days}=z.object({days:z.number().int().min(0).max(36500).nullable()}).parse(req.body);
+    await hostingRow(guildId);
+    await db.query(`UPDATE hosting_settings SET manual_until=$2::date+$3::integer,updated_by=$4,updated_at=now()
+      WHERE guild_id=$1`,[guildId,centralDate(),days,userId(req)]);
+    return view(req);
+  }));
   app.put('/v1/donations/settings',admin(async req=>{
     const b=z.object({cost:amount,paidUntil:day}).parse(req.body??{});await hostingRow(guildId);
     await db.query('UPDATE hosting_settings SET monthly_cost=$2,paid_until=$3,updated_by=$4,updated_at=now() WHERE guild_id=$1',[guildId,b.cost,b.paidUntil,userId(req)]);return view(req);

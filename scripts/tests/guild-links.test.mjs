@@ -68,3 +68,15 @@ test('the embed that is there now becomes the panel, without a second message', 
     assert.deepEqual(s.log, refuses ? ['send', 'delete'] : ['edit']); assert.equal(s.messages.size, 1);
   }
 });
+
+test('exact hosting days count down on Central dates across DST and stop at zero',()=>{
+  const manual=now=>hostingState('2027-04-01',19,38,new Date(now),'2027-03-15');
+  assert.equal(manual('2027-03-14T05:59:00Z').days,2);
+  assert.equal(manual('2027-03-14T06:00:00Z').days,1);
+  assert.equal(manual('2027-03-15T05:00:00Z').days,0);
+  assert.equal(manual('2027-03-16T05:00:00Z').days,0);
+  const h=manual('2027-03-14T06:00:00Z');
+  assert.equal(h.balance,38);
+  assert.equal(h.paidUntil,'2027-04-01');
+  assert.match(JSON.stringify(guildLinksMessage({allies:[],hosting:h,donors:[]})),/1 day of hosting left/);
+});

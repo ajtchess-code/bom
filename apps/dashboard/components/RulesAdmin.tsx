@@ -1,7 +1,7 @@
 "use client";
 // Admin: the server rules. The preview is built from the same parts that the bot posts.
 import { useMemo, useState } from "react";
-import { RULE_LIMITS as L, rulesMessages, type ServerRule } from "@bom/shared";
+import { BOM_RULES, initialRuleDraft, RULE_LIMITS as L, rulesMessages, type ServerRule } from "@bom/shared";
 import DiscordMessages from "./DiscordMessages";
 import s from "./RulesAdmin.module.css";
 
@@ -9,7 +9,7 @@ type Data = { title: string; intro: string; rules: ServerRule[]; channelId: stri
 type Channel = { id: string; name: string };
 
 export default function RulesAdmin({ initial, channels }: { initial: Data; channels: Channel[] }) {
-  const [data, setData] = useState(initial), [open, setOpen] = useState(initial.rules.length ? -1 : 0);
+  const [data, setData] = useState(() => initialRuleDraft(initial)), [open, setOpen] = useState(-1);
   const [busy, setBusy] = useState(false), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState(JSON.stringify(initial));
   const changed = JSON.stringify(data) !== saved;
@@ -58,6 +58,7 @@ export default function RulesAdmin({ initial, channels }: { initial: Data; chann
           </div>
           <label>Introduction (optional)<textarea rows={2} value={data.intro} maxLength={L.intro} onChange={(e) => change({ intro: e.target.value })} /></label>
 
+          {changed && data.rules === BOM_RULES && <p>The six BOM rules are ready to review. Choose Save and post to publish them.</p>}
           <ol className={s.rules}>
             {data.rules.map((r, i) => (
               <li key={i}>
@@ -83,6 +84,12 @@ export default function RulesAdmin({ initial, channels }: { initial: Data; chann
           </ol>
           <button type="button" className="outlineButton" disabled={data.rules.length >= L.rules} onClick={() => { change({ rules: [...data.rules, { title: "", summary: "", details: "" }] }); setOpen(data.rules.length); }}>Add rule</button>
 
+          <button type="button" className="outlineButton" disabled={busy || JSON.stringify(data.rules) === JSON.stringify(BOM_RULES)} onClick={() => {
+            if (data.rules.length && !window.confirm("Replace this draft with the six BOM rules? Your saved rules stay unchanged until you save and post.")) return;
+            change({ rules: BOM_RULES });
+            setOpen(-1);
+            setNote(null);
+          }}>Load BOM rules</button>
           {note && <p role="status" className={note.ok ? s.ok : s.problem}>{note.text}</p>}
           <div className={s.save}>
             <button type="button" className="goldButton" disabled={busy || !changed || missing >= 0} onClick={() => void save()}>{busy ? "Saving" : "Save and post"}</button>

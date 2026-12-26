@@ -24,3 +24,42 @@ test('invites are recognized in every usual form', () => {
   for (const t of ['https://discord.gg/abc-1', 'discord.gg/abc-1', 'https://discord.com/invite/abc-1/', ' https://www.discord.gg/abc-1?event=1 ']) assert.equal(inviteCode(t), 'abc-1');
   for (const t of ['https://evil.test/discord.gg/abc', 'discord.gg/', 'abc', 'https://discord.com/channels/1/2']) assert.equal(inviteCode(t), null);
 });
+
+test('only admins can set exact hosting days and clearing restores donation coverage',async()=>{
+  const {PGlite}=await import('@electric-sql/pglite'),{default:Fastify}=await import('fastify');
+  const {readFile}=await import('node:fs/promises'),{stripTypeScriptTypes}=await import('node:module');
+  const {z}=await import('zod'),shared=await import('../../packages/shared/dist/index.js');
+  const pg=new PGlite(),app=Fastify();
+  const read=path=>readFile(new URL('../../'+path,import.meta.url),'utf8');
+  const db={query:(s,a)=>pg.query(s,a)},many=async(s,a)=>(await pg.query(s,a)).rows;
+  const load=async(path,deps,names)=>{
+    const src=stripTypeScriptTypes(await read(path)).replace(/^import .*;\n/gm,'').replace(/export /g,'');
+    return Function(...Object.keys(deps),src+';return {'+names+'};')(...Object.values(deps));
+  };
+  try{
+    await pg.exec(await read('packages/db/migrations/196_alliance_profiles_donations.sql'));
+    await pg.exec(await read('packages/db/migrations/198_hosting_countdown.sql'));
+    const hosting=await load('packages/db/src/hosting.ts',{db,oneOrNone:async(s,a)=>(await many(s,a))[0]},'hostingRow,settleHosting');
+    const {centralDate,hostingState,nextMonth}=shared;
+    const {registerDonations}=await load('apps/api/src/donations.ts',{...hosting,z,db,many,centralDate,hostingState,nextMonth},'registerDonations');
+    let admin=false;
+    registerDonations(app,{guildId:'g',userId:()=>'me',requireAdmin:async(_,reply)=>{if(admin)return true;reply.code(403).send({});return false;}});
+    await pg.exec("INSERT INTO donations(id,guild_id,source,donor_name,amount,currency,donated_at,status) VALUES(gen_random_uuid(),'g','MANUAL','Donor',38,'USD',now(),'COUNTED')");
+    const put=days=>app.inject({method:'PUT',url:'/v1/donations/hosting-days',payload:{days}});
+    assert.equal((await put(3)).statusCode,403);
+    admin=true;
+    for(const invalid of [-1,0.5,36501,'3'])assert.equal((await put(invalid)).statusCode,400);
+    const initial=(await app.inject('/v1/donations')).json().state;
+    for(const days of [3,0,123]){
+      const result=await put(days);
+      assert.equal(result.statusCode,200,result.body);
+      const {state}=result.json();
+      assert.equal(state.days,days);
+      assert.equal(state.manual,true);
+      assert.equal(state.balance,38);
+      assert.equal(state.paidUntil,initial.paidUntil);
+    }
+    assert.deepEqual((await put(null)).json().state,initial);
+    assert.equal((await many('SELECT * FROM hosting_payments')).length,0);
+  } finally {await app.close();await pg.close();}
+});

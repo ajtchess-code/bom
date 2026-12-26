@@ -11,6 +11,7 @@ const when = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month:
 
 export default function DonationsAdmin({ initial }: { initial: Data }) {
   const [data, setData] = useState(initial), [busy, setBusy] = useState(""), [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [days, setDays] = useState(String(initial.state.days));
   const [cost, setCost] = useState(String(initial.state.cost)), [until, setUntil] = useState(initial.state.paidUntil);
   const [add, setAdd] = useState({ name: "", userId: "", amount: "", date: centralDate(), note: "" });
   const [edit, setEdit] = useState<{ id: string; name: string; amount: string } | null>(null);
@@ -25,6 +26,7 @@ export default function DonationsAdmin({ initial }: { initial: Data }) {
       const b = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(b.message ?? "That did not work. Try again.");
       setData(b);
+      setDays(String(b.state.days));
       setCost(String(b.state.cost));
       setUntil(b.state.paidUntil);
       setNote({ ok: true, text: typeof text === "string" ? text : text(b) });
@@ -57,6 +59,15 @@ export default function DonationsAdmin({ initial }: { initial: Data }) {
             <div className={s.bar} aria-hidden><i style={{ width: `${Math.min(100, (h.days / 90) * 100)}%` }} /></div>
           </div>
         </div>
+        <form className={s.fields} onSubmit={(e) => {
+          e.preventDefault();
+          void send("days", "PUT", "/hosting-days", { days: Number(days) }, "Hosting countdown updated.");
+        }}>
+          <label>Exact days of hosting left<input type="number" required min="0" max="36500" step="1" value={days} onChange={(e) => setDays(e.target.value)} /></label>
+          <button className="primaryButton" disabled={Boolean(busy) || !days || (h.manual && Number(days) === h.days)}>Set days</button>
+          {h.manual && <button type="button" className="outlineButton" disabled={Boolean(busy)} onClick={() => void send("days", "PUT", "/hosting-days", { days: null }, "Automatic calculation restored.")}>Use automatic calculation</button>}
+        </form>
+        <p className={s.quiet}>{h.manual ? "Manual countdown active." : "Calculated from the next bill and donations."} Setting days changes the dashboard and Discord countdown. It drops at midnight Central and stays independent of donations and bills until you switch back.</p>
         <form className={s.fields} onSubmit={(e) => { e.preventDefault(); void send("settings", "PUT", "/settings", { cost, paidUntil: until }, "Saved."); }}>
           <label>Cost per month (USD)<input type="number" min="0.01" step="0.01" required value={cost} onChange={(e) => setCost(e.target.value)} /></label>
           <label>Next bill on<input type="date" required value={until} onChange={(e) => setUntil(e.target.value)} /></label>
