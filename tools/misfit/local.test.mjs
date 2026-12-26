@@ -79,13 +79,13 @@ test('live speech overtakes typed messages, including one already being translat
  const order=[];
  const infer=async(audio,targets,cancel,spoken)=>{order.push('voice '+spoken);return {ko:'가'};};
  infer.text=async(line,lang,cancel,pause)=>{
-  for(const part of line.split('|')){await pause();order.push(part);await new Promise(resolve=>setTimeout(resolve,60));}
+  for(const part of line.split('|')){await pause();order.push(part);await new Promise(resolve=>setTimeout(resolve,250));}
   return {[lang]:'done'};
  };
  const server=service('order-key',{stage:'ready',infer});
  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
  const post=(path,body,extra={})=>fetch('http://127.0.0.1:'+server.address().port+path,{method:'POST',body,headers:{Authorization:'Bearer order-key','X-Languages':'ko',...extra}});
- const first=post('/text','one|two');await new Promise(resolve=>setTimeout(resolve,20));
+ const first=post('/text','one|two');while(!order.length)await new Promise(resolve=>setTimeout(resolve,5));
  const second=post('/text','three');await new Promise(resolve=>setTimeout(resolve,10));
  const voice=post('/phrase',Buffer.alloc(32000,3),{'X-Spoken-Language':'en,ko'});
  for(const response of await Promise.all([first,second,voice]))assert.equal(response.status,200);

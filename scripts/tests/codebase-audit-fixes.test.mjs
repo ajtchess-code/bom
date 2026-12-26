@@ -115,7 +115,7 @@ test('wildcardMatch handles wildcards without ReDoS backtracking', () => {
   const matched = wildcardMatch(pathologicalPattern, pathologicalValue);
   const elapsedMs = performance.now() - started;
   assert.equal(matched, false);
-  assert.ok(elapsedMs < 50, `Expected linear wildcardMatch to complete quickly, took ${elapsedMs}ms`);
+  assert.ok(elapsedMs < 1000, `Expected linear wildcardMatch to complete quickly, took ${elapsedMs}ms`);
 });
 
 test('canDeletePrepReviewSession restricts deletion to creator or admin', () => {

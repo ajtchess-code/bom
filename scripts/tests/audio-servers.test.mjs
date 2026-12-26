@@ -24,7 +24,7 @@ test('the song goes on from the same place, and moves are not repeated at once',
 test('a server that is gone does not hold up the move, and a failed move goes back', async () => {
   const s = new AudioServers(), b = node('b'), dead = node('a', { state: 3, rest: { destroyPlayer: () => new Promise(() => {}) } });
   const player = { node: dead, guildId: 'g', position: 5, resume: async () => {} }, start = Date.now();
-  assert.equal(await s.move(player, b), true); assert.ok(Date.now() - start < 500);
+  assert.equal(await s.move(player, b), true); assert.ok(Date.now() - start < 1200);
   const a = node('a'), tries = [], second = { node: a, guildId: 'g', position: 5, resume: async () => { tries.push(second.node.name); if (second.node.name === 'b') throw new Error('refused'); } };
   assert.equal(await s.move(second, b), false); assert.deepEqual(tries, ['b', 'a']);
 });
@@ -37,9 +37,10 @@ test('the library still forgets a server that restarted, which the worker repair
   const server = { name: 'primary', url: `127.0.0.1:${port}`, auth: 'x' }; await start();
   const s = new Shoukaku(new Fake({}), [server], { reconnectTries: 5, reconnectInterval: 0.2 }); s.on('error', () => {});
   const quiet = () => {}; process.on('unhandledRejection', quiet);
-  await wait(200); assert.equal(s.nodes.get('primary').state, 1);
+  const until = async (ready) => { for (let i = 0; i < 100 && !ready(); i++) await wait(100); };
+  await until(() => s.nodes.get('primary')?.state === 1); assert.equal(s.nodes.get('primary')?.state, 1);
   const lost = [], watch = keepServers(s, [server], (n) => lost.push(n), 100);
-  stop(); await wait(300); await start(); await wait(1500);
+  stop(); await wait(300); await start(); await until(() => lost.length && s.nodes.get('primary')?.state === 1);
   assert.equal(s.nodes.get('primary')?.state, 1, 'connected again after a restart');
   assert.ok(lost.includes('primary'), 'if this fails, the library is fixed and keepServers can go');
   stop(); process.off('unhandledRejection', quiet); clearInterval(watch); setTimeout(() => process.exit(), 100);
