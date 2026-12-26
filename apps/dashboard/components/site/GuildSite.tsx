@@ -1,12 +1,10 @@
 // bandofmisfits.org: the guild's public page.
 import CoastScene from "./CoastScene";
-import ClashDivision, { type ClashData } from "./ClashDivision";
-import type { DivisionArt } from "@/lib/siteArt";
 import styles from "./GuildSite.module.css";
 
-type Props = { discordUrl: string; memberUrl: string; wikiUrl: string; prepUrl: string; clash: ClashData | null; art: DivisionArt };
+type Props = { discordUrl: string; memberUrl: string; wikiUrl: string; prepUrl: string };
 
-export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, clash, art }: Props) {
+export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl }: Props) {
   return (
     <div className={styles.site}>
       <header className={styles.bar}>
@@ -16,7 +14,6 @@ export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, cla
         </a>
         <nav aria-label="Page">
           <a href="#sea">World of Sea Battle</a>
-          <a href="#clash">Clash of Clans</a>
           <a href="/rankings">Rankings</a>
           <a href={wikiUrl}>Wiki</a>
         </nav>
@@ -27,10 +24,10 @@ export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, cla
         <CoastScene className={styles.coast} label="A night coastline: a pirate flagship at sea, a walled village on the headland, and more ships beyond it" />
         <div className={styles.heroText}>
           <h1>Band of Misfits</h1>
-          <p>One crew, two games. We fight port battles in World of Sea Battle and go to war in Clash of Clans.</p>
+          <p>One crew. We fight port battles in World of Sea Battle, plan them together and sail as a fleet.</p>
           <div className={styles.actions}>
             <a className={styles.primary} href={discordUrl || "#join"}>{discordUrl ? "Join our Discord" : "How to join"}</a>
-            <a className={styles.secondary} href="#sea">See what we play</a>
+            <a className={styles.secondary} href="#sea">See what we do</a>
           </div>
         </div>
       </section>
@@ -40,7 +37,7 @@ export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, cla
           <div className={styles.seaArt} role="img" aria-label="Warships attacking a harbor fortress at sunset" />
           <div className={styles.seaText}>
             <h2>World of Sea Battle</h2>
-            <p className={styles.lead}>This is our main game, and the fleet is the heart of the guild.</p>
+            <p className={styles.lead}>The fleet is the heart of the guild.</p>
             <dl>
               <div><dt>Port battles</dt><dd>Sign up for a battle, bring a ship you own and get a place in the line. Officers set the roster before we sail.</dd></div>
               <div><dt>Real preparation</dt><dd>We plan on the actual port maps, share tested builds and go over the recording afterwards.</dd></div>
@@ -53,16 +50,14 @@ export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, cla
           </div>
         </section>
 
-        <ClashDivision data={clash} art={{ banner: art.clashBanner, bannerTall: art.clashBannerTall, backdrop: art.clashBackdrop }} />
-
         <section className={styles.join} id="join">
           <img src="/branding/defaults/crest.webp" alt="Band of Misfits crest" width={300} height={300} loading="lazy" />
           <div>
             <h2>Come aboard</h2>
             <ol>
-              <li><b>Join the Discord.</b> Both divisions share one server.{discordUrl ? "" : " Any member can send you an invite."}</li>
+              <li><b>Join the Discord.</b> That is where the guild meets.{discordUrl ? "" : " Any member can send you an invite."}</li>
               <li><b>Send an application.</b> Type /apply in the server and answer a few questions.</li>
-              <li><b>Meet an officer.</b> They'll get you into the right division and answer your questions.</li>
+              <li><b>Meet an officer.</b> They'll set up your roles and answer your questions.</li>
             </ol>
             {discordUrl && (
               <div className={styles.actions}>
@@ -77,8 +72,7 @@ export default function GuildSite({ discordUrl, memberUrl, wikiUrl, prepUrl, cla
         <p>© Band of Misfits</p>
         <nav aria-label="Footer"><a href={wikiUrl}>WoSB Wiki</a><a href={prepUrl}>Battle planner</a><a href={memberUrl}>Member login</a></nav>
         <small>
-          An independent player guild. Not affiliated with or endorsed by the makers of World of Sea Battle or Clash of Clans. This material is unofficial and
-          is not endorsed by Supercell. For more information see <a href="https://www.supercell.com/fan-content-policy">Supercell's Fan Content Policy</a>.
+          An independent player guild. Not affiliated with or endorsed by the makers of World of Sea Battle.
         </small>
       </footer>
     </div>
