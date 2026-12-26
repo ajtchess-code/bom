@@ -4,7 +4,7 @@ import {z} from 'zod';
 import {getAlliedGrant} from './pbAllies.js';
 import {bomReserveBlock} from './pbBomReserve.js';
 import {isPbRole} from '@bom/shared';
-const uuid=z.string().uuid(),snow=z.string().regex(/^\d{15,22}$/);
+const uuid=z.guid(),snow=z.string().regex(/^\d{15,22}$/);
 /** Move battles whose start time passed 60+ minutes ago off the active signup sheet into Finished (awaiting winner/AAR). */
 export async function retireExpiredPortBattles(guildId:string):Promise<number>{
  const r=await db.query(

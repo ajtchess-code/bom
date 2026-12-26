@@ -161,7 +161,7 @@ let zodVersion = null;
 try {
   zodVersion = JSON.parse(readFileSync("node_modules/zod/package.json", "utf8")).version;
 } catch {}
-const wrongZodVersion = zodVersion !== "3.25.76";
+const wrongZodVersion = zodVersion !== "4.6.7";
 
 let wantedNextVersion = null;
 try {
@@ -196,7 +196,7 @@ if (!existsSync("node_modules") || missingModules.length || wrongZodVersion || w
   console.log(
     `[bootstrap] Installing workspace dependencies${
       missingModules.length ? `; missing: ${missingModules.join(", ")}` : ""
-    }${wrongZodVersion ? `; zod=${zodVersion ?? "missing"}, need 3.25.76` : ""}${
+    }${wrongZodVersion ? `; zod=${zodVersion ?? "missing"}, need 4.6.7` : ""}${
       wrongNextVersion ? `; next=${nestedNextVersion || installedNextVersion || "missing"}, need ${wantedNextVersion}` : ""
     }...`,
   );

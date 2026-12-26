@@ -64,7 +64,7 @@ async function run(guildId:string){
 }
 
 export function registerDonations(app:any,{guildId,requireAdmin,userId}:{guildId:string;requireAdmin:any;userId:(req:any)=>string}){
-  const id=z.string().uuid(),day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/,'Choose a date.'),amount=z.coerce.number().positive('Enter an amount.').max(1_000_000).transform(n=>Math.round(n*100)/100),name=z.string().trim().max(60);
+  const id=z.guid(),day=z.string().regex(/^\d{4}-\d{2}-\d{2}$/,'Choose a date.'),amount=z.coerce.number().positive('Enter an amount.').max(1_000_000).transform(n=>Math.round(n*100)/100),name=z.string().trim().max(60);
   const admin=(run:(req:any,reply:any)=>Promise<any>)=>async(req:any,reply:any)=>{
     if(!await requireAdmin(req,reply))return;
     try{return await run(req,reply);}catch(e:any){

@@ -4,7 +4,7 @@ import {db,many,oneOrNone} from '@bom/db';
 import sharp from 'sharp';
 import {z} from 'zod';
 
-const uuid=z.string().uuid();
+const uuid=z.guid();
 const destination=z.object({scope:z.enum(['PERSONAL','GUILD']),folderId:uuid.nullable().default(null)});
 const buildSchema=destination.extend({shipKey:z.string().min(1).max(200),title:z.string().trim().min(1).max(120),description:z.string().trim().max(4000).default(''),screenshot:z.string().max(12_000_000).optional(),revision:z.number().int().positive().optional()});
 export function registerBuildLibrary(app:any,{guildId,requireMember,userId,catalogue}:any){

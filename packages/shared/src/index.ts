@@ -7,7 +7,7 @@ export const PlatformFeatureFlag = z.enum([
   "activityFeed","notificationCenter","supportCenter","experimentalUi"
 ]);
 export type PlatformFeatureFlag = z.infer<typeof PlatformFeatureFlag>;
-export const PlatformFeatureFlags = z.record(PlatformFeatureFlag,z.boolean()).default({});
+export const PlatformFeatureFlags = z.partialRecord(PlatformFeatureFlag,z.boolean()).default({});
 export const DEFAULT_PLATFORM_FEATURES:Record<PlatformFeatureFlag,boolean>={
   recruitment:true,portBattles:true,wiki:true,music:true,membership:true,publicTools:true,
   activityFeed:true,notificationCenter:true,supportCenter:true,experimentalUi:false
@@ -15,8 +15,9 @@ export const DEFAULT_PLATFORM_FEATURES:Record<PlatformFeatureFlag,boolean>={
 export const PlatformSettingsSchema=z.object({
   configVersion:z.number().int().min(1).default(PLATFORM_CONFIG_VERSION),
   featureFlags:PlatformFeatureFlags.optional(),
-  navigation:z.object({hidden:z.array(z.string()).default([]),order:z.array(z.string()).default([])}).partial().default({}),
-  defaults:z.record(z.unknown()).default({})
+  // No defaults inside: a request that sends one list must not empty the other.
+  navigation:z.object({hidden:z.array(z.string()).optional(),order:z.array(z.string()).optional()}).default({}),
+  defaults:z.record(z.string(),z.unknown()).default({})
 });
 export type PlatformSettings=z.infer<typeof PlatformSettingsSchema>;
 
@@ -72,7 +73,7 @@ export const WorkerEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("PLAYER_UPDATE"), workerId: z.string(), roomId: z.string(), guildId: z.string(), position: z.number(), ping: z.number().optional() }),
   z.object({ type: z.literal("STATE"), workerId: z.string(), roomId: z.string(), guildId: z.string(), status: z.enum(["PLAYING","PAUSED"]) }),
   z.object({ type: z.literal("LYRICS"), workerId: z.string(), roomId: z.string(), guildId: z.string(), lyrics: z.unknown() }),
-  z.object({ type: z.literal("METRIC"), workerId: z.string(), roomId: z.string().optional(), guildId: z.string(), requestId: z.string().optional(), traceId: z.string().optional(), metric: z.string(), valueMs: z.number(), details: z.record(z.unknown()).optional() }),
+  z.object({ type: z.literal("METRIC"), workerId: z.string(), roomId: z.string().optional(), guildId: z.string(), requestId: z.string().optional(), traceId: z.string().optional(), metric: z.string(), valueMs: z.number(), details: z.record(z.string(),z.unknown()).optional() }),
   z.object({ type: z.literal("ERROR"), workerId: z.string(), roomId: z.string().optional(), guildId: z.string().optional(), requestId: z.string().optional(), traceId: z.string().optional(), message: z.string(), fatal: z.boolean().optional() })
 ]);
 export type WorkerEvent = z.infer<typeof WorkerEvent>;
