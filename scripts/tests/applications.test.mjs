@@ -67,7 +67,7 @@ function server() {
   const guild = { id: 'g', roles: { cache: roles, everyone: { id: 'g' } }, members: { me: { id: 'bot' } }, channels: { fetch: async (id) => { if (!channels.has(String(id))) throw Object.assign(new Error('Unknown Channel'), { code: 10003 }); return channels.get(String(id)); }, create: async (o) => channel('ch' + (channels.size + 1), o) } };
   const deps = { ...Object.fromEntries(['ActionRowBuilder', 'ButtonBuilder', 'ButtonStyle', 'ChannelType', 'MessageFlags', 'ModalBuilder', 'SlashCommandBuilder', 'TextInputBuilder', 'TextInputStyle'].map((k) => [k, D[k]])), P: D.PermissionFlagsBits, ...T, ...Panels, db, many, oneOrNone, randomUUID, finishApplication: async (x) => calls.push(x), refreshWelcomePanel: async () => {}, sendBotDm: async () => {}, sweepRecruitmentCompletion: async () => {},
     translated: async (t, l) => `[${l}] ${t}`, replaceWithTranslation: async (m, l, saved) => { await saved(m.content, { id: 'copy' }); return { id: 'copy', attachments: m.attachments }; }, process: { env: { DISCORD_GUILD_ID: 'g' } }, fetch: async (url, init) => (calls.push({ url, ...JSON.parse(init.body) }), Response.json({ ok: true })), setInterval: () => ({ unref() {} }), setTimeout: () => ({ unref() {} }) };
-  const app = load(code, deps, 'handleRecruitmentInteraction,installRecruitment,onMessage'), handlers = {};
+  const app = load(code, deps, 'handleRecruitmentInteraction,installRecruitment,onMessage,sweepRecruitment'), handlers = {};
   app.installRecruitment({ once: () => {}, on: (e, f) => { handlers[e] = f; }, guilds: { cache: new Map([['g', guild]]) } });
   const person = (id, own = []) => ({ id, displayName: id, user: { id, tag: id, createdAt: new Date(0), toString: () => `<@${id}>` }, permissions: { has: () => false }, roles: { cache: Object.assign(new Map(own.map((r) => [r, { id: r }])), { some(f) { return [...this.values()].some(f); } }) } });
   async function press(who, customId, { fields, values, channelId } = {}) {
@@ -76,7 +76,7 @@ function server() {
     const i = { customId, values, guild, guildId: 'g', channelId, channel: channels.get(channelId), member: who, user: who.user, deferReply: async () => { i.deferred = true; }, reply: say, editReply: say, followUp: say, update: say, showModal: async (m) => { out.modal = m.toJSON(); }, fields: { getTextInputValue: (k) => fields?.[k] ?? '' }, isModalSubmit: () => Boolean(fields), isStringSelectMenu: () => Boolean(values), isButton: () => !fields && !values };
     await app.handleRecruitmentInteraction(i); out.text = out.replies.map((r) => r.content ?? says(r)).join('\n'); return out;
   }
-  return { posts, channels, calls, person, press, onMessage: app.onMessage, guild };
+  return { posts, channels, calls, person, press, onMessage: app.onMessage, guild, sweep: () => app.sweepRecruitment({ guilds: { cache: new Map([['g', guild]]) }, users: { fetch: async () => null } }) };
 }
 const button = (m, label) => all(plain(m)).find((c) => c.type === 2 && c.label === label)?.custom_id;
 
@@ -194,4 +194,24 @@ test('webhook permission failure produces a non-pinging reply and keeps the orig
   assert.match(posts[0].content,/en: Hola @everyone/);
   assert.deepEqual(posts[0].allowedMentions,{parse:[],repliedUser:false});
   assert.deepEqual(r.log.map(entry=>entry[0]),['ask','saved']);
+});
+
+test('one word of another language does not switch a ticket, two do', () => {
+  const { wordsOf } = load(code.slice(code.indexOf('const HINTS'), code.indexOf('async function learnLanguage')), {}, 'wordsOf');
+  for (const t of ['Danke for the invite, I play daily', 'Gracias! I am in the EST time zone', 'Los Angeles, sometimes Las Vegas', 'My old guild was called Bonjour', 'I want to pour my time into this but bin there']) assert.equal(wordsOf(t), null, t);
+  for (const [t, l] of [['Hola, quiero jugar con vosotros', 'es'], ['¿Puedo entrar?', 'es'], ['Bonjour, je voudrais jouer', 'fr'], ['Ich spiele jeden Tag und möchte beitreten', 'de']]) assert.equal(wordsOf(t), l, t);
+});
+test('recruiters are reminded once, also when Discord does not let the bot ping the role', async () => {
+  await db.query(`UPDATE recruitment_settings SET recruiter_role_ids='["rec"]',unclaimed_reminder_minutes=1,enabled=true WHERE guild_id='g'`);
+  const s = server(), ch = await s.guild.channels.create({ name: 'waiting' }), id = randomUUID();
+  s.guild.roles.cache.get('rec').mentionable = false; ch.guild = s.guild; ch.permissionsFor = () => ({ has: () => false });
+  await db.query(`UPDATE recruitment_applications SET assigned_recruiter_id='x' WHERE guild_id='g'`);
+  await db.query(`INSERT INTO recruitment_applications(id,guild_id,user_id,captain_name,status,waiting_on,ticket_channel_id,submitted_at) VALUES($1,'g','slow','Slow','RECRUITER_REVIEW','RECRUITER',$2,NOW()-interval '1 hour')`, [id, ch.id]);
+  await s.sweep(); await s.sweep(); await s.sweep();
+  assert.equal(s.posts.filter((p) => p.channel === ch.id).length, 1);
+});
+test('a line without a translation does not hold back the others', async () => {
+  const r = await relay({ answer: (t, l) => (t === 'hmm' ? '' : `${l}: ${t}`) });
+  await r.run(r.message('안녕\nhmm')); assert.equal(r.log.find((x) => x[0] === 'send')[1].content, 'en: 안녕\nhmm');
+  assert.equal(await r.run(r.message('hmm')), null, 'nothing was translated');
 });

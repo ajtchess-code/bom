@@ -7,9 +7,7 @@ async function ask(text:string,lang:string,source?:Lang){
   for(let attempt=0;;attempt++){
     const r=await fetch(`http://127.0.0.1:${Number(process.env.MISFIT_LOCAL_PORT)}/text`,{method:'POST',redirect:'error',body:text,headers:{Authorization:`Bearer ${process.env.MISFIT_LOCAL_TOKEN}`,'X-Languages':lang,...(source?{'X-Source-Language':source}:{}),'Content-Type':'text/plain; charset=utf-8'},signal:AbortSignal.timeout(20_000)}).catch(()=>null);
     if(r?.ok){
-      const result=String((await r.json() as any)[lang]??'');
-      if(result.trim())return result;
-      throw new Error('Local translation returned no text');
+      return String((await r.json() as any)[lang]??'');
     }
     if(attempt>=3)throw new Error('Local translation is offline');
     await new Promise(done=>setTimeout(done,1000*2**attempt));
@@ -18,7 +16,13 @@ async function ask(text:string,lang:string,source?:Lang){
 /** The text in another language, or null when it could not be translated. */
 export async function translated(text:string,lang:Lang,source?:Lang){
   if(!text.trim())return text;
-  try{return await (await tools()).translateText(text,lang,(part,target)=>ask(part,target,source));}catch(e:any){console.warn('[recruitment] not translated:',e.message??e);return null;}
+  // A line that the translator cannot handle stays as it was. Without a single translated line, there is no translation.
+  let done=0,empty=0;
+  try{
+    const next=await (await tools()).translateText(text,lang,async(part,target)=>{const out=await ask(part,target,source);out.trim()?done++:empty++;return out;});
+    if(empty&&!done)throw new Error('Local translation returned no text');
+    return next;
+  }catch(e:any){console.warn('[recruitment] not translated:',e.message??e);return null;}
 }
 
 const hooks=new Map<string,any>();

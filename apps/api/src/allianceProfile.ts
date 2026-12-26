@@ -4,7 +4,7 @@
  */
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,utimes,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {db,many,oneOrNone} from '@bom/db';
 import sharp from 'sharp';
@@ -61,13 +61,16 @@ export async function setLogo(guildId:string,guild:{roleId:string;tag:string},ac
   return {logo:file?`/pb-art/${file}`:null,problems};
 }
 export async function profiles(guildId:string,roleIds:string[]){
-  const rows=await many<any>('SELECT role_id,invite_code,invite_name,logo_file FROM alliance_guild_profiles WHERE guild_id=$1 AND role_id=ANY($2::text[])',[guildId,roleIds]);
+  const rows=await many<any>('SELECT role_id,invite_code,invite_name,logo_file FROM alliance_guild_profiles WHERE guild_id=$1 AND $2::jsonb ? role_id',[guildId,roleIds]);
   return new Map(rows.map(r=>[String(r.role_id),{invite:r.invite_code?`https://discord.gg/${r.invite_code}`:'',inviteName:r.invite_name as string|null,logo:r.logo_file?`/pb-art/${r.logo_file}`:null}]));
 }
-/** Pictures live on disk for the website. Write them again if the folder was emptied, for example by a new installation. */
+/**
+ * Pictures live on disk for the website. Write them again if the folder was emptied, for example by a new installation.
+ * The bot deletes battle pictures there that were not used for weeks, so mark the logos as used.
+ */
 export async function restoreLogos(guildId:string){
   for(const r of await many<any>('SELECT role_id,logo_file FROM alliance_guild_profiles WHERE guild_id=$1 AND logo_file IS NOT NULL',[guildId])){
-    const path=join(artDir(),r.logo_file);if(existsSync(path))continue;
+    const path=join(artDir(),r.logo_file),now=new Date();if(existsSync(path)){await utimes(path,now,now);continue;}
     const row=await oneOrNone<any>('SELECT logo FROM alliance_guild_profiles WHERE guild_id=$1 AND role_id=$2',[guildId,r.role_id]);
     if(row?.logo){await mkdir(artDir(),{recursive:true});await writeFile(path,row.logo);}
   }

@@ -82,14 +82,15 @@ export default function RulesAdmin({ initial, channels }: { initial: Data; chann
               </li>
             ))}
           </ol>
-          <button type="button" className="outlineButton" disabled={data.rules.length >= L.rules} onClick={() => { change({ rules: [...data.rules, { title: "", summary: "", details: "" }] }); setOpen(data.rules.length); }}>Add rule</button>
-
-          <button type="button" className="outlineButton" disabled={busy || JSON.stringify(data.rules) === JSON.stringify(BOM_RULES)} onClick={() => {
-            if (data.rules.length && !window.confirm("Replace this draft with the six BOM rules? Your saved rules stay unchanged until you save and post.")) return;
-            change({ rules: BOM_RULES });
-            setOpen(-1);
-            setNote(null);
-          }}>Load BOM rules</button>
+          <div className={s.save}>
+            <button type="button" className="outlineButton" disabled={data.rules.length >= L.rules} onClick={() => { change({ rules: [...data.rules, { title: "", summary: "", details: "" }] }); setOpen(data.rules.length); }}>Add rule</button>
+            <button type="button" className="outlineButton" disabled={busy || JSON.stringify(data.rules) === JSON.stringify(BOM_RULES)} onClick={() => {
+              if (data.rules.length && !window.confirm("Replace this draft with the six BOM rules? Your saved rules stay unchanged until you save and post.")) return;
+              change({ rules: BOM_RULES });
+              setOpen(-1);
+              setNote(null);
+            }}>Load BOM rules</button>
+          </div>
           {note && <p role="status" className={note.ok ? s.ok : s.problem}>{note.text}</p>}
           <div className={s.save}>
             <button type="button" className="goldButton" disabled={busy || !changed || missing >= 0} onClick={() => void save()}>{busy ? "Saving" : "Save and post"}</button>

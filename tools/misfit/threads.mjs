@@ -42,7 +42,7 @@ export async function sync({message,payload,key,upsert,redis,artwork}){
   // Discord thread IDs equal the ID of their parent message.
   const body=JSON.stringify(translated),links=new Map();
   if(artwork?.url&&body.includes(artwork.url)){
-   const url=await artwork.render(lang);
+   const url=await artwork.render(lang).catch(e=>{console.warn('[PB languages] picture',lang,e.message);return null;});
    if(url)links.set(artwork.url,url);
   }
   for(const [url,guild,source] of body.matchAll(/https:\/\/discord.com\/channels\/(\d+)\/\d+\/(\d+)/g)){
