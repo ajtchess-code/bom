@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
-import { backupKey, readBackup } from "./backup.mjs";
+import { backupKey, readBackup, verify } from "./backup.mjs";
 
 const ident = (s) => `"${String(s).replaceAll('"', '""')}"`;
 const column = (c) => `${ident(c.name)} ${c.type}${c.generated ? ` GENERATED ALWAYS AS (${c.default}) STORED` : c.identity ? ` GENERATED ${c.identity === "a" ? "ALWAYS" : "BY DEFAULT"} AS IDENTITY` : c.default ? ` DEFAULT ${c.default}` : ""}${c.notNull ? " NOT NULL" : ""}`;
@@ -30,7 +30,10 @@ async function addColumns(client, t) {
 }
 export async function restore({ file, url, env = process.env, log = console.log }) {
   const { default: pg } = await import("pg"), { from: copyFrom } = await import("pg-copy-streams");
-  const secret = backupKey(env).secret, pieces = readBackup(file, secret)[Symbol.asyncIterator]();
+  const secret = backupKey(env).secret;
+  // First the whole file: damaged content must not reach the database, not even for a moment.
+  await verify(file, secret);
+  const pieces = readBackup(file, secret)[Symbol.asyncIterator]();
   const next = async () => { const r = await pieces.next(); if (r.done) throw new Error("The backup ends too early"); return r.value; };
   const head = JSON.parse(String(await next()));
   if (head.version !== 1) throw new Error("This backup was made by a newer version of the bot");
