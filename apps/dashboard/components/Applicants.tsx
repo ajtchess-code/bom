@@ -10,7 +10,7 @@ type Message = { id: string; at: string; author: { id?: string; name?: string; b
 const OPEN = ["RECRUITER_REVIEW", "INTERVIEW", "VERIFICATION", "WAITING_ON_APPLICANT", "TRIAL", "FINAL_REVIEW", "ON_HOLD"];
 const WORD: Record<string, string> = { ACCEPTED: "Accepted", DECLINED: "Declined", WITHDRAWN: "Withdrawn", CLOSED: "Closed" };
 const statusOf = (s: string) => WORD[s] ?? "Open";
-const LANGUAGE: Record<string, string> = { en: "English", ko: "Korean", ru: "Russian", es: "Spanish", zh: "Chinese" };
+const LANGUAGE: Record<string, string> = { en: "English", ko: "Korean", ru: "Russian", es: "Spanish", zh: "Chinese", fr: "French", de: "German" };
 const day = (v?: string | null) => (v ? new Date(v).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
 const time = (v: string) => new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 

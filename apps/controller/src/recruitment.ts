@@ -57,7 +57,9 @@ async function learnLanguage(app:any,text:string){
   if(replyLanguage(app)!=='en')return;
   const clean=text.replace(/https?:\/\/\S+|<[^>]+>|`[^`]*`/gu,' ');
   const lang=/\p{Script=Hangul}{2}/u.test(clean)?'ko':/\p{Script=Cyrillic}{3}/u.test(clean)?'ru':
-    /\p{Script=Han}{2}/u.test(clean)?'zh':/[¿¡]|\b(?:hola|gracias|quiero|tengo|español|buenas|puedo|necesito)\b/i.test(clean)?'es':null;
+    /\p{Script=Han}{2}/u.test(clean)?'zh':/[¿¡]|\b(?:hola|gracias|quiero|tengo|español|buenas|puedo|necesito)\b/i.test(clean)?'es':
+    /\b(?:bonjour|merci|souhaite|français|rejoindre|pourquoi)\b/i.test(clean)?'fr':
+    /\b(?:hallo|danke|möchte|deutsch|beitreten|warum)\b/i.test(clean)?'de':null;
   if(!lang)return;
   const row=await oneOrNone<any>(`UPDATE recruitment_applications SET screening=COALESCE(screening,'{}'::jsonb)||jsonb_build_object('translationLanguage',$2::text)
     WHERE id=$1 AND language='en' AND status='RECRUITER_REVIEW' AND screening->>'translationLanguage' IS NULL RETURNING screening`,[app.id,lang]);

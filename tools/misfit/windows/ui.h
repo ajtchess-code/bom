@@ -18,7 +18,7 @@ extern int SetWindowRgn(H,H,int);extern H CreateRoundRectRgn(int,int,int,int,int
 
 // The same dark colours as the dashboard.
 enum {BG=0x313338,CARD=0x2b2d31,FIELD=0x1e1f22,HOVER=0x404249,GREY=0x4e5058,TEXT=0xf2f3f5,MUTED=0xb5bac1,BLUE=0x5865f2,BLUE2=0x4752c4,GREEN=0x23a55a};
-static int dpi=96,ui=0; // ui indexes strings and flags: en ko es ru zh
+static int dpi=96,ui=0; // ui indexes strings and flags: en ko es ru zh fr de
 #define Z(v) ((int)((v)*dpi/96))
 static H gfx,flag[5],face[5];
 static W filled[640];
@@ -46,7 +46,7 @@ static void startDrawing(void){
 }
 enum {SMALL,BODY,STRONG,HEAD,TINY};
 static void makeFonts(void){
- static W *family[]={L"Segoe UI",L"Malgun Gothic",L"Segoe UI",L"Segoe UI",L"Microsoft YaHei UI"};
+ static W *family[]={L"Segoe UI",L"Malgun Gothic",L"Segoe UI",L"Segoe UI",L"Microsoft YaHei UI",L"Segoe UI",L"Segoe UI"};
  int sizes[]={13,15,15,27,12},weights[]={400,400,600,600,600};
  for(int i=0;i<5;i++){
   if(face[i])DeleteObject(face[i]);
@@ -73,7 +73,18 @@ static void stroke(float x,float y,float x2,float y2,float width,D color){
  float k=dpi/96.0f;H pen=0;GdipCreatePen1(argb(color),width*k,2,&pen);
  GdipDrawLine(gfx,pen,x*k,y*k,x2*k,y2*k);GdipDeletePen(pen);
 }
-static void showFlag(int i,int x,int y,int w){if(i>=0&&i<5&&flag[i])GdipDrawImageRect(gfx,flag[i],Z(x),Z(y),Z(w),Z(w)*5.0f/7);}
+static void showFlag(int i,int x,int y,int w){
+ if(i==5||i==6){
+  int h=w*5/7;
+  static D colors[2][3]={{0x002395,0xffffff,0xed2939},{0x000000,0xdd0000,0xffce00}};
+  for(int j=0;j<3;j++){
+   int length=i==5?w:h,begin=length*j/3,end=length*(j+1)/3;
+   if(i==5)shape(x+begin,y,end-begin,h,1,colors[0][j]);
+   else shape(x,y+begin,w,end-begin,1,colors[1][j]);
+  }
+  return;
+ }
+ if(i>=0&&i<5&&flag[i])GdipDrawImageRect(gfx,flag[i],Z(x),Z(y),Z(w),Z(w)*5.0f/7);}
 enum {LEFT=0,CENTER=1,WRAP=0x10,ONE=0x24};
 static H drawing;
 static int write(W *s,int x,int y,int w,int h,int font,D color,int style){
@@ -105,10 +116,10 @@ static void closeMark(int id,int x,int y){
  D c=hot==id?TEXT:MUTED;stroke(x+11,y+11,x+21,y+21,1.6f,c);stroke(x+21,y+11,x+11,y+21,1.6f,c);
  area(id,x,y,32,32);
 }
-static W *langNames[]={L"English",L"한국어",L"Español",L"Русский",L"中文"};
+static W *langNames[]={L"English",L"한국어",L"Español",L"Русский",L"中文",L"Français",L"Deutsch"};
 static int systemLanguage(void){
  int primary=GetUserDefaultUILanguage()&0x3ff;
- return primary==0x12?1:primary==0x0a?2:primary==0x19?3:primary==4?4:0;
+ return primary==0x12?1:primary==0x0a?2:primary==0x19?3:primary==4?4:primary==0x0c?5:primary==7?6:0;
 }
 /** Borderless window: rounded by Windows 11, or by a region on Windows 10. */
 static void roundWindow(H h,int w,int hgt){

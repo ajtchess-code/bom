@@ -1,4 +1,4 @@
-// Applications: the form in five languages, the panels, vouches, translated messages and the fresh start.
+// Applications: the form in seven languages, the panels, vouches, translated messages and the fresh start.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
@@ -30,6 +30,7 @@ test('older applications stop being tracked, and keep their data', async () => {
   assert.equal((await oneOrNone(`SELECT status FROM recruitment_completion_jobs`)).status, 'CANCELLED', 'its channel is not deleted');
 });
 test('every language has every text, within the limits of Discord', () => {
+  assert.deepEqual(T.LANGUAGES.map(l=>l.code).sort(),['de','en','es','fr','ko','ru','zh']);
   const keys = Object.keys(T.words('en')).sort();
   for (const { code, apply } of T.LANGUAGES) {
     const w = T.words(code);
@@ -38,7 +39,7 @@ test('every language has every text, within the limits of Discord', () => {
     for (const k of ['part1', 'part2', 'captain', 'rank', 'timezone', 'why', 'guilds', 'pb', 'activity', 'extra']) assert.ok(w[k].length <= 45, `${code} ${k} has ${w[k].length}`);
     if (code !== 'en') assert.ok(w.translated && keys.filter((k) => typeof w[k] === 'string' && w[k] === T.words('en')[k]).length === 0, code);
   }
-  assert.equal(T.fromLocale('zh-TW'), 'zh'); assert.equal(T.fromLocale('es-ES'), 'es'); assert.equal(T.fromLocale('de'), 'en');
+  assert.equal(T.fromLocale('zh-TW'), 'zh'); assert.equal(T.fromLocale('es-ES'), 'es'); assert.equal(T.fromLocale('de'), 'de');
 });
 test('the longest answers fit, and no panel is too large for Discord', () => {
   const app = { id: randomUUID(), user_id: '1', captain_name: 'K'.repeat(80), timezone: 'z'.repeat(100), language: 'ko', status: 'RECRUITER_REVIEW', waiting_on: 'APPLICANT' };

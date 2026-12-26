@@ -60,10 +60,10 @@ test('a message gets one thread with every other language, and edits update it',
  const f=fixture({fail:2}),m=f.message();
  f.handlers.messageCreate(m);await f.service.idle();
  assert.equal(f.threads,1);
- assert.deepEqual([...f.posts.values()].map(p=>p.content),['**한국어**\n[ko] Hello crew','**Русский**\n[ru] Hello crew','**Español**\n[es] Hello crew','**中文**\n[zh] Hello crew']);
+ assert.deepEqual([...f.posts.values()].map(p=>p.content),['**한국어**\n[ko] Hello crew','**Русский**\n[ru] Hello crew','**Español**\n[es] Hello crew','**中文**\n[zh] Hello crew','**Français**\n[fr] Hello crew','**Deutsch**\n[de] Hello crew']);
  assert([...f.posts.values()].every(p=>p.allowedMentions.parse.length===0));
  f.handlers.messageUpdate(m,f.message({content:'New plan'}));await new Promise(r=>setTimeout(r,5));await f.service.idle();
- assert.equal(f.posts.size,4);assert.match(f.posts.get('t1').content,/New plan/);
+ assert.equal(f.posts.size,6);assert.match(f.posts.get('t1').content,/New plan/);
  f.handlers.messageDelete(m);await new Promise(r=>setTimeout(r,5));assert.equal(f.deleted,1);
 });
 test('bot announcements are copied with their cards, while other channels, threads and controls are ignored',async()=>{
@@ -85,17 +85,17 @@ test('multipart news uses one thread and keeps each part editable across restart
  f.handlers.messageCreate(a);f.handlers.messageCreate(b);
  await f.service.idle();
  assert.equal(f.threads,1);
- assert.equal(f.posts.size,8);
- assert.equal([...f.posts.values()].filter(p=>p.content.includes('Meet at Aruba')).length,4);
+ assert.equal(f.posts.size,12);
+ assert.equal([...f.posts.values()].filter(p=>p.content.includes('Meet at Aruba')).length,6);
  assert.ok(!JSON.stringify([...store]).includes('Aruba'));
  const restarted=fixture({store,opened});
  restarted.handlers.messageUpdate(b,{...b,content:'Meet at Laguna'});
  await restarted.service.idle();
  assert.equal(restarted.threads,0);
- assert.equal(f.posts.size,8);
- assert.equal([...f.posts.values()].filter(p=>p.content.includes('Laguna')).length,4);
+ assert.equal(f.posts.size,12);
+ assert.equal([...f.posts.values()].filter(p=>p.content.includes('Laguna')).length,6);
  restarted.handlers.messageDelete(a);await restarted.service.idle();
- assert.equal(f.deleted,0);assert.equal(f.posts.size,4);
+ assert.equal(f.deleted,0);assert.equal(f.posts.size,6);
  assert.ok([...f.posts.values()].every(p=>p.content.includes('Laguna')));
  restarted.handlers.messageDelete(b);await restarted.service.idle();
  assert.equal(f.deleted,1);

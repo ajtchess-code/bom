@@ -7,8 +7,8 @@ out=Path('build');out.mkdir(exist_ok=True)
 version=re.search(r'#define VERSION L"([\d.]+)"',Path('app.c').read_text())[1]
 # Every line of strings.txt becomes one row: name, then the text in each language.
 rows=[line.split('|') for line in Path('strings.txt').read_text('utf8').splitlines() if line and not line.startswith('#')]
-assert all(len(row)==6 and all(row) for row in rows)
-Path('build/strings.h').write_text('enum {'+','.join(row[0] for row in rows)+'};\nstatic W *strings[][5]={\n'
+assert all(len(row)==8 and all(row) for row in rows)
+Path('build/strings.h').write_text('enum {'+','.join(row[0] for row in rows)+'};\nstatic W *strings[][7]={\n'
     +'\n'.join('{'+','.join('L"'+text.replace('"','\\"')+'"' for text in row[1:])+'},' for row in rows)+'\n};\n','utf8')
 flags={100+i:Path('flags/'+code+'.png').read_bytes() for i,code in enumerate(['en','ko','es','ru','zh'])}
 libs=[]

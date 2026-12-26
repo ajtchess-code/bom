@@ -137,7 +137,7 @@ test('voice sharing defaults on and language changes preserve an exclusion',asyn
  assert.equal((await load()).pref.speak,false);
  await call('save',{lang:'es',roles:[],speak:true,voiceChanged:true});
  assert.equal((await load()).pref.speak,true);
- assert.equal((await call('save',{lang:'de',roles:[]})).status,400);
+ assert.equal((await call('save',{lang:'de',roles:[]})).status,200);
 });
 
 test('dashboard distinguishes working WebAssembly from a startup failure',async()=>{
@@ -174,7 +174,7 @@ test('the desktop menu changes languages for its own account without touching ot
  assert.equal(chosen.headers.get('x-misfit-language'),'ko');assert.equal(chosen.headers.get('x-misfit-spoken'),'auto');
  await call('choose',key+'sru');
  assert.deepEqual(JSON.parse(values.get(settings)),{lang:'ko',roles:[],speak:false,spoken:'ru'});
- for(const body of [key+'oauto',key+'ode',key+'xko',key,'z'+key.slice(1)+'oko'])assert.equal((await call('choose',body)).status,400);
+ for(const body of [key+'oauto',key+'oxx',key+'xko',key,'z'+key.slice(1)+'oko'])assert.equal((await call('choose',body)).status,400);
  assert.equal((await call('choose','e'.repeat(64)+'oko')).status,401);
  guest=true;assert.equal((await call('choose',key+'oes')).status,403);guest=false;
  user={id:'501'};await call('disconnect',{});

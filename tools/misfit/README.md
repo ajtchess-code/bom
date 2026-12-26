@@ -43,7 +43,7 @@ The dashboard reuses an existing login or asks you to sign in. Allow the browser
 
 Right-click the caption box, or the shield in the taskbar notification area:
 
-- **Translate into** picks the caption language: English, Korean, Spanish, Russian or Chinese.
+- **Translate into** picks the caption language: English, Korean, Spanish, Russian, Chinese, French or German.
 - **I speak** sets the language of your microphone and of the app's own menus.
 - **Opacity** opens a slider from 10 to 100 percent, with a sample caption to judge it by.
 - Hovering over the tray icon says whether Misfit is listening, waiting for a voice channel, signed out or offline.
@@ -120,7 +120,7 @@ The speech model is chosen by speed. Whisper takes the same time for a short phr
 
 [Silero VAD 6.2](https://github.com/snakers4/silero-vad/tree/v6.2) (MIT) runs locally before transcription. It checks 32 ms frames and keeps the whole phrase if two successive frames indicate speech. Each phrase gets independent context. If Silero fails, the existing packet and energy checks continue and the worker logs the error. The speech worker corrects a few English callouts before applying the existing WoSB glossary. Requests expire after 20 seconds and queued voice work still expires after 3.5 seconds.
 
-Speakers need no setup. Someone who reads English is taken to speak English. Someone who reads Korean, Russian, Spanish or Chinese is recognized in English or that language. **I speak** in the desktop menu, or Language I speak in Misfit Companion, fixes one language or detects all four. Choosing English is quickest.
+Speakers need no setup. Someone who reads English is taken to speak English. Someone who reads Korean, Russian, Spanish, Chinese, French or German is recognized in English or that language. **I speak** in the desktop menu, or Language I speak in Misfit Companion, fixes one language or detects all four. Choosing English is quickest.
 
 After 800 ms of audio a phrase is sent once 240 ms pass without speech. That now includes the gap after Discord stops sending packets, which previously waited for the stream to close at 380 ms. At three seconds the worker prefers a recent word break and carries the remaining audio forward.
 
@@ -133,6 +133,7 @@ Voice and Apps → Translate share these models, all quantized ONNX:
 | English → Korean | [Helsinki-NLP opus-mt-tc-big-en-ko](https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-ko), [export by teamwon](https://huggingface.co/teamwon/opus-mt-en-ko-onnx) |
 | Korean → English, English ↔ Spanish, English ↔ Russian, English ↔ Chinese | Helsinki-NLP OPUS-MT, exports by Xenova such as [opus-mt-ko-en](https://huggingface.co/Xenova/opus-mt-ko-en) |
 | Korean, Russian, Spanish and Chinese between each other | Two passes through English |
+| French or German in either direction | Multilingual M2M100, loaded on first use |
 
 The English to Korean export is used unmodified under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), with its separate Korean vocabulary. Versions are pinned. Loading, inference failures, output in the wrong alphabet and repetition fall back to M2M100, which is downloaded only when needed. The first startup needs about 1.3 GiB of downloads. With less than 2.9 GiB available after loading speech, the engine uses M2M100 with the Korean model as before. Set MISFIT_TRANSLATION_MODEL=multilingual to use only M2M100, or MISFIT_KOREAN_MODEL=multilingual for that route alone. No message or recording is sent to a model host.
 
@@ -152,7 +153,7 @@ The first translation follows the language of the member's Discord app. The priv
 
 ## Translated channel threads
 
-Messages in channels 1567263533140287519 and 1279461757781413988 get threaded copies in Korean, Russian, Spanish and Chinese, and in English when the message is in another language. Headings, lists, links, mentions, code and bot cards keep their form. Editing a message updates its copies. Deleting one part removes just that part’s translations. The bot removes its thread when the last part is deleted. The controller needs View Channel, Read Message History, Create Public Threads and Send Messages in Threads there, plus Manage Threads to remove a thread. Set MISFIT_THREAD_CHANNEL_IDS to a comma-separated list to change the channels, or to nothing to switch this off. Port battle panels keep their own threads, which now include Chinese.
+Messages in channels 1567263533140287519 and 1279461757781413988 get threaded copies in Korean, Russian, Spanish, Chinese, French and German, and in English when the message is in another language. Headings, lists, links, mentions, code and bot cards keep their form. Editing a message updates its copies. Deleting one part removes just that part’s translations. The bot removes its thread when the last part is deleted. The controller needs View Channel, Read Message History, Create Public Threads and Send Messages in Threads there, plus Manage Threads to remove a thread. Set MISFIT_THREAD_CHANNEL_IDS to a comma-separated list to change the channels, or to nothing to switch this off. Port battle panels keep their own threads, which now include Chinese.
 
 
 ### Multipart news

@@ -20,7 +20,7 @@ PTR(WinHttpOpen);PTR(WinHttpConnect);PTR(WinHttpOpenRequest);SYS(WinHttpSendRequ
 #include "abi.h"
 extern int SetForegroundWindow(H);extern int GetSystemMetrics(int);
 extern I SendMessageW(H,D,I,I);
-#define VERSION L"0.6.0"
+#define VERSION L"0.6.1"
 #define title L"Misfit"
 #define protocol L"Software\\Classes\\org.bandofmisfits.misfit"
 extern H FindWindowW(W*,W*);
@@ -35,7 +35,7 @@ static void requestClose(){
 static H win,inst,icon;
 static W self[520],exe[520],cmd[600];
 static int wide=520,tall=490;
-static W *codes[]={L"en",L"ko",L"es",L"ru",L"zh"};
+static W *codes[]={L"en",L"ko",L"es",L"ru",L"zh",L"fr",L"de"};
 static W *settingFail(void);
 static void reg(H key,W *path,W *name,W *value){
  if(RegSetKeyValueW(key,path,name,1,value,2*(1+lstrlenW(value))))MessageBoxW(win,settingFail(),title,48);
@@ -52,7 +52,7 @@ static void loadLanguage(void);
 #include "overlay.h"
 #endif
 static W *settingFail(void){return t(SETTING_FAIL);}
-static int codeOf(W *s){for(int i=0;i<5;i++)if(!lstrcmpiW(s,codes[i]))return i;return -1;}
+static int codeOf(W *s){for(int i=0;i<7;i++)if(!lstrcmpiW(s,codes[i]))return i;return -1;}
 // The player's own choice, then the installer's, then the language of Windows.
 static void loadLanguage(void){
  W value[12];D size=sizeof value;int found=-1;

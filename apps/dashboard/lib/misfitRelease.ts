@@ -1,15 +1,17 @@
 // Written by tools/misfit/windows/release.py. This copy is used until GitHub has a newer release.
 export const misfitRelease = {
   file: "MisfitSetup.exe",
-  version: "0.6.0",
-  bytes: 390656,
-  sha256: "bbfdc82ff0eb78cdaa10c62e4f11a03d5d436755e2630ae8eeb0e514d43dd2fa",
+  version: "0.6.1",
+  bytes: 411136,
+  sha256: "c88acdaa87b89a702324659fb0d73502e0c999deb14b6b0ca329155894b8e955",
   // Shown in the desktop update window. Keep each one to about 200 characters.
   notes: {
-    en: "New look, Chinese, menus in your language, an opacity slider, and ship and port names spelled as in the game.",
-    ko: "새 디자인, 중국어 지원, 내 언어로 된 메뉴, 투명도 슬라이더, 게임과 같은 함선 및 항구 이름.",
-    es: "Nuevo diseño, chino, menús en tu idioma, control deslizante de opacidad y nombres de barcos y puertos como en el juego.",
-    ru: "Новый вид, китайский язык, меню на вашем языке, ползунок непрозрачности и названия кораблей и портов как в игре.",
-    zh: "全新界面、支持中文、菜单使用你的语言、不透明度滑块，以及与游戏一致的船只和港口名称。",
+    en: "French and German are now available for menus, spoken language and translated captions.",
+    ko: "이제 메뉴, 음성 인식 및 번역 자막에서 프랑스어와 독일어를 사용할 수 있습니다.",
+    es: "Ya puedes elegir francés y alemán para los menús, el idioma hablado y los subtítulos traducidos.",
+    ru: "Французский и немецкий теперь доступны для меню, распознавания речи и перевода субтитров.",
+    zh: "菜单、语音识别和翻译字幕现已支持法语和德语。",
+    fr: "Le français et l’allemand sont désormais disponibles pour les menus, la reconnaissance vocale et les sous-titres traduits.",
+    de: "Französisch und Deutsch sind jetzt für Menüs, Spracherkennung und übersetzte Untertitel verfügbar.",
   },
 } as const;

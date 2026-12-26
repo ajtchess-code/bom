@@ -1,7 +1,7 @@
 /** Words on the Misfit Companion page, in the languages the app supports. */
-export const languages = { en: "English", ko: "한국어", es: "Español", ru: "Русский", zh: "中文" } as const;
+export const languages = { en: "English", ko: "한국어", es: "Español", ru: "Русский", zh: "中文", fr: "Français", de: "Deutsch" } as const;
 export type Lang = keyof typeof languages;
-export const isLang = (value: unknown): value is Lang => typeof value === "string" && value in languages;
+export const isLang = (value: unknown): value is Lang => typeof value === "string" && Object.hasOwn(languages, value);
 
 const en = {
   title: "Misfit Companion",
@@ -37,6 +37,28 @@ const en = {
 type Text = typeof en;
 const text: Record<Lang, Text> = {
   en,
+  fr: {
+    title:"Compagnon Misfit",lead:"Lisez les conversations vocales de votre équipage sur Discord, traduites en direct dans le jeu.",
+    download:"Télécharger pour Windows",size:"Windows 10 ou 11",step1:"Ouvrez le fichier et choisissez votre langue.",step2:"Connectez-vous à la demande du navigateur.",step3:"Rejoignez un salon vocal Discord. Les sous-titres apparaissent dès que quelqu’un parle.",
+    unsigned:"Si Windows indique un éditeur inconnu, vérifiez le fichier avant de continuer.",signing:"Confidentialité et signature",verify:"Vérifier la somme de contrôle",
+    status:"État",online:"Connecté",paused:"En pause ou fermé",none:"Pas encore configuré",noneHint:"Installez et ouvrez Misfit sur votre PC.",noChannel:"Rejoignez un salon vocal Discord.",
+    settings:"Paramètres",into:"Traduire les communications en",speak:"Je parle",auto:"Détecter automatiquement",exclude:"Ne pas sous-titrer ma voix pour les autres",excludeHint:"Vous pouvez toujours lire les sous-titres.",
+    saved:"Enregistré",saving:"Enregistrement…",help:"Un problème ?",helpRole:"Tout le monde peut lire les sous-titres. Seuls les membres ayant le rôle de locuteur sont sous-titrés.",
+    engine:"Vérifier la traduction",test:"Tester ma voix pendant 30 secondes",stop:"Arrêter le test",disconnect:"Déconnecter ce PC",disconnected:"Ce PC a été déconnecté.",
+    privacy:"La voix est traitée sur le serveur de la guilde sans être enregistrée.",opening:"Ouverture de Misfit…",allow:"Autorisez votre navigateur à ouvrir Misfit.",open:"Ouvrir Misfit",reopen:"Rouvrez Misfit depuis la zone de notification pour réessayer.",
+    failed:"Misfit est inaccessible. Actualisez la page et réessayez.",approve:"Autoriser cet appareil",approveHint:"Autorisez uniquement si votre fenêtre Misfit affiche"
+  },
+  de: {
+    title:"Misfit-Begleiter",lead:"Lies die Gespräche deiner Crew auf Discord direkt im Spiel mit Live-Übersetzung.",
+    download:"Für Windows herunterladen",size:"Windows 10 oder 11",step1:"Öffne die Datei und wähle deine Sprache.",step2:"Melde dich an, wenn dein Browser dich dazu auffordert.",step3:"Tritt einem Discord-Sprachkanal bei. Sobald jemand spricht, erscheinen Untertitel.",
+    unsigned:"Wenn Windows einen unbekannten Herausgeber meldet, prüfe die Datei, bevor du fortfährst.",signing:"Datenschutz und Signatur",verify:"Dateiprüfsumme",
+    status:"Status",online:"Verbunden",paused:"Pausiert oder geschlossen",none:"Noch nicht eingerichtet",noneHint:"Installiere und öffne Misfit auf deinem PC.",noChannel:"Tritt einem Discord-Sprachkanal bei.",
+    settings:"Einstellungen",into:"Gespräche übersetzen ins",speak:"Ich spreche",auto:"Automatisch erkennen",exclude:"Meine Stimme für andere Spieler nicht untertiteln",excludeHint:"Du kannst weiterhin Untertitel lesen.",
+    saved:"Gespeichert",saving:"Wird gespeichert…",help:"Funktioniert etwas nicht?",helpRole:"Alle können Untertitel lesen. Nur Mitglieder mit der Sprecherrolle werden untertitelt.",
+    engine:"Übersetzung prüfen",test:"Meine Stimme 30 Sekunden testen",stop:"Test beenden",disconnect:"Diesen PC trennen",disconnected:"Dieser PC wurde getrennt.",
+    privacy:"Die Gilde verarbeitet Sprache auf ihrem eigenen Server und zeichnet sie nie auf.",opening:"Misfit wird geöffnet…",allow:"Erlaube deinem Browser, Misfit zu öffnen.",open:"Misfit öffnen",reopen:"Öffne Misfit erneut über das Symbol im Infobereich.",
+    failed:"Misfit ist nicht erreichbar. Lade die Seite neu und versuche es erneut.",approve:"Gerät zulassen",approveHint:"Nur bestätigen, wenn dein eigenes Overlay Folgendes anzeigt"
+  },
   ko: {
     title: "Misfit Companion", lead: "디스코드 음성 대화를 게임 화면 위에서 실시간 번역 자막으로 읽으세요.",
     download: "Windows용 다운로드", size: "Windows 10 또는 11",

@@ -10,7 +10,7 @@ export function sourceOf(text,detect){
  if(ru&&ru>=latin)return 'ru';
  if(!latin)return ko?'ko':ru?'ru':null;
  if(/[¿¡ñ]/iu.test(clean))return 'es';
- return detect(clean,{only:['en','es']})||null;
+ return detect(clean,{only:['en','es','fr','de']})||null;
 }
 export function sentences(line){
  const out=[];

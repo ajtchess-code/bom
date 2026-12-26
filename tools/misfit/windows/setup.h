@@ -126,8 +126,8 @@ static void dropdown(int id,int value,W *label,int y){
  ring(id,32,y+24,276,44,8);area(id,32,y+24,276,44);
 }
 static void list(int y,int value){
- shape(31,y-1,278,200,9,0x1a1b1e);shape(32,y,276,198,8,FIELD);
- for(int i=0;i<5;i++){
+ shape(31,y-1,278,276,9,0x1a1b1e);shape(32,y,276,274,8,FIELD);
+ for(int i=0;i<7;i++){
   int top=y+4+i*38;
   if(hot==B_ITEM+i||(keyboard&&choice==i))shape(36,top,268,38,6,HOVER);
   showFlag(i,46,top+9,26);write(langNames[i],84,top,180,38,BODY,TEXT,ONE);
@@ -144,8 +144,8 @@ static void paintSetup(){
   dropdown(B_SPEAK,speaks,t(I_SPEAK),178);
   dropdown(B_INTO,into,t(COMMS),260);
   button(B_NEXT,t(INSTALL),32,364,276,1);
-  if(opened==B_SPEAK)list(178,speaks);
-  if(opened==B_INTO)list(178,into);
+  if(opened==B_SPEAK)list(144,speaks);
+  if(opened==B_INTO)list(144,into);
  }else if(page==P_WORK){
   crest(84,44,132);
   write(L"Misfit Companion",10,192,280,34,HEAD,TEXT,CENTER|ONE);
@@ -174,8 +174,8 @@ static void keyDown(I key){
  keyboard=1;
  if(opened){
   if(key==27)opened=0;
-  if(key==38)choice=(choice+4)%5;
-  if(key==40)choice=(choice+1)%5;
+  if(key==38)choice=(choice+6)%7;
+  if(key==40)choice=(choice+1)%7;
   if(key==13||key==32){act(B_ITEM+choice);return;}
  }else if(key==9||key==40||key==38){
   int at=-1;for(int i=0;i<areaCount;i++)if(areas[i].id==focused)at=i;

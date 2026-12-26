@@ -1,8 +1,8 @@
 // Consecutive parts of one announcement share a thread. Each source retains its own translated copies.
 // The local engine translates. Nothing is sent to an outside service.
 const defaults='1567263533140287519,1279461757781413988';
-export const threadLanguages=[['ko','한국어'],['ru','Русский'],['es','Español'],['zh','中文'],['en','English']];
-const threadName='한국어 · Русский · Español · 中文';
+import {labels,threadName,refreshThreadName} from './languages.mjs';
+export const threadLanguages=Object.entries(labels);
 const keep=60*86400;
 
 export function threadChannels(env=process.env){
@@ -116,6 +116,7 @@ export function installChannelThreads(client,redis,guildId,{env=process.env,requ
   catch(e){if(Number(e.code)!==160004)throw e;thread=await client.channels.fetch(anchor,{force:true});}
   if(!thread?.isThread?.()||thread.locked)return null;
   if(thread.archived)await thread.setArchived(false);
+  await refreshThreadName(thread,client.user?.id);
   return thread;
  }
  async function sync(message,root){

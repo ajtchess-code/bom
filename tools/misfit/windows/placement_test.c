@@ -29,17 +29,19 @@ int AppendMenuW(H menu,D flags,I id,W *text){items[count]=text;ticks[count]=flag
 static void languages(void){
  languageMenu(0);assert(count==1&&ticks[0]==1);
  header[0]=L"ko";header[1]=L"auto";readLanguage(0);
- assert(language[0]==1&&language[1]==5);
- header[0]=L"kor";header[1]=0;readLanguage(0);assert(language[0]==1&&language[1]==5);
+ assert(language[0]==1&&language[1]==7);
+ header[0]=L"kor";header[1]=0;readLanguage(0);assert(language[0]==1&&language[1]==7);
  header[0]=L"zh";readLanguage(0);assert(language[0]==4);header[0]=L"ko";readLanguage(0);
  count=0;languageMenu(0);
- assert(count==13&&ids[0]==30&&ids[4]==34&&ticks[1]==8&&!ticks[0]&&ids[6]==40&&ids[11]==45&&ticks[11]==8);
+ assert(count==17&&ids[0]==30&&ids[4]==34&&ticks[1]==8&&!ticks[0]&&ids[8]==40&&ids[15]==47&&ticks[15]==8);
  for(int i=0;i<64;i++)token[i]='a';
  chooseLanguage(0,3);
  assert(posts==1&&sent[63]=='a'&&sent[64]=='o'&&sent[65]=='r'&&sent[66]=='u'&&!sent[67]);
  assert(language[0]==3&&!picked[0]&&!sending);
  chooseLanguage(1,4);assert(sent[64]=='s'&&sent[65]=='z'&&language[1]==4&&ui==4);
- chooseLanguage(1,5);assert(sent[65]=='a'&&language[1]==5&&ui==4);
+ chooseLanguage(1,7);assert(sent[65]=='a'&&language[1]==7&&ui==4);
+ chooseLanguage(1,5);assert(sent[65]=='f'&&sent[66]=='r'&&ui==5);
+ chooseLanguage(1,6);assert(sent[65]=='d'&&sent[66]=='e'&&ui==6);
  answer=401;chooseLanguage(0,1);
  assert(boxes==1&&language[0]==3&&!picked[0]&&!sending);
 }

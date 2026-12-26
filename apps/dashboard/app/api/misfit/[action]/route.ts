@@ -54,7 +54,7 @@ const sweep=setInterval(()=>{
  for(const [id,frame] of frames)if(frame.time<=Date.now()-2800){frames.delete(id);served.delete(id);}
 },500);
 sweep.unref();
-const allowed=['en','es','ko','ru','zh'];
+const allowed=['en','es','ko','ru','zh','fr','de'];
 type Pref={lang:string,spoken?:string,roles:string[],speak:boolean};
 const defaults:Pref={lang:'en',roles:[],speak:true};
 function preference(raw:string|null):Pref{
@@ -138,7 +138,7 @@ export async function POST(req:Request,{params}:{params:Promise<{action:string}>
  }
  if(action==='choose'){
   // Sent by the desktop's right-click menu: device key, 'o' or 's', language.
-  const match=/^([0-9a-f]{64})([os])(en|es|ko|ru|zh|auto)$/.exec(await req.text());
+  const match=/^([0-9a-f]{64})([os])(en|es|ko|ru|zh|fr|de|auto)$/.exec(await req.text());
   if(!match||(match[2]==='o'&&match[3]==='auto'))return json({},400);
   const hash=createHash('sha256').update(match[1]).digest('hex');
   const id=await db.get(prefix+'device:'+hash);

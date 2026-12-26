@@ -1,63 +1,63 @@
-# key|English|한국어|Español|Русский|中文   (\n is a line break, {v} is a version number)
-SETUP_TITLE|Set up Misfit|Misfit 설치|Instalar Misfit|Установка Misfit|安装 Misfit
-I_SPEAK|What language do you speak?|어떤 언어를 사용하시나요?|¿Qué idioma hablas?|На каком языке вы говорите?|你说哪种语言？
-COMMS|Translate comms into|통신을 번역할 언어|Traducir las comunicaciones al|Переводить переговоры на|将语音通讯翻译成
-INSTALL|Install|설치|Instalar|Установить|安装
-INSTALLING|Installing Misfit|Misfit 설치 중|Instalando Misfit|Установка Misfit|正在安装 Misfit
-UPDATING|Updating Misfit|Misfit 업데이트 중|Actualizando Misfit|Обновление Misfit|正在更新 Misfit
-CLOSE|Close|닫기|Cerrar|Закрыть|关闭
-FAIL_TITLE|Misfit could not be installed|Misfit을 설치할 수 없습니다|No se pudo instalar Misfit|Не удалось установить Misfit|无法安装 Misfit
-FAIL_LEAD|Nothing was changed. Close Misfit from its tray icon, then try again.|변경된 것은 없습니다. 트레이 아이콘에서 Misfit을 닫고 다시 시도하세요.|No se cambió nada. Cierra Misfit desde su icono en la bandeja y vuelve a intentarlo.|Ничего не изменено. Закройте Misfit через значок в трее и повторите попытку.|未做任何更改。请从托盘图标关闭 Misfit，然后重试。
-RETRY|Try again|다시 시도|Reintentar|Повторить|重试
-REMOVE_ASK|Remove Misfit and its shortcuts?|Misfit과 바로 가기를 제거할까요?|¿Quitar Misfit y sus accesos directos?|Удалить Misfit и его ярлыки?|要移除 Misfit 及其快捷方式吗？
-REMOVE_BUSY|Close Misfit and try again.|Misfit을 닫고 다시 시도하세요.|Cierra Misfit e inténtalo de nuevo.|Закройте Misfit и повторите попытку.|请关闭 Misfit 后重试。
-REMOVED|Misfit was removed. Restart Windows to finish cleaning up.|Misfit이 제거되었습니다. 정리를 마치려면 Windows를 다시 시작하세요.|Misfit se ha quitado. Reinicia Windows para terminar la limpieza.|Misfit удалён. Перезагрузите Windows, чтобы завершить очистку.|Misfit 已移除。重启 Windows 以完成清理。
-SHORTCUT_FAIL|A shortcut could not be created. Open Misfit from Program Files.|바로 가기를 만들 수 없습니다. Program Files에서 Misfit을 여세요.|No se pudo crear un acceso directo. Abre Misfit desde Archivos de programa.|Не удалось создать ярлык. Откройте Misfit из папки Program Files.|无法创建快捷方式。请从 Program Files 打开 Misfit。
-SETTING_FAIL|Could not save a Windows setting.|Windows 설정을 저장할 수 없습니다.|No se pudo guardar un ajuste de Windows.|Не удалось сохранить параметр Windows.|无法保存 Windows 设置。
-MENU_INTO|Translate into|번역할 언어|Traducir al|Переводить на|翻译成
-MENU_SPEAK|I speak|내가 말하는 언어|Hablo|Я говорю|我说
-MENU_FIRST|Translate into (connect first)|번역할 언어 (먼저 연결하세요)|Traducir al (conéctate primero)|Переводить на (сначала подключитесь)|翻译成（请先连接）
-MENU_AUTO|Detect automatically|자동 감지|Detectar automáticamente|Определять автоматически|自动检测
-MENU_SHOW|Show captions|자막 표시|Mostrar subtítulos|Показать субтитры|显示字幕
-MENU_HIDE|Hide captions|자막 숨기기|Ocultar subtítulos|Скрыть субтитры|隐藏字幕
-MENU_PAUSE|Pause translation|번역 일시 중지|Pausar la traducción|Приостановить перевод|暂停翻译
-MENU_RESUME|Resume translation|번역 다시 시작|Reanudar la traducción|Продолжить перевод|继续翻译
-MENU_COMPANION|Open Misfit Companion|Misfit Companion 열기|Abrir Misfit Companion|Открыть Misfit Companion|打开 Misfit Companion
-MENU_GAME|Start with World of Sea Battle|World of Sea Battle과 함께 시작|Iniciar con World of Sea Battle|Запускать вместе с World of Sea Battle|随 World of Sea Battle 启动
-MENU_EXE|Choose another game file…|다른 게임 파일 선택…|Elegir otro archivo del juego…|Выбрать другой файл игры…|选择其他游戏文件…
-MENU_LOCK|Lock and click through|잠그고 클릭 통과|Bloquear y dejar pasar los clics|Закрепить и пропускать щелчки|锁定并允许点击穿透
-MENU_UNLOCK|Unlock to move and resize|잠금 해제하여 이동 및 크기 조절|Desbloquear para mover y ajustar|Открепить, чтобы двигать и менять размер|解锁以移动和调整大小
-MENU_NEXT|Move to next position|다음 위치로 이동|Mover a la siguiente posición|Переместить в следующее место|移动到下一个位置
-MENU_OPACITY|Opacity…|투명도…|Opacidad…|Непрозрачность…|不透明度…
-MENU_SCREEN|Move to |이동: |Mover a |Переместить на |移动到
-MENU_PRIMARY| (primary)| (주 화면)| (principal)| (основной)|（主显示器）
-MENU_RESET|Reset size and position|크기와 위치 초기화|Restablecer tamaño y posición|Сбросить размер и положение|重置大小和位置
-MENU_UPDATE|Update to {v}…|{v}(으)로 업데이트…|Actualizar a {v}…|Обновить до {v}…|更新到 {v}…
-MENU_CHECK|Check for updates  ·  {v}|업데이트 확인  ·  {v}|Buscar actualizaciones  ·  {v}|Проверить обновления  ·  {v}|检查更新  ·  {v}
-MENU_EXIT|Exit|종료|Salir|Выход|退出
-OPACITY|Opacity|투명도|Opacidad|Непрозрачность|不透明度
-SAMPLE|Turn to port and hold fire.|좌현으로 돌고 사격을 멈춰.|Vira a babor y no dispares.|Поворот налево, огонь не открывать.|向左转，暂停开火。
-TIP_READY|Misfit · Listening|Misfit · 듣는 중|Misfit · Escuchando|Misfit · Слушаю|Misfit · 正在聆听
-TIP_WAIT|Misfit · Join a Discord voice channel|Misfit · 디스코드 음성 채널에 들어가세요|Misfit · Entra en un canal de voz de Discord|Misfit · Зайдите в голосовой канал Discord|Misfit · 请加入 Discord 语音频道
-TIP_PAUSED|Misfit · Paused|Misfit · 일시 중지됨|Misfit · En pausa|Misfit · Пауза|Misfit · 已暂停
-TIP_CONNECT|Misfit · Connecting|Misfit · 연결 중|Misfit · Conectando|Misfit · Подключение|Misfit · 正在连接
-TIP_SIGNIN|Misfit · Double-click to sign in|Misfit · 두 번 클릭하여 로그인|Misfit · Haz doble clic para iniciar sesión|Misfit · Дважды щёлкните, чтобы войти|Misfit · 双击以登录
-TIP_OFFLINE|Misfit · Dashboard unavailable, retrying|Misfit · 대시보드에 연결할 수 없어 다시 시도 중|Misfit · Panel no disponible, reintentando|Misfit · Панель недоступна, повторяем|Misfit · 控制台不可用，正在重试
-TIP_REVOKED|Misfit · Disconnected. Restart Misfit to sign in.|Misfit · 연결이 끊겼습니다. 다시 시작하여 로그인하세요.|Misfit · Desconectado. Reinicia Misfit para iniciar sesión.|Misfit · Отключено. Перезапустите Misfit, чтобы войти.|Misfit · 已断开。请重启 Misfit 以登录。
-UPDATE_TITLE|Update available|업데이트가 있습니다|Actualización disponible|Доступно обновление|有可用更新
-UPDATE_LEAD|Misfit {v} is ready. You have {c}.|Misfit {v}을(를) 설치할 수 있습니다. 현재 버전은 {c}입니다.|Misfit {v} está listo. Tienes la versión {c}.|Доступна версия Misfit {v}. У вас {c}.|Misfit {v} 已可安装。你当前的版本是 {c}。
-UPDATE_NOW|Update now|지금 업데이트|Actualizar ahora|Обновить|立即更新
-LATER|Later|나중에|Más tarde|Позже|稍后
-DOWNLOADING|Downloading {v}|{v} 다운로드 중|Descargando {v}|Загрузка {v}|正在下载 {v}
-UPDATE_UAC|Windows will ask for permission. Misfit restarts by itself.|Windows에서 권한을 요청합니다. Misfit은 자동으로 다시 시작됩니다.|Windows pedirá permiso. Misfit se reiniciará solo.|Windows запросит разрешение. Misfit перезапустится сам.|Windows 会请求权限。Misfit 将自动重启。
-UPDATE_FAIL|The update did not finish. Your current version still works.|업데이트를 마치지 못했습니다. 현재 버전은 계속 사용할 수 있습니다.|La actualización no terminó. Tu versión actual sigue funcionando.|Обновление не завершено. Текущая версия продолжит работать.|更新未完成。当前版本仍可使用。
-CURRENT_TITLE|You have the latest version|최신 버전을 사용 중입니다|Tienes la última versión|У вас последняя версия|你使用的是最新版本
-CURRENT_LEAD|Misfit {c}|Misfit {c}|Misfit {c}|Misfit {c}|Misfit {c}
-CHECK_FAIL|Could not check for updates. Connect Misfit and try again.|업데이트를 확인할 수 없습니다. Misfit을 연결한 뒤 다시 시도하세요.|No se pudo buscar actualizaciones. Conecta Misfit e inténtalo de nuevo.|Не удалось проверить обновления. Подключите Misfit и повторите.|无法检查更新。请连接 Misfit 后重试。
-BALLOON_UPDATED|Misfit was updated to {v}|Misfit이 {v}(으)로 업데이트되었습니다|Misfit se actualizó a {v}|Misfit обновлён до {v}|Misfit 已更新到 {v}
-BALLOON_NEW|Misfit {v} is available|Misfit {v} 업데이트가 있습니다|Misfit {v} está disponible|Доступна версия Misfit {v}|Misfit {v} 可用
-BALLOON_NEW_INFO|Right-click the Misfit icon to update when you finish playing.|게임이 끝나면 Misfit 아이콘을 오른쪽 클릭하여 업데이트하세요.|Haz clic derecho en el icono de Misfit para actualizar cuando termines de jugar.|Когда закончите играть, щёлкните значок Misfit правой кнопкой, чтобы обновить.|游戏结束后，右键点击 Misfit 图标进行更新。
-LANG_FAIL|Could not save your language. Check that Misfit is connected and try again.|언어를 저장할 수 없습니다. Misfit 연결을 확인하고 다시 시도하세요.|No se pudo guardar el idioma. Comprueba que Misfit esté conectado e inténtalo de nuevo.|Не удалось сохранить язык. Проверьте подключение Misfit и повторите.|无法保存语言。请检查 Misfit 是否已连接，然后重试。
-CLOSING|Misfit is still closing. Try again in a moment.|Misfit이 아직 닫히는 중입니다. 잠시 후 다시 시도하세요.|Misfit aún se está cerrando. Inténtalo en un momento.|Misfit ещё закрывается. Повторите через минуту.|Misfit 仍在关闭，请稍后再试。
-HOTKEY|Ctrl + Alt + F12 is already in use. Right-click the Misfit tray icon to exit.|Ctrl + Alt + F12를 이미 사용 중입니다. 종료하려면 Misfit 트레이 아이콘을 오른쪽 클릭하세요.|Ctrl + Alt + F12 ya está en uso. Para salir, haz clic derecho en el icono de Misfit.|Ctrl + Alt + F12 уже занято. Чтобы выйти, щёлкните значок Misfit правой кнопкой.|Ctrl + Alt + F12 已被占用。右键点击 Misfit 托盘图标即可退出。
-LINK_FAIL|Could not connect. Open the dashboard from the Misfit tray icon and try again.|연결할 수 없습니다. Misfit 트레이 아이콘에서 대시보드를 열고 다시 시도하세요.|No se pudo conectar. Abre el panel desde el icono de Misfit e inténtalo de nuevo.|Не удалось подключиться. Откройте панель через значок Misfit и повторите.|无法连接。请从 Misfit 托盘图标打开控制台并重试。
+# key|English|한국어|Español|Русский|中文   (\n is a line break, {v} is a version number)|Français|Deutsch
+SETUP_TITLE|Set up Misfit|Misfit 설치|Instalar Misfit|Установка Misfit|安装 Misfit|Installer Misfit|Misfit einrichten
+I_SPEAK|What language do you speak?|어떤 언어를 사용하시나요?|¿Qué idioma hablas?|На каком языке вы говорите?|你说哪种语言？|Quelle langue parlez-vous ?|Welche Sprache sprichst du?
+COMMS|Translate comms into|통신을 번역할 언어|Traducir las comunicaciones al|Переводить переговоры на|将语音通讯翻译成|Traduire les échanges en|Gespräche übersetzen ins
+INSTALL|Install|설치|Instalar|Установить|安装|Installer|Installieren
+INSTALLING|Installing Misfit|Misfit 설치 중|Instalando Misfit|Установка Misfit|正在安装 Misfit|Installation de Misfit|Misfit wird installiert
+UPDATING|Updating Misfit|Misfit 업데이트 중|Actualizando Misfit|Обновление Misfit|正在更新 Misfit|Mise à jour de Misfit|Misfit wird aktualisiert
+CLOSE|Close|닫기|Cerrar|Закрыть|关闭|Fermer|Schließen
+FAIL_TITLE|Misfit could not be installed|Misfit을 설치할 수 없습니다|No se pudo instalar Misfit|Не удалось установить Misfit|无法安装 Misfit|Échec de l’installation|Installation fehlgeschlagen
+FAIL_LEAD|Nothing was changed. Close Misfit from its tray icon, then try again.|변경된 것은 없습니다. 트레이 아이콘에서 Misfit을 닫고 다시 시도하세요.|No se cambió nada. Cierra Misfit desde su icono en la bandeja y vuelve a intentarlo.|Ничего не изменено. Закройте Misfit через значок в трее и повторите попытку.|未做任何更改。请从托盘图标关闭 Misfit，然后重试。|Aucune modification. Fermez Misfit dans la zone de notification et réessayez.|Keine Änderungen. Beende Misfit über das Taskleistensymbol und versuche es erneut.
+RETRY|Try again|다시 시도|Reintentar|Повторить|重试|Réessayer|Erneut versuchen
+REMOVE_ASK|Remove Misfit and its shortcuts?|Misfit과 바로 가기를 제거할까요?|¿Quitar Misfit y sus accesos directos?|Удалить Misfit и его ярлыки?|要移除 Misfit 及其快捷方式吗？|Supprimer Misfit et ses raccourcis ?|Misfit und seine Verknüpfungen entfernen?
+REMOVE_BUSY|Close Misfit and try again.|Misfit을 닫고 다시 시도하세요.|Cierra Misfit e inténtalo de nuevo.|Закройте Misfit и повторите попытку.|请关闭 Misfit 后重试。|Fermez Misfit et réessayez.|Beende Misfit und versuche es erneut.
+REMOVED|Misfit was removed. Restart Windows to finish cleaning up.|Misfit이 제거되었습니다. 정리를 마치려면 Windows를 다시 시작하세요.|Misfit se ha quitado. Reinicia Windows para terminar la limpieza.|Misfit удалён. Перезагрузите Windows, чтобы завершить очистку.|Misfit 已移除。重启 Windows 以完成清理。|Misfit a été supprimé. Redémarrez Windows pour terminer le nettoyage.|Misfit wurde entfernt. Starte Windows neu, um die Bereinigung abzuschließen.
+SHORTCUT_FAIL|A shortcut could not be created. Open Misfit from Program Files.|바로 가기를 만들 수 없습니다. Program Files에서 Misfit을 여세요.|No se pudo crear un acceso directo. Abre Misfit desde Archivos de programa.|Не удалось создать ярлык. Откройте Misfit из папки Program Files.|无法创建快捷方式。请从 Program Files 打开 Misfit。|Impossible de créer un raccourci. Ouvrez Misfit depuis Program Files.|Verknüpfung fehlgeschlagen. Öffne Misfit über den Programme-Ordner.
+SETTING_FAIL|Could not save a Windows setting.|Windows 설정을 저장할 수 없습니다.|No se pudo guardar un ajuste de Windows.|Не удалось сохранить параметр Windows.|无法保存 Windows 设置。|Impossible d’enregistrer un paramètre Windows.|Eine Windows-Einstellung konnte nicht gespeichert werden.
+MENU_INTO|Translate into|번역할 언어|Traducir al|Переводить на|翻译成|Traduire en|Übersetzen ins
+MENU_SPEAK|I speak|내가 말하는 언어|Hablo|Я говорю|我说|Je parle|Ich spreche
+MENU_FIRST|Translate into (connect first)|번역할 언어 (먼저 연결하세요)|Traducir al (conéctate primero)|Переводить на (сначала подключитесь)|翻译成（请先连接）|Traduire en (connexion requise)|Übersetzen ins (erst verbinden)
+MENU_AUTO|Detect automatically|자동 감지|Detectar automáticamente|Определять автоматически|自动检测|Détecter automatiquement|Automatisch erkennen
+MENU_SHOW|Show captions|자막 표시|Mostrar subtítulos|Показать субтитры|显示字幕|Afficher les sous-titres|Untertitel anzeigen
+MENU_HIDE|Hide captions|자막 숨기기|Ocultar subtítulos|Скрыть субтитры|隐藏字幕|Masquer les sous-titres|Untertitel ausblenden
+MENU_PAUSE|Pause translation|번역 일시 중지|Pausar la traducción|Приостановить перевод|暂停翻译|Suspendre la traduction|Übersetzung pausieren
+MENU_RESUME|Resume translation|번역 다시 시작|Reanudar la traducción|Продолжить перевод|继续翻译|Reprendre la traduction|Übersetzung fortsetzen
+MENU_COMPANION|Open Misfit Companion|Misfit Companion 열기|Abrir Misfit Companion|Открыть Misfit Companion|打开 Misfit Companion|Ouvrir Misfit Companion|Misfit Companion öffnen
+MENU_GAME|Start with World of Sea Battle|World of Sea Battle과 함께 시작|Iniciar con World of Sea Battle|Запускать вместе с World of Sea Battle|随 World of Sea Battle 启动|Lancer avec World of Sea Battle|Mit World of Sea Battle starten
+MENU_EXE|Choose another game file…|다른 게임 파일 선택…|Elegir otro archivo del juego…|Выбрать другой файл игры…|选择其他游戏文件…|Choisir un autre fichier de jeu…|Andere Spieldatei wählen…
+MENU_LOCK|Lock and click through|잠그고 클릭 통과|Bloquear y dejar pasar los clics|Закрепить и пропускать щелчки|锁定并允许点击穿透|Verrouiller et laisser passer les clics|Sperren und Klicks durchlassen
+MENU_UNLOCK|Unlock to move and resize|잠금 해제하여 이동 및 크기 조절|Desbloquear para mover y ajustar|Открепить, чтобы двигать и менять размер|解锁以移动和调整大小|Déverrouiller pour déplacer et redimensionner|Zum Verschieben und Skalieren entsperren
+MENU_NEXT|Move to next position|다음 위치로 이동|Mover a la siguiente posición|Переместить в следующее место|移动到下一个位置|Passer à la position suivante|Zur nächsten Position wechseln
+MENU_OPACITY|Opacity…|투명도…|Opacidad…|Непрозрачность…|不透明度…|Opacité…|Deckkraft…
+MENU_SCREEN|Move to |이동: |Mover a |Переместить на |移动到|Déplacer vers |Verschieben auf 
+MENU_PRIMARY| (primary)| (주 화면)| (principal)| (основной)|（主显示器）| (principal)| (primär)
+MENU_RESET|Reset size and position|크기와 위치 초기화|Restablecer tamaño y posición|Сбросить размер и положение|重置大小和位置|Réinitialiser la taille et la position|Größe und Position zurücksetzen
+MENU_UPDATE|Update to {v}…|{v}(으)로 업데이트…|Actualizar a {v}…|Обновить до {v}…|更新到 {v}…|Mettre à jour vers {v}…|Auf {v} aktualisieren…
+MENU_CHECK|Check for updates  ·  {v}|업데이트 확인  ·  {v}|Buscar actualizaciones  ·  {v}|Проверить обновления  ·  {v}|检查更新  ·  {v}|Rechercher des mises à jour  ·  {v}|Nach Updates suchen  ·  {v}
+MENU_EXIT|Exit|종료|Salir|Выход|退出|Quitter|Beenden
+OPACITY|Opacity|투명도|Opacidad|Непрозрачность|不透明度|Opacité|Deckkraft
+SAMPLE|Turn to port and hold fire.|좌현으로 돌고 사격을 멈춰.|Vira a babor y no dispares.|Поворот налево, огонь не открывать.|向左转，暂停开火。|Virez à bâbord et cessez le feu.|Nach Backbord drehen und Feuer einstellen.
+TIP_READY|Misfit · Listening|Misfit · 듣는 중|Misfit · Escuchando|Misfit · Слушаю|Misfit · 正在聆听|Misfit · À l’écoute|Misfit · Hört zu
+TIP_WAIT|Misfit · Join a Discord voice channel|Misfit · 디스코드 음성 채널에 들어가세요|Misfit · Entra en un canal de voz de Discord|Misfit · Зайдите в голосовой канал Discord|Misfit · 请加入 Discord 语音频道|Misfit · Rejoignez un salon vocal Discord|Misfit · Tritt einem Discord-Sprachkanal bei
+TIP_PAUSED|Misfit · Paused|Misfit · 일시 중지됨|Misfit · En pausa|Misfit · Пауза|Misfit · 已暂停|Misfit · En pause|Misfit · Pausiert
+TIP_CONNECT|Misfit · Connecting|Misfit · 연결 중|Misfit · Conectando|Misfit · Подключение|Misfit · 正在连接|Misfit · Connexion|Misfit · Verbindung wird hergestellt
+TIP_SIGNIN|Misfit · Double-click to sign in|Misfit · 두 번 클릭하여 로그인|Misfit · Haz doble clic para iniciar sesión|Misfit · Дважды щёлкните, чтобы войти|Misfit · 双击以登录|Misfit · Double-cliquez pour vous connecter|Misfit · Zum Anmelden doppelklicken
+TIP_OFFLINE|Misfit · Dashboard unavailable, retrying|Misfit · 대시보드에 연결할 수 없어 다시 시도 중|Misfit · Panel no disponible, reintentando|Misfit · Панель недоступна, повторяем|Misfit · 控制台不可用，正在重试|Misfit · Tableau de bord indisponible, nouvel essai|Misfit · Dashboard nicht erreichbar, neuer Versuch
+TIP_REVOKED|Misfit · Disconnected. Restart Misfit to sign in.|Misfit · 연결이 끊겼습니다. 다시 시작하여 로그인하세요.|Misfit · Desconectado. Reinicia Misfit para iniciar sesión.|Misfit · Отключено. Перезапустите Misfit, чтобы войти.|Misfit · 已断开。请重启 Misfit 以登录。|Misfit · Déconnecté. Redémarrez Misfit pour vous connecter.|Misfit · Getrennt. Starte Misfit zum Anmelden neu.
+UPDATE_TITLE|Update available|업데이트가 있습니다|Actualización disponible|Доступно обновление|有可用更新|Mise à jour disponible|Update verfügbar
+UPDATE_LEAD|Misfit {v} is ready. You have {c}.|Misfit {v}을(를) 설치할 수 있습니다. 현재 버전은 {c}입니다.|Misfit {v} está listo. Tienes la versión {c}.|Доступна версия Misfit {v}. У вас {c}.|Misfit {v} 已可安装。你当前的版本是 {c}。|Misfit {v} est prêt. Vous avez la version {c}.|Misfit {v} ist verfügbar. Du hast Version {c}.
+UPDATE_NOW|Update now|지금 업데이트|Actualizar ahora|Обновить|立即更新|Mettre à jour|Jetzt aktualisieren
+LATER|Later|나중에|Más tarde|Позже|稍后|Plus tard|Später
+DOWNLOADING|Downloading {v}|{v} 다운로드 중|Descargando {v}|Загрузка {v}|正在下载 {v}|Téléchargement de {v}|Lade {v} herunter
+UPDATE_UAC|Windows will ask for permission. Misfit restarts by itself.|Windows에서 권한을 요청합니다. Misfit은 자동으로 다시 시작됩니다.|Windows pedirá permiso. Misfit se reiniciará solo.|Windows запросит разрешение. Misfit перезапустится сам.|Windows 会请求权限。Misfit 将自动重启。|Windows demandera votre autorisation. Misfit redémarrera tout seul.|Windows bittet um Erlaubnis. Misfit startet automatisch neu.
+UPDATE_FAIL|The update did not finish. Your current version still works.|업데이트를 마치지 못했습니다. 현재 버전은 계속 사용할 수 있습니다.|La actualización no terminó. Tu versión actual sigue funcionando.|Обновление не завершено. Текущая версия продолжит работать.|更新未完成。当前版本仍可使用。|Échec de la mise à jour. Votre version actuelle fonctionne toujours.|Update fehlgeschlagen. Die aktuelle Version funktioniert weiterhin.
+CURRENT_TITLE|You have the latest version|최신 버전을 사용 중입니다|Tienes la última versión|У вас последняя версия|你使用的是最新版本|Misfit est à jour|Misfit ist aktuell
+CURRENT_LEAD|Misfit {c}|Misfit {c}|Misfit {c}|Misfit {c}|Misfit {c}|Misfit {c}|Misfit {c}
+CHECK_FAIL|Could not check for updates. Connect Misfit and try again.|업데이트를 확인할 수 없습니다. Misfit을 연결한 뒤 다시 시도하세요.|No se pudo buscar actualizaciones. Conecta Misfit e inténtalo de nuevo.|Не удалось проверить обновления. Подключите Misfit и повторите.|无法检查更新。请连接 Misfit 后重试。|Vérification impossible. Connectez Misfit et réessayez.|Updateprüfung fehlgeschlagen. Verbinde Misfit und versuche es erneut.
+BALLOON_UPDATED|Misfit was updated to {v}|Misfit이 {v}(으)로 업데이트되었습니다|Misfit se actualizó a {v}|Misfit обновлён до {v}|Misfit 已更新到 {v}|Misfit a été mis à jour vers {v}|Misfit wurde auf {v} aktualisiert
+BALLOON_NEW|Misfit {v} is available|Misfit {v} 업데이트가 있습니다|Misfit {v} está disponible|Доступна версия Misfit {v}|Misfit {v} 可用|Misfit {v} est disponible|Misfit {v} ist verfügbar
+BALLOON_NEW_INFO|Right-click the Misfit icon to update when you finish playing.|게임이 끝나면 Misfit 아이콘을 오른쪽 클릭하여 업데이트하세요.|Haz clic derecho en el icono de Misfit para actualizar cuando termines de jugar.|Когда закончите играть, щёлкните значок Misfit правой кнопкой, чтобы обновить.|游戏结束后，右键点击 Misfit 图标进行更新。|Après la partie, faites un clic droit sur l’icône Misfit pour mettre à jour.|Klicke nach dem Spiel mit der rechten Maustaste auf das Misfit-Symbol, um zu aktualisieren.
+LANG_FAIL|Could not save your language. Check that Misfit is connected and try again.|언어를 저장할 수 없습니다. Misfit 연결을 확인하고 다시 시도하세요.|No se pudo guardar el idioma. Comprueba que Misfit esté conectado e inténtalo de nuevo.|Не удалось сохранить язык. Проверьте подключение Misfit и повторите.|无法保存语言。请检查 Misfit 是否已连接，然后重试。|Langue non enregistrée. Vérifiez la connexion de Misfit et réessayez.|Sprache nicht gespeichert. Prüfe die Verbindung von Misfit und versuche es erneut.
+CLOSING|Misfit is still closing. Try again in a moment.|Misfit이 아직 닫히는 중입니다. 잠시 후 다시 시도하세요.|Misfit aún se está cerrando. Inténtalo en un momento.|Misfit ещё закрывается. Повторите через минуту.|Misfit 仍在关闭，请稍后再试。|Fermeture en cours. Réessayez dans un instant.|Misfit wird noch beendet. Versuche es gleich erneut.
+HOTKEY|Ctrl + Alt + F12 is already in use. Right-click the Misfit tray icon to exit.|Ctrl + Alt + F12를 이미 사용 중입니다. 종료하려면 Misfit 트레이 아이콘을 오른쪽 클릭하세요.|Ctrl + Alt + F12 ya está en uso. Para salir, haz clic derecho en el icono de Misfit.|Ctrl + Alt + F12 уже занято. Чтобы выйти, щёлкните значок Misfit правой кнопкой.|Ctrl + Alt + F12 已被占用。右键点击 Misfit 托盘图标即可退出。|Ctrl + Alt + F12 est déjà utilisé. Faites un clic droit sur l’icône Misfit pour quitter.|Strg + Alt + F12 ist bereits belegt. Rechtsklick auf das Misfit-Symbol zum Beenden.
+LINK_FAIL|Could not connect. Open the dashboard from the Misfit tray icon and try again.|연결할 수 없습니다. Misfit 트레이 아이콘에서 대시보드를 열고 다시 시도하세요.|No se pudo conectar. Abre el panel desde el icono de Misfit e inténtalo de nuevo.|Не удалось подключиться. Откройте панель через значок Misfit и повторите.|无法连接。请从 Misfit 托盘图标打开控制台并重试。|Connexion impossible. Ouvrez le tableau de bord depuis l’icône Misfit et réessayez.|Verbindung fehlgeschlagen. Öffne das Dashboard über das Misfit-Symbol und versuche es erneut.

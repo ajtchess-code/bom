@@ -174,7 +174,7 @@ async function cleanupLegacyWelcomePinNotices(channel:any,client:any){
 
 function welcomeButtons(s:any,recruitmentEnabled=false){
   const row=new ActionRowBuilder<ButtonBuilder>();const apply=validUrl(s?.application_url);
-  // With applications on, the five language buttons below take the place of this one.
+  // With applications on, the language buttons below take the place of this one.
   if(!recruitmentEnabled){if(apply)row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Apply to BOM').setURL(apply));else row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Secondary).setLabel('Apply to BOM').setCustomId('membership:welcome:apply-missing').setDisabled(true));}
   row.addComponents(allianceButton());
   row.addComponents(new ButtonBuilder().setStyle(ButtonStyle.Success).setLabel('Trade with Misfits').setCustomId('membership:welcome:trade').setDisabled(!s?.trade_role_id));
@@ -182,16 +182,20 @@ function welcomeButtons(s:any,recruitmentEnabled=false){
   return row;
 }
 
-/** The same button in five languages. The one that is pressed decides the language of the application. */
-function applyButtons(){return new ActionRowBuilder<ButtonBuilder>().addComponents(...LANGUAGES.map(l=>new ButtonBuilder().setStyle(ButtonStyle.Secondary).setEmoji(l.flag).setLabel(l.apply).setCustomId(`recruitment:open:${l.code}`)));}
+/** Discord allows five buttons per row. The one that is pressed decides the language of the application. */
+function applyButtons(){const buttons=LANGUAGES.map(l=>new ButtonBuilder().setStyle(ButtonStyle.Secondary).setEmoji(l.flag).setLabel(l.apply).setCustomId(`recruitment:open:${l.code}`));
+  const rows=[];
+  for(let i=0;i<buttons.length;i+=4)rows.push(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons.slice(i,i+4)).toJSON());
+  return rows;
+}
 /** The parts of the panel under the banner. Applications get a section of their own. */
 export function welcomeSections(s:any,recruitmentOn:boolean){
-  return [welcomeButtons(s,recruitmentOn).toJSON(),...(recruitmentOn?[{type:14,divider:true,spacing:2},{type:10,content:'### Apply to BOM\nChoose your language to start.'},applyButtons().toJSON()]:[])];
+  return [welcomeButtons(s,recruitmentOn).toJSON(),...(recruitmentOn?[{type:14,divider:true,spacing:2},{type:10,content:'### Apply to BOM\nChoose your language to start.'},...applyButtons()]:[])];
 }
 /** False for a panel sent with older buttons, which is then drawn again once. */
 export function welcomePanelCurrent(components:any[],recruitmentOn:boolean){
   const sent=JSON.stringify((components??[]).map((c:any)=>c.toJSON?.()??c));
-  return recruitmentOn?sent.includes('recruitment:open:zh')&&!sent.includes('recruitment:apply'):sent.includes('alliance:start');
+  return recruitmentOn?sent.includes('recruitment:open:zh')&&sent.includes('recruitment:open:de')&&sent.includes('recruitment:open:fr')&&!sent.includes('recruitment:apply'):sent.includes('alliance:start');
 }
 
 async function refreshWelcomePanelNow(client:any,member:any|null=null,force=false){

@@ -97,11 +97,11 @@ test('older, foreign or damaged GitHub files are ignored',async()=>{
  for(const github of [published('0.0.1'),published('9.1.0',{spoil:true}),published('9.1.0',{tag:'replay-v'}),async()=>new Response('rate limit',{status:403})])
   assert.equal((await update(release.version,{github})).status,204);
 });
-test('every line of app text exists in all five languages with the same placeholders',async()=>{
+test('every line of app text exists in all seven languages with the same placeholders',async()=>{
  const rows=(await readFile(new URL('./windows/strings.txt',import.meta.url),'utf8')).split('\n').filter(l=>l&&!l.startsWith('#')).map(l=>l.split('|'));
  assert(rows.length>50);assert.equal(new Set(rows.map(r=>r[0])).size,rows.length);
  for(const row of rows){
-  assert.equal(row.length,6,row[0]);
+  assert.equal(row.length,8,row[0]);
   const marks=s=>(s.match(/\{[vc]\}|\\n/g)||[]).sort().join();
   for(const text of row.slice(1)){assert(text.trim(),row[0]);assert.equal(marks(text),marks(row[1]),row[0]);}
  }
