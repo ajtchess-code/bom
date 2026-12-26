@@ -12,6 +12,12 @@ While it stutters, open **Admin** on the dashboard and read the line under "List
 | Audio is stuttering, with a normal CPU | The audio server cannot fetch songs fast enough | A larger buffer (below), or a second server |
 | Audio is smooth, but you hear stutter | The sound is lost between the audio server and Discord | An audio server near your Discord voice region |
 
+## The first song after a bot joins
+
+A new voice connection needs a moment before it is steady. The bot joins, loads the song on pause, and starts the sound when the connection has been up for 5 seconds. Meanwhile the audio server fills its buffer, so the song does not start with nothing in reserve. If the connection is still not up after 10 seconds, the song starts anyway. Later songs are not delayed.
+
+`MUSIC_START_HOLD_MS` changes the 5 seconds (0 to 10000). Set it higher if the first seconds still stutter.
+
 ## Add a second server
 
 Set `LAVALINK_SECONDARY_URLS`, for example `other.host:2333|itspassword`. When 3% or more of the sound is missing in a minute, or the connection is lost for six seconds, the bot moves the song to the other server and avoids the bad one for ten minutes. Without a second server it can only wait. It never moves a player that live captions are listening through.
