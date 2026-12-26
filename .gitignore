@@ -46,3 +46,6 @@ data/compendium-active.json
 # Local Misfit model weights
 data/misfit-models/
 data/paddle-models/
+
+# Nightly encrypted database backups
+data/backups/

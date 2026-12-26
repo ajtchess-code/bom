@@ -240,12 +240,14 @@ try {
     } catch (innerError) {
       if (!repoSync?.rollbackSync()) throw innerError;
       console.error(`[bootstrap] The newly pulled code failed to install/build (${innerError.message}); rebuilding the previous version.`);
+      process.env.BOM_UPDATE_FAILED = innerError.message;
       await installIfNeeded();
       await runYarn(["build"]);
     }
   } else {
     if (!repoSync?.rollbackSync()) throw error;
     console.error(`[bootstrap] The newly pulled code failed to install/build (${error.message}); rebuilding the previous version.`);
+    process.env.BOM_UPDATE_FAILED = error.message;
     await installIfNeeded();
     await runYarn(["build"]);
   }

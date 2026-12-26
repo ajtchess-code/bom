@@ -1,0 +1,37 @@
+name: Tests
+# Builds everything and runs every test. The bot's host installs the newest main by itself, so a red run means: do not merge.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      REDIS_TEST_URL: redis://127.0.0.1:6379/9
+      POSTGRES_TEST_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: yarn build
+      - run: yarn test
+      - name: Misfit tools
+        run: node --test tools/misfit/*.test.mjs

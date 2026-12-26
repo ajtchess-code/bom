@@ -1115,6 +1115,8 @@ client.on('voiceStateUpdate',()=>{void publishGuildVoice();});
 const voiceSnapshotTimer=setInterval(()=>void publishGuildVoice(),12_000);voiceSnapshotTimer.unref();
 if(client.isReady())void publishGuildVoice();
 else client.once('clientReady',()=>{void publishGuildVoice();});
+// The supervisor restarts the bot when it stays disconnected (scripts/liveness.mjs).
+(globalThis as any).bomDiscordReady=()=>client.isReady();
 const platformHeartbeat=async()=>{try{await redis.set(`platform:heartbeat:controller:${guildId}`,JSON.stringify({service:"controller",at:Date.now(),user:client.user?.tag??null,ready:client.isReady()}),"EX",45);}catch{}};
 await platformHeartbeat();const platformHeartbeatTimer=setInterval(()=>void platformHeartbeat(),15_000);platformHeartbeatTimer.unref();
 setTimeout(()=>void portBattleSweep(),2500);

@@ -202,3 +202,15 @@ if (heartbeatSec > 0) {
   }, Math.max(30, heartbeatSec) * 1000);
   timer.unref?.();
 }
+
+// Sign of life for the supervisor (scripts/liveness.mjs). A stuck event loop cannot send it.
+// The Discord bot adds whether it is connected, through globalThis.bomDiscordReady.
+if (typeof process.send === "function") {
+  const alive = () => {
+    if (!process.connected) return;
+    const ready = globalThis.bomDiscordReady?.();
+    process.send({ bom: "alive", ...(typeof ready === "boolean" ? { discord: ready } : {}) }, () => {});
+  };
+  alive();
+  setInterval(alive, 10_000).unref();
+}

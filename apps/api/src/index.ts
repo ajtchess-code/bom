@@ -39,6 +39,7 @@ import {bootstrapFeedbackCenter,registerFeedbackRoutes} from "./feedback.js";
 import {registerMembershipRoutes} from "./membership.js";
 import {registerRecruitmentRoutes} from "./recruitment.js";
 import {registerPlatformOpsRoutes,startPlatformJobRunner,emitPlatformEvent} from "./platformOps.js";
+import {backupHealth,registerOperationsRoutes} from "./operations.js";
 import {registerSecretSantaRoutes} from "./secretSanta.js";
 import {registerWinterEventRoutes} from "./winterEvent.js";
 // A rejected background promise (Discord event handler, timer, cache refresh) must not take
@@ -160,6 +161,7 @@ app.addHook('preHandler',async(req:any,reply:any)=>{const uid=userId(req);if(!ui
 registerCourier(app,{pool,guildId,itemNames:courierItemNames,requireMember,userId,ports:PB_PORTS.map(p=>p.name)});
 registerBrandingRoutes(app,{guildId,requireAdmin,userId});
 registerSecretSantaRoutes(app,{guildId,requireAdmin,userId});
+registerOperationsRoutes(app,{guildId,requireAdmin,userId});
 registerWinterEventRoutes(app,{guildId,requireMember,requireAdmin,userId,ports:PB_PORTS});
 registerFeatureRoutes(app,{guildId,requireMember,requireAdmin,requirePermission,userId});
 registerDonations(app,{guildId,requireAdmin,userId});
@@ -428,6 +430,7 @@ app.get("/v1/admin/health",async(req:any,reply)=>{
   const workers=await workerHealth();
   const workerOnline=workers.filter((w:any)=>!w.offline).length;
   services.push({key:"workers",label:"Music workers",status:workerOnline===workers.length?"healthy":workerOnline?"degraded":"offline",detail:`${workerOnline}/${workers.length} available`});
+  services.push(await backupHealth());
   // Unified platform/module health. These checks intentionally stay cheap so the Health page can be polled.
   try{const raw=await redis.get(`platform:heartbeat:controller:${guildId}`);const hb=raw?JSON.parse(raw):null;const age=hb?.at?Date.now()-new Date(hb.at).getTime():Infinity;services.push({key:"controller",label:"Discord controller",status:age<60000?"healthy":age<180000?"degraded":"offline",detail:age<60000?"Heartbeat current":age<Infinity?`Last heartbeat ${Math.round(age/1000)}s ago`:"No heartbeat detected"});}catch{services.push({key:"controller",label:"Discord controller",status:"degraded",detail:"Heartbeat check unavailable"});}
   try{const q=await oneOrNone<any>(`SELECT COUNT(*) FILTER (WHERE status='QUEUED')::int queued,COUNT(*) FILTER (WHERE status='RUNNING')::int running,COUNT(*) FILTER (WHERE status='FAILED' AND updated_at>CURRENT_TIMESTAMP-INTERVAL '24 hours')::int failed FROM platform_jobs WHERE guild_id=$1`,[guildId]);const failed=Number(q?.failed??0),queued=Number(q?.queued??0),running=Number(q?.running??0);services.push({key:"jobs",label:"Background jobs",status:failed>5?"degraded":"healthy",detail:`${running} running · ${queued} queued${failed?` · ${failed} failed (24h)`:""}`});}catch{services.push({key:"jobs",label:"Background jobs",status:"degraded",detail:"Queue schema unavailable until migration completes"});}
