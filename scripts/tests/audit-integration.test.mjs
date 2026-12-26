@@ -25,7 +25,7 @@ test('assembled entrypoints wire community, invitations, and provider gateway',a
  const community=await source('apps/controller/src/community.ts');assert.ok(community.includes("conversationOwner(message)!=='community'"));
 });
 test('simultaneous forced panel refreshes coalesce without overlapping writes',async()=>{
- const s=await source('apps/controller/src/index.ts'),start=s.indexOf('async function syncPortBattleDiscord(force='),code=s.slice(start,s.indexOf('\n',start));let calls=0,active=0,max=0;const releases=[];
+ const s=await source('apps/controller/src/portBattleDiscord.ts'),start=s.indexOf('async function syncPortBattleDiscord(force='),code=s.slice(start,s.indexOf('\n',start));let calls=0,active=0,max=0;const releases=[];
  const context=vm.createContext({guildId:'test',pool:{connect:async()=>({query:async()=>({rows:[{held:true}]}),release(){}})},syncPortBattleDiscordInner:async()=>{calls++;active++;max=Math.max(max,active);await new Promise(resolve=>releases.push(resolve));active--;}});vm.runInContext('let pbSyncPromise=null;let pbResyncRequested=false;'+code,context);
  const first=context.syncPortBattleDiscord(true),others=Array.from({length:8},()=>context.syncPortBattleDiscord(true));for(let i=0;i<20&&calls<1;i++)await Promise.resolve();assert.equal(calls,1);releases.shift()();for(let i=0;i<40&&calls<2;i++)await Promise.resolve();assert.equal(calls,2);releases.shift()();await Promise.all([first,...others]);assert.equal(max,1);assert.equal(calls,2);
 });

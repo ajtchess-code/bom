@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {stripTypeScriptTypes} from 'node:module';
-const source=readFileSync(new URL('../../apps/controller/src/index.ts',import.meta.url),'utf8');
+const source=readFileSync(new URL('../../apps/controller/src/portBattleDiscord.ts',import.meta.url),'utf8');
 const text=stripTypeScriptTypes(source.slice(source.indexOf('let pbLastOrphanScanAt=0;'),source.indexOf('const pbCleanedRosterChannels=')));
 const functionWith=(ctx)=>Function(...Object.keys(ctx),text+';return removeObsoletePbDiscordCards;')(...Object.values(ctx));
 test('cancelled, finished, deleted signup and roster cards are deleted and pointers cleared',async()=>{
