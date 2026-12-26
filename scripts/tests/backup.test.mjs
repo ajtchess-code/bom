@@ -100,7 +100,8 @@ test("everything comes back the same in an empty database", { skip: !base && "ne
     assert.equal(last.ok, false); assert.ok(last.file && last.error);
   } finally {
     await Promise.all(pools.map((p) => p.end()));
-    for (const n of names) await admin.query(`DROP DATABASE IF EXISTS ${n} WITH (FORCE)`);
+    // Not WITH (FORCE): that would cut off connections that are still closing, which then report an error.
+    for (const n of names) for (let i = 0; ; i++) try { await admin.query(`DROP DATABASE IF EXISTS ${n}`); break; } catch (e) { if (i > 50) throw e; await new Promise((r) => setTimeout(r, 100)); }
     await admin.end(); await rm(dir, { recursive: true, force: true });
   }
 });
