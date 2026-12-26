@@ -52,7 +52,9 @@ async function download({ repo, sha, source, token, log }) {
 }
 /** Unpacks a build next to the old one, checks it, and only then swaps them. */
 export async function install(file, source) {
-  const dir = join(STAGING, "files"), files = await extractTarGz(createReadStream(file).pipe(createGunzip()), dir);
+  const dir = join(STAGING, "files");
+  rmSync(dir, { recursive: true, force: true });
+  const files = await extractTarGz(createReadStream(file).pipe(createGunzip()), dir);
   const about = JSON.parse(readFileSync(join(dir, "build.json"), "utf8"));
   if (about.source !== source) throw new Error("the build was made from other files");
   const wrong = files.find((f) => f !== "build.json" && !allowed(f));
