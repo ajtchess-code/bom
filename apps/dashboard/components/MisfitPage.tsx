@@ -134,6 +134,20 @@ export default function MisfitPage({ release }: { release: { file: string; versi
           <a className="goldButton" href="/api/misfit/download" download={release.file}>
             {t.download}
           </a>
+          <a className="outlineButton" href="/misfit">
+            Misfit ·{" "}
+            {
+              {
+                en: "Push notifications",
+                es: "Notificaciones push",
+                ko: "푸시 알림",
+                zh: "推送通知",
+                fr: "Notifications push",
+                de: "Push-Mitteilungen",
+                ru: "Уведомления",
+              }[lang]
+            }
+          </a>
           <small>
             {t.size} · {release.version}
           </small>
