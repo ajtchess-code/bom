@@ -7,6 +7,8 @@ import { existsSync, readFileSync, chmodSync, renameSync, rmSync, statSync } fro
 import process from "node:process";
 import { startLocalRedis } from "./local-redis.mjs";
 import { prepareIntelRelay } from "./intel-relay.mjs";
+import { createRequire } from "node:module";
+import { Liveness } from "./liveness.mjs";
 
 loadRootEnv();
 // Optional offline installation: upload the checked release parts, set this path,
@@ -78,6 +80,13 @@ if(localVoice){
 }
 const children=new Map();
 let shuttingDown=false;
+const liveness=new Liveness();
+// Imported here, not at the top: both need the build that ran above.
+const {createAlerts}=await import("./alerts.mjs"),{pool}=await import("../packages/db/dist/index.js");
+const guildId=process.env.DISCORD_GUILD_ID;
+const {alert}=createAlerts({token:process.env.DISCORD_BOT_TOKEN,loadChannels:async()=>(await pool.query("SELECT kind,channel_id FROM bot_alert_channels WHERE guild_id=$1 AND channel_id IS NOT NULL",[guildId])).rows});
+const labels={controller:"The Discord bot",api:"The dashboard's data service",dashboard:"The dashboard website","misfit-local":"The translation service","intel-relay":"The intel relay",cloudflared:"The connection to the website address (Cloudflare Tunnel)"};
+const label=name=>labels[name]??(name.startsWith("worker-")?`Music bot ${name.slice(7)}`:name);
 
 const localRedis=await startLocalRedis();
 if(localRedis){
@@ -86,6 +95,7 @@ if(localRedis){
     children.delete("redis");
     if(!shuttingDown){
       console.error(`[startup] Local Redis exited unexpectedly (${code??signal}); restarting the BOM-Bot allocation.`);
+      void alert("CRASH","redis",{title:"The bot is restarting",text:"Its live storage (Redis) stopped, so everything has to start again. Music stops for a moment."});
       shutdown("local Redis failure",1);
     }
   });
@@ -104,8 +114,9 @@ function spawnService(name,command,args,extraEnv={},options={}){
   const launch=()=>{
     if(shuttingDown)return;
     const startedAt=Date.now();
-    const child=spawn(command,launchArgs,{cwd:options.cwd||root,env:launchEnv,stdio:["ignore","inherit","inherit"],shell:useShell});
+    const child=spawn(command,launchArgs,{cwd:options.cwd||root,env:launchEnv,stdio:["ignore","inherit","inherit",...(ownNodeService?["ipc"]:[])],shell:useShell});
     children.set(name,child);
+    if(ownNodeService){liveness.started(name);child.on("message",m=>liveness.message(name,m));}
     console.log(`[startup] ${name} started (pid ${child.pid})`);
     let spawnFailed=false;
     child.once("error",err=>{
@@ -113,11 +124,13 @@ function spawnService(name,command,args,extraEnv={},options={}){
       console.error(`[startup] ${name} failed to spawn: ${err.message}`);
     });
     child.on("exit",(code,signal)=>{
-      children.delete(name);
+      children.delete(name);liveness.ended(name);
       if(shuttingDown||spawnFailed)return;
       consecutiveFailures=Date.now()-startedAt>=60_000?1:consecutiveFailures+1;
       const delayMs=Math.min(60_000,2000*Math.pow(2,Math.min(consecutiveFailures-1,5)));
       console.error(`[startup] ${name} exited (${code??signal}); restarting in ${Math.round(delayMs/1000)}s`);
+      if(child.bomStuck)void alert("CRASH",`stuck:${name}`,{title:`${label(name)} was stuck`,text:child.bomStuck==="offline"?"It was not connected to Discord for 10 minutes, so it was restarted.":"It did not respond for 2 minutes, so it was restarted."});
+      else void alert("CRASH",name,{title:`${label(name)} stopped`,text:`It is starting again${consecutiveFailures>1?` (try ${consecutiveFailures})`:""}. Exit code: ${code??signal}. The host's log has the details.`});
       setTimeout(launch,delayMs).unref();
     });
   };
@@ -277,6 +290,7 @@ try{
   await migrate();
 }catch(error){
   console.error(`[startup] Migration failed: ${error?.message??error}`);
+  await alert("UPDATE","migration",{title:"The bot could not start",text:"Its database could not be updated. The host's log has the details."});
   shutdown("migration failure",1);
   await new Promise(()=>{});
 }
@@ -299,8 +313,9 @@ for(let i=1;i<=workerCount;i++){
 }
 if(!launchedWorkers)console.warn("[startup] No music workers are configured; dashboard/controller will run but audio cannot start.");
 
-const yd=yarnArgs(["workspace","@bom/dashboard","start"]);
-spawnService("dashboard",yd.command,yd.args,{PORT:dashboardPort,INTERNAL_API_URL:`http://127.0.0.1:${apiPort}`});
+// Started directly, not through yarn: that saves two processes, and a stuck website can be restarted.
+const nextBin=createRequire(`${root}/apps/dashboard/package.json`).resolve("next/dist/bin/next");
+spawnService("dashboard",process.execPath,[nextBin,"start","-H","0.0.0.0","-p",dashboardPort],{PORT:dashboardPort,INTERNAL_API_URL:`http://127.0.0.1:${apiPort}`},{cwd:`${root}/apps/dashboard`});
 
 if(intelRelay){
   spawnService("intel-relay",process.execPath,[intelRelay.entry],{}, {cwd:intelRelay.cwd,env:intelRelay.env});
@@ -326,6 +341,26 @@ const runWikiSync=()=>{if(shuttingDown||children.has("wiki-sync"))return;const c
 setTimeout(runWikiSync,20_000).unref();
 setInterval(runWikiSync,wikiSyncHours*3_600_000).unref();
 
+// Restart whatever still runs but no longer does anything.
+setInterval(()=>{for(const {name,why} of liveness.check()){const child=children.get(name);if(!child||child.bomStuck)continue;child.bomStuck=why;console.error(`[startup] ${name} is stuck (${why}); restarting it`);child.kill("SIGKILL");}},10_000).unref();
+
+// Nightly copy of the database. A separate process, like the wiki sync. See docs/OPERATIONS.md.
+const {backupDue}=await import("./backup.mjs"),backupHour=Math.min(23,Math.max(0,Number(process.env.BACKUP_HOUR_UTC??9)||0));
+let backupTriedAt=0;
+async function runBackup(){
+  if(shuttingDown||children.has("backup")||/^(0|off|false|no)$/i.test(process.env.BACKUP_ENABLED??"on"))return;
+  let lastOk;try{lastOk=(await pool.query("SELECT max(finished_at) AS at FROM backup_runs WHERE ok")).rows[0]?.at?.getTime();}catch{return;}
+  if(!backupDue({lastOk,lastTry:backupTriedAt,hour:backupHour}))return;
+  backupTriedAt=Date.now();
+  const child=spawn(process.execPath,["scripts/backup.mjs"],{cwd:root,env:process.env,stdio:"inherit"});children.set("backup",child);
+  const end=ok=>{if(!children.delete("backup")||ok||shuttingDown)return;void alert("BACKUP","backup",{title:"The nightly backup failed",text:"The bot tries again in 6 hours. Admin → Diagnostics shows the reason."});};
+  child.once("error",()=>end(false));child.once("exit",code=>end(code===0));
+}
+setTimeout(()=>void runBackup(),10*60_000).unref();
+setInterval(()=>void runBackup(),10*60_000).unref();
+
+if(process.env.BOM_UPDATE_FAILED)void alert("UPDATE","update",{title:"The newest version could not be installed",text:`The bot went back to the previous version and runs normally. It tries again when something newer is merged.\n-# ${process.env.BOM_UPDATE_FAILED.slice(0,300)}`});
+
 console.log(`[startup] BOM-Bot online: dashboard=:${dashboardPort}, api=127.0.0.1:${apiPort}, workers=${launchedWorkers}/${workerCount}, live-state=${process.env.REDIS_URL?"Redis":"PostgreSQL fallback"}`);
 
 function shutdown(signal,exitCode=0){
@@ -335,6 +370,7 @@ function shutdown(signal,exitCode=0){
   // The relay drains attachment/webhook jobs on SIGTERM; allow its own 90s limit.
   const grace=intelRelay?95000:5000;
   setTimeout(()=>{for(const child of children.values())child.kill("SIGKILL");process.exit(exitCode);},grace).unref();
+  void pool.end().catch(()=>{});
   const drained=setInterval(()=>{if(children.size===0){clearInterval(drained);process.exit(exitCode);}},100);
   drained.unref();
 }

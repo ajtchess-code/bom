@@ -52,6 +52,8 @@ const here=dirname(fileURLToPath(import.meta.url));
 const migrationDir=join(here,"../migrations");
 const files=(await readdir(migrationDir)).filter(name=>/^\d{3}_.+\.sql$/i.test(name)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
 if(!files.length)throw new Error(`No SQL migrations found in ${migrationDir}`);
+// Restoring a backup: only the migrations it was made with, so newer ones still run on the restored rows.
+const only=process.env.BOM_MIGRATE_ONLY?new Set(process.env.BOM_MIGRATE_ONLY.split(",")):null;
 
 const client=await pool.connect();
 try{
@@ -64,6 +66,7 @@ try{
   )`);
   let applied=0,skipped=0;
   for(const filename of files){
+    if(only&&!only.has(filename))continue;
     const sql=await readFile(join(migrationDir,filename),"utf8");
     const checksum=createHash("sha256").update(sql).digest("hex");
     const existing=await client.query<{checksum:string}>(`SELECT checksum FROM bom_schema_migrations WHERE filename=$1`,[filename]);
